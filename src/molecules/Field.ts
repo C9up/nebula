@@ -60,7 +60,13 @@ interface FieldApi {
 	readonly required: boolean;
 }
 
-const FieldContext = createContext<FieldApi>("Field");
+/**
+ * `null` outside a `Field`: shadcn's parts carry no context, and a
+ * `FieldDescription` under a `FieldLegend`, or a `FieldLabel` wrapping a whole
+ * field as a choice card, sits in no field. There they mint no ids and point
+ * at nothing; `FieldLabel` takes its `for` from the caller.
+ */
+const FieldContext = createContext<FieldApi | null>("Field", null);
 
 export const fieldVariants = cva(
 	"group/field flex w-full gap-2 data-[invalid=true]:text-destructive",
@@ -100,7 +106,10 @@ export const Field = component<FieldProps>((props) => {
 	const ids = props.ids ?? fieldIds();
 	const orientation = props.orientation ?? "vertical";
 
-	provide<FieldApi>(FieldContext, { ids, required: props.required === true });
+	provide<FieldApi | null>(FieldContext, {
+		ids,
+		required: props.required === true,
+	});
 
 	return html`<div
 		data-slot="field"
@@ -117,18 +126,26 @@ export interface FieldSectionProps {
 	class?: Reactive<string>;
 }
 
+export interface FieldLabelProps extends FieldSectionProps {
+	/**
+	 * The control's id. Inside a `Field` it defaults to the field's own; a
+	 * label outside one, such as a choice card around a field, names it here.
+	 */
+	for?: string;
+}
+
 /**
  * The label.
  *
  * A `<label>` with `for`, not a `<div>`: clicking it focuses the control, and
  * that is not something `aria-labelledby` gives you.
  */
-export const FieldLabel = component<FieldSectionProps>((props) => {
+export const FieldLabel = component<FieldLabelProps>((props) => {
 	const field = inject(FieldContext);
 	return html`<label
 		data-slot="field-label"
-		id="${field.ids.label}"
-		for="${field.ids.control}"
+		id="${field?.ids.label}"
+		for="${props.for ?? field?.ids.control}"
 		class="${() =>
 			cn(
 				"flex items-center gap-2 text-sm leading-none font-medium select-none group-data-[disabled=true]:pointer-events-none group-data-[disabled=true]:opacity-50 peer-disabled:cursor-not-allowed peer-disabled:opacity-50",
@@ -137,7 +154,7 @@ export const FieldLabel = component<FieldSectionProps>((props) => {
 				read(props.class),
 			)}"
 	>${slot(props.children)}${
-		field.required
+		field?.required === true
 			? html`<span aria-hidden="true" class="text-destructive">*</span>`
 			: null
 	}</label>`;
@@ -159,7 +176,7 @@ export const FieldDescription = component<FieldSectionProps>((props) => {
 	const field = inject(FieldContext);
 	return html`<p
 		data-slot="field-description"
-		id="${field.ids.description}"
+		id="${field?.ids.description}"
 		class="${() =>
 			cn(
 				"text-left text-sm leading-normal font-normal text-muted-foreground group-has-data-horizontal/field:text-balance [[data-variant=legend]+&]:-mt-1.5",
@@ -190,7 +207,7 @@ export const FieldError = component<FieldErrorProps>((props) => {
 	const field = inject(FieldContext);
 	return html`<div
 		data-slot="field-error"
-		id="${field.ids.error}"
+		id="${field?.ids.error}"
 		role="alert"
 		class="${() =>
 			cn(

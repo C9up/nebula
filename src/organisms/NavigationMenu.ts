@@ -42,11 +42,24 @@ import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 
-const OPEN_DELAY_MS = 150;
-const CLOSE_DELAY_MS = 250;
+/** Radix's `delayDuration`. */
+const OPEN_DELAY_MS = 200;
+/** Radix's close timer, on leaving a trigger or the panel. */
+const CLOSE_DELAY_MS = 150;
+/**
+ * Radix's `skipDelayDuration`: while a panel is open, or this soon after one
+ * closed, the next trigger opens at once.
+ */
+const SKIP_DELAY_MS = 300;
 
 export const triggerClasses =
 	"group/navigation-menu-trigger inline-flex h-9 w-max items-center justify-center rounded-lg px-2.5 py-1.5 text-sm font-medium transition-all outline-none hover:bg-muted focus:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-1 disabled:pointer-events-none disabled:opacity-50 data-popup-open:bg-muted/50 data-popup-open:hover:bg-muted data-open:bg-muted/50 data-open:hover:bg-muted data-open:focus:bg-muted";
+
+/**
+ * nova's name for the trigger's look, for a plain link in the bar:
+ * `NavigationMenuLink({ class: navigationMenuTriggerStyle(), … })`.
+ */
+export const navigationMenuTriggerStyle = (): string => triggerClasses;
 
 /**
  * NAMED DEVIATION — the panel is the viewport. Radix draws every panel into
@@ -93,10 +106,18 @@ export interface NavigationMenuProps {
 }
 
 export const NavigationMenu = component<NavigationMenuProps>((props) => {
+	const rootId = uid("navigation-menu");
 	const contentId = uid("navigation-menu-content");
 	const panels: PanelRegistration[] = [];
 	const openIndex = signal(-1);
 	let timer: ReturnType<typeof setTimeout> | undefined;
+	/** When the last panel closed, for the skip delay. */
+	let closedAt = Number.NEGATIVE_INFINITY;
+
+	function setIndex(index: number): void {
+		if (index === -1 && openIndex() !== -1) closedAt = Date.now();
+		openIndex(index);
+	}
 
 	function cancelPending(): void {
 		if (timer !== undefined) clearTimeout(timer);
@@ -106,15 +127,21 @@ export const NavigationMenu = component<NavigationMenuProps>((props) => {
 	function schedule(index: number, delay: number): void {
 		cancelPending();
 		if (delay === 0) {
-			openIndex(index);
+			setIndex(index);
 			return;
 		}
-		timer = setTimeout(() => openIndex(index), delay);
+		timer = setTimeout(() => setIndex(index), delay);
 	}
 
 	function close(): void {
 		cancelPending();
-		openIndex(-1);
+		setIndex(-1);
+	}
+
+	/** Hover waits, unless a panel is open or has just closed. */
+	function hoverDelay(): number {
+		if (openIndex() !== -1) return 0;
+		return Date.now() - closedAt < SKIP_DELAY_MS ? 0 : OPEN_DELAY_MS;
 	}
 
 	onUnmount(cancelPending);
@@ -131,8 +158,14 @@ export const NavigationMenu = component<NavigationMenuProps>((props) => {
 			Object.assign(entry, patch);
 		},
 		openIndex: () => openIndex(),
-		scheduleOpen: (index, immediate) =>
-			schedule(index, immediate ? 0 : OPEN_DELAY_MS),
+		scheduleOpen: (index, immediate) => {
+			// Back on the trigger whose panel is open: only the close is undone.
+			if (openIndex() === index) {
+				cancelPending();
+				return;
+			}
+			schedule(index, immediate ? 0 : hoverDelay());
+		},
 		scheduleClose: () => schedule(-1, CLOSE_DELAY_MS),
 		cancelPending,
 		close,
@@ -147,6 +180,9 @@ export const NavigationMenu = component<NavigationMenuProps>((props) => {
 				? null
 				: document.getElementById(entry.triggerId);
 		},
+		// Radix draws every panel in one viewport under the bar, at its start
+		// edge, not under the trigger that opened it.
+		positionAnchor: () => document.getElementById(rootId),
 		open: () => openIndex() !== -1,
 		onClose: close,
 		placement: "bottom-start",
@@ -160,6 +196,8 @@ export const NavigationMenu = component<NavigationMenuProps>((props) => {
 
 	return html`<nav
 		data-slot="navigation-menu"
+		id="${rootId}"
+		data-viewport="true"
 		class="${() =>
 			cn(
 				"group/navigation-menu relative flex max-w-max flex-1 items-center justify-center",

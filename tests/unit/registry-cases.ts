@@ -155,6 +155,11 @@ export const cases: readonly Case[] = [
 
 	// ─── molecules ─────────────────────────────────────────────────────
 	{
+		name: "direction",
+		slot: "direction",
+		build: () => atoms.DirectionProvider({ direction: "rtl", children: "a" }),
+	},
+	{
 		name: "accordion",
 		slot: "accordion",
 		build: () =>
@@ -216,6 +221,14 @@ export const cases: readonly Case[] = [
 		build: () => molecules.Card({ children: "Body" }),
 	},
 	{
+		name: "code-block",
+		slot: "code-block",
+		build: () =>
+			molecules.CodeBlock({
+				children: molecules.CodeBlockContent({ children: "const a = 1" }),
+			}),
+	},
+	{
 		name: "collapsible",
 		slot: "collapsible",
 		build: () =>
@@ -224,6 +237,17 @@ export const cases: readonly Case[] = [
 					html`${molecules.CollapsibleTrigger({
 						children: "More",
 					})}${molecules.CollapsibleContent({ children: "Detail" })}`,
+			}),
+	},
+	{
+		name: "trace",
+		slot: "trace",
+		build: () =>
+			molecules.Trace({
+				children: molecules.TraceLine({
+					status: "running",
+					children: molecules.TraceTitle({ children: "Thinking" }),
+				}),
 			}),
 	},
 	{
@@ -692,7 +716,11 @@ export const cases: readonly Case[] = [
 			}),
 	},
 	{ name: "sonner", slot: "sonner", build: () => organisms.Sonner({}) },
-	{ name: "toaster", slot: "toaster", build: () => organisms.Toaster({}) },
+	{
+		name: "toast",
+		slot: "toast-viewport",
+		build: () => organisms.Toaster({}),
+	},
 	{
 		name: "tooltip",
 		slot: "tooltip-trigger",

@@ -5,12 +5,15 @@
  * shipping it; nebula ships it, because the composition has three details that
  * are easy to get wrong and pointless to rediscover per project.
  *
- * The popover closes on selection — a date picker that stays open after a
- * choice leaves the user hunting for the way out. Focus returns to the
- * trigger, so the tab order does not restart at the top of the page. And the
- * trigger reads the chosen date through `Intl.DateTimeFormat`, so it renders
- * in the user's locale rather than an American ordering everyone else has to
- * decode.
+ * NAMED DEVIATION — the popover closes on selection, where shadcn's
+ * `date-picker-demo` leaves it open (its other date pickers close it). A date
+ * picker that stays open after a choice leaves a keyboard user hunting for the
+ * way out; closing returns focus to the trigger, so the tab order does not
+ * restart at the top of the page.
+ *
+ * The rest is the demo's: a non-modal popover (focus may leave it, and that
+ * closes it), the date in full (`PPP`) through `Intl.DateTimeFormat` in the
+ * user's locale, and a chevron at the trigger's end.
  *
  * A hidden input carries the value as ISO `YYYY-MM-DD`, which is what a server
  * wants — never the localised string on the button.
@@ -19,7 +22,7 @@
 import { component, html, signal } from "@c9up/aurora";
 import { buttonVariants } from "../atoms/Button.js";
 import { cn } from "../lib/cn.js";
-import { CalendarIcon } from "../lib/icons.js";
+import { ChevronDownIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { slideInFromSide, zoomInOut } from "../lib/motion.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
@@ -81,7 +84,8 @@ export const DatePicker = component<DatePickerProps>((props) => {
 		},
 	});
 
-	const format = new Intl.DateTimeFormat(props.locale, { dateStyle: "medium" });
+	// date-fns' `PPP`, "November 29th, 2026", in the user's locale.
+	const format = new Intl.DateTimeFormat(props.locale, { dateStyle: "long" });
 
 	function choose(date: Date): void {
 		selection.set(startOfDay(date));
@@ -95,7 +99,10 @@ export const DatePicker = component<DatePickerProps>((props) => {
 		onClose: () => open(false),
 		placement: "bottom-start",
 		offset: 4,
-		trapFocus: true,
+		// Radix's popover is not modal: focus goes in, and focus leaving it
+		// closes it rather than being held.
+		autoFocus: true,
+		outsideFocus: true,
 		// The cursor cell, not the first focusable — landing on the previous-month
 		// arrow means the first arrow key pages the calendar instead of moving a
 		// day, which is not what a keyboard user reaching a date grid expects.
@@ -131,20 +138,21 @@ export const DatePicker = component<DatePickerProps>((props) => {
 			aria-invalid="${() => (read(props.invalid) === true ? "true" : undefined)}"
 			data-placeholder="${() => (selection.current() === undefined ? "" : undefined)}"
 			?disabled="${() => readOr(props.disabled, false)}"
+			data-empty="${() => (selection.current() === undefined ? "true" : "false")}"
 			class="${buttonVariants({
 				variant: "outline",
 				class:
-					"w-full justify-start gap-2 text-left font-normal data-[placeholder]:text-muted-foreground",
+					"w-full justify-between text-left font-normal data-[empty=true]:text-muted-foreground",
 			})}"
 			@click="${() => open(!open())}"
 		>
-			${CalendarIcon({ class: "size-4" })}
 			<span>${() => {
 				const current = selection.current();
 				return current === undefined
 					? (props.placeholder ?? "Pick a date")
 					: format.format(current);
 			}}</span>
+			${ChevronDownIcon()}
 		</button>
 		<input
 			type="hidden"

@@ -104,6 +104,24 @@ export {
 	CardTitle,
 } from "./Card.js";
 export {
+	CodeBlock,
+	CodeBlockActions,
+	CodeBlockContent,
+	type CodeBlockContentProps,
+	CodeBlockCopyButton,
+	type CodeBlockCopyButtonProps,
+	CodeBlockFooter,
+	CodeBlockHeader,
+	CodeBlockLine,
+	type CodeBlockLineProps,
+	type CodeBlockLineVariant,
+	type CodeBlockProps,
+	CodeBlockTitle,
+	type CodeBlockVariants,
+	codeBlockLineVariants,
+	codeBlockVariants,
+} from "./CodeBlock.js";
+export {
 	Collapsible,
 	CollapsibleContent,
 	type CollapsibleContentProps,
@@ -132,6 +150,7 @@ export {
 	FieldGroup,
 	type FieldIds,
 	FieldLabel,
+	type FieldLabelProps,
 	FieldLegend,
 	type FieldLegendProps,
 	type FieldProps,
@@ -284,6 +303,22 @@ export {
 	ToolbarSeparator,
 	type ToolbarSeparatorProps,
 } from "./Toolbar.js";
+export {
+	Trace,
+	TraceCollapsible,
+	TraceCollapsibleContent,
+	type TraceCollapsibleContentProps,
+	type TraceCollapsibleProps,
+	TraceCollapsibleTrigger,
+	type TraceCollapsibleTriggerProps,
+	TraceDescription,
+	TraceIcon,
+	type TraceIconProps,
+	TraceLine,
+	type TraceLineProps,
+	type TraceStatus,
+	TraceTitle,
+} from "./Trace.js";
 export {
 	Blockquote,
 	H1,

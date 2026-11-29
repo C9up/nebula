@@ -14,6 +14,12 @@
  * `role="article"` groups the parts, so a screen reader announces the author
  * once rather than reading a loose avatar, a name, a time and a paragraph as
  * four unrelated things.
+ *
+ * Or the children ARE the parts, as shadcn writes them — `MessageAvatar`,
+ * `MessageContent` holding `Bubble`s, `MessageFooter` — and the root lays out
+ * only what it is given. That is the reading whenever none of the shorthand's
+ * own props is set and the children are not plain text; `composed` forces
+ * either reading.
  */
 
 import { component, html } from "@c9up/aurora";
@@ -56,8 +62,15 @@ export const MessageFooter = styledDiv(
 );
 
 export interface MessageProps {
-	/** The turn's content. Rendered inside a `Bubble`. */
+	/** The turn's content. Rendered inside a `Bubble`, unless `composed`. */
 	children?: Slot;
+	/**
+	 * `true`: the children are the message's parts, as in shadcn, and nothing
+	 * is built from the other props but `align` and `class`. `false`: the
+	 * shorthand, always. Left out, the parts reading applies when no shorthand
+	 * prop is set and the children are not plain text.
+	 */
+	composed?: boolean;
 	author?: Child;
 	avatarSrc?: string;
 	/** Initials, when there is no picture. */
@@ -78,6 +91,27 @@ export interface MessageProps {
 }
 
 /** Accept both shapes without making every caller construct a `Date`. */
+/** No shorthand prop set, and children that are more than text. */
+function readsAsParts(props: MessageProps): boolean {
+	const shorthand =
+		props.author !== undefined ||
+		props.avatarSrc !== undefined ||
+		props.avatarFallback !== undefined ||
+		props.timestamp !== undefined ||
+		props.status !== undefined ||
+		props.reactions !== undefined ||
+		props.attachments !== undefined ||
+		props.variant !== undefined;
+	if (shorthand) return false;
+	const content = props.children;
+	return (
+		content !== undefined &&
+		typeof content !== "string" &&
+		typeof content !== "number" &&
+		typeof content !== "function"
+	);
+}
+
 function asDate(value: Date | string): Date | undefined {
 	const date = value instanceof Date ? value : new Date(value);
 	return Number.isNaN(date.getTime()) ? undefined : date;
@@ -85,6 +119,19 @@ function asDate(value: Date | string): Date | undefined {
 
 export const Message = component<MessageProps>((props) => {
 	const outgoing = props.align === "end";
+	const rootClass = (): string =>
+		cn(
+			"group/message relative flex w-full min-w-0 gap-2 text-sm data-[align=end]:flex-row-reverse",
+			read(props.class),
+		);
+	if (props.composed ?? readsAsParts(props)) {
+		return html`<div
+			data-slot="message"
+			role="article"
+			data-align="${outgoing ? "end" : "start"}"
+			class="${rootClass}"
+		>${slot(props.children)}</div>`;
+	}
 	const time =
 		props.timestamp === undefined ? undefined : asDate(props.timestamp);
 	const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
@@ -96,11 +143,7 @@ export const Message = component<MessageProps>((props) => {
 		data-slot="message"
 		role="article"
 		data-align="${outgoing ? "end" : "start"}"
-		class="${() =>
-			cn(
-				"group/message relative flex w-full min-w-0 gap-2 text-sm data-[align=end]:flex-row-reverse",
-				read(props.class),
-			)}"
+		class="${rootClass}"
 	>
 		${
 			hasAvatar

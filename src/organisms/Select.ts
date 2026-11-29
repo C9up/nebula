@@ -44,8 +44,10 @@
  * - Type-ahead, arrows, Home/End, Enter and Escape.
  * - A hidden input, so the control still posts with a plain HTML form.
  *
- * The panel is sized to the trigger and capped at the space available below
- * it, so a hundred-option list scrolls rather than running off the screen.
+ * The list opens over the trigger with the chosen option lying on it, as
+ * Radix's default item-aligned position does, or beside it with
+ * `position: "popper"`. Either way it stays on screen, so a hundred-option
+ * list scrolls rather than running off it.
  */
 
 import {
@@ -69,7 +71,13 @@ import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { accessor, type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
-import type { Align, Placement, Side } from "../primitives/floating.js";
+import { isRightToLeft } from "../primitives/direction.js";
+import type {
+	Align,
+	AutoPosition,
+	Placement,
+	Side,
+} from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { focusSilently } from "../primitives/focusable.js";
 
@@ -78,15 +86,16 @@ export const selectTriggerClasses =
 	"flex w-fit items-center justify-between gap-1.5 rounded-lg border border-input bg-transparent py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-placeholder:text-muted-foreground data-[size=default]:h-8 data-[size=sm]:h-7 data-[size=sm]:rounded-[min(var(--radius-md),10px)] *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
 
 /**
- * nova's popper-positioned content. Two changes, both from having no Radix
- * viewport: the list is never aligned over the trigger (so
- * `data-align-trigger` is always `false`), and `min-w-36` takes the trigger's
- * width too when that is wider, which Radix's viewport does with
- * `min-w-(--radix-select-trigger-width)`. The popper's `translate-y-1` nudge
- * is the 4px `sideOffset` here.
+ * nova's content. The panel is its own scroll container, where Radix scrolls
+ * a viewport inside it. In the popper position, `min-w-36` also takes the
+ * trigger's width when that is wider, which Radix's viewport does with
+ * `min-w-(--radix-select-trigger-width)`, and the popper's `translate-y-1`
+ * nudge is the 4px `sideOffset`. In the item-aligned position the custom
+ * properties are not written, so `max-h` and the anchor width fall away, as
+ * Radix's `--radix-select-content-available-height` does there.
  */
 export const selectContentClasses =
-	"relative z-50 max-h-(--nebula-available-height) min-w-[max(--spacing(36),var(--nebula-anchor-width))] origin-(--nebula-transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 motion-reduce:animate-none";
+	"relative z-50 max-h-(--nebula-available-height) min-w-[max(--spacing(36),var(--nebula-anchor-width,0px))] origin-(--nebula-transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 motion-reduce:animate-none";
 
 /**
  * NAMED DEVIATION — `data-highlighted:` where nova writes `focus:`. Radix
@@ -111,6 +120,7 @@ interface RegisteredItem {
 
 interface RegisteredContent {
 	readonly body: Child;
+	readonly position: SelectPosition;
 	readonly side: Side;
 	readonly align: Align;
 	readonly sideOffset: number;
@@ -372,6 +382,7 @@ export const Select = component<SelectProps>((props) => {
 			registered.align === "center"
 				? registered.side
 				: `${registered.side}-${registered.align}`;
+		const itemAligned = registered.position === "item-aligned";
 		floatingSurface({
 			anchor: () => document.getElementById(triggerId),
 			open: () => open(),
@@ -379,12 +390,24 @@ export const Select = component<SelectProps>((props) => {
 			placement,
 			offset: registered.sideOffset,
 			matchWidth: true,
+			position: itemAligned
+				? (trigger, list, wrapper) =>
+						alignOverTrigger(trigger, list, wrapper, () => {
+							const current = selection.current() ?? enabled()[0]?.value;
+							const id =
+								current === undefined ? undefined : registry.get(current)?.id;
+							return id === undefined
+								? null
+								: list.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+						})
+				: undefined,
 			// Focus never enters the panel — the listbox pattern keeps it on the
 			// trigger — so nothing here traps or moves it.
 			content: () => renderList(registered, { listId, triggerId }),
 			onOpened: (element) => {
 				panel = element;
-				scrollActiveIntoView(element);
+				// Item-aligned has already scrolled the chosen option to the trigger.
+				if (!itemAligned) scrollActiveIntoView(element);
 			},
 		});
 
@@ -427,9 +450,11 @@ export const Select = component<SelectProps>((props) => {
 			?.scrollIntoView({ block: "nearest" });
 	}
 
+	// `contents`: Radix renders no box around the trigger, so a trigger given
+	// `w-full` fills the select's parent, as shadcn's demo does.
 	return html`<div
 		data-slot="select"
-		class="${() => cn("inline-flex", read(props.class))}"
+		class="${() => cn("contents", read(props.class))}"
 	>${parts}<input
 			type="hidden"
 			name="${props.name}"
@@ -502,8 +527,17 @@ export const SelectValue = component<SelectValueProps>((props) => {
 	>${() => select.chosenLabel() ?? props.placeholder ?? "Select…"}</span>`;
 });
 
+/**
+ * `"item-aligned"` (the default, as nova's): the list opens over its trigger
+ * with the chosen option, or the first one, lying exactly on it, like a
+ * native menu. `"popper"`: it opens beside the trigger like a popover, and
+ * `side`, `align` and `sideOffset` apply.
+ */
+export type SelectPosition = "item-aligned" | "popper";
+
 export interface SelectContentProps {
 	children?: Parts;
+	position?: SelectPosition;
 	side?: Side;
 	align?: Align;
 	sideOffset?: number;
@@ -522,8 +556,10 @@ export const SelectContent = component<SelectContentProps>((props) => {
 	const body = props.children?.();
 	select.registerContent({
 		body,
+		position: props.position ?? "item-aligned",
 		side: props.side ?? "bottom",
-		align: props.align ?? "start",
+		// nova passes `align = "center"` to Radix's content.
+		align: props.align ?? "center",
 		sideOffset: props.sideOffset ?? 4,
 		class: props.class,
 	});
@@ -681,10 +717,146 @@ function renderList(
 ): TemplateResult {
 	return html`<div
 		data-slot="select-content"
-		data-align-trigger="false"
+		data-align-trigger="${registered.position === "item-aligned" ? "true" : "false"}"
+		data-position="${registered.position}"
 		id="${ids.listId}"
 		role="listbox"
 		aria-labelledby="${ids.triggerId}"
 		class="${cn(selectContentClasses, read(registered.class))}"
 	>${registered.body}</div>`;
+}
+
+/** Radix's `CONTENT_MARGIN`: the gap kept to the viewport's edges. */
+const CONTENT_MARGIN = 10;
+
+/**
+ * Radix's `SelectItemAlignedPosition`: lay the list over its trigger so the
+ * chosen option's text sits exactly on the trigger's value text.
+ *
+ * The list's start edge is placed so the option's text lines up with the
+ * value's, and clamped to the viewport's start edge. Vertically, the bare
+ * wrapper reaches from the option's middle, laid on the trigger's middle, to
+ * the bottom edge (or from the top edge when the list would overflow above),
+ * and the list scrolls so the option is still on the trigger. The geometry
+ * is Radix's line for line, with the panel as its own viewport.
+ *
+ * NAMED DEVIATION — Radix grows the wrapper as the list scrolls toward an
+ * edge it had cut short (`shouldExpandOnScroll`). Here the cut list scrolls
+ * natively inside the height it opened with.
+ */
+function alignOverTrigger(
+	trigger: HTMLElement,
+	list: HTMLElement,
+	wrapper: HTMLElement,
+	chosen: () => HTMLElement | null,
+): AutoPosition {
+	wrapper.style.position = "fixed";
+	wrapper.style.display = "flex";
+	wrapper.style.flexDirection = "column";
+	list.style.boxSizing = "border-box";
+	list.style.maxHeight = "100%";
+
+	function update(): void {
+		const item = chosen();
+		const value = trigger.querySelector<HTMLElement>(
+			"[data-slot=select-value]",
+		);
+		// The option's text: the last span, after the check indicator.
+		const itemText = item?.lastElementChild;
+		if (item === null || value === null || !(itemText instanceof HTMLElement)) {
+			return;
+		}
+		const zIndex = getComputedStyle(list).zIndex;
+		wrapper.style.zIndex = zIndex === "auto" ? "" : zIndex;
+
+		const triggerRect = trigger.getBoundingClientRect();
+		const listRect = list.getBoundingClientRect();
+		const valueRect = value.getBoundingClientRect();
+		const textRect = itemText.getBoundingClientRect();
+
+		if (!isRightToLeft(trigger)) {
+			const textOffset = textRect.left - listRect.left;
+			const left = valueRect.left - textOffset;
+			const leftDelta = triggerRect.left - left;
+			const minWidth = triggerRect.width + leftDelta;
+			const width = Math.max(minWidth, listRect.width);
+			const rightEdge = window.innerWidth - CONTENT_MARGIN;
+			wrapper.style.minWidth = `${minWidth}px`;
+			wrapper.style.right = "";
+			wrapper.style.left = `${clampBetween(left, CONTENT_MARGIN, Math.max(CONTENT_MARGIN, rightEdge - width))}px`;
+		} else {
+			const textOffset = listRect.right - textRect.right;
+			const right = window.innerWidth - valueRect.right - textOffset;
+			const rightDelta = window.innerWidth - triggerRect.right - right;
+			const minWidth = triggerRect.width + rightDelta;
+			const width = Math.max(minWidth, listRect.width);
+			const leftEdge = window.innerWidth - CONTENT_MARGIN;
+			wrapper.style.minWidth = `${minWidth}px`;
+			wrapper.style.left = "";
+			wrapper.style.right = `${clampBetween(right, CONTENT_MARGIN, Math.max(CONTENT_MARGIN, leftEdge - width))}px`;
+		}
+
+		const options = list.querySelectorAll<HTMLElement>(
+			"[data-slot=select-item]:not([data-disabled])",
+		);
+		const availableHeight = window.innerHeight - CONTENT_MARGIN * 2;
+		const style = getComputedStyle(list);
+		const borderTop = Number.parseInt(style.borderTopWidth, 10) || 0;
+		const paddingTop = Number.parseInt(style.paddingTop, 10) || 0;
+		const borderBottom = Number.parseInt(style.borderBottomWidth, 10) || 0;
+		const paddingBottom = Number.parseInt(style.paddingBottom, 10) || 0;
+		// The panel is its own viewport: `scrollHeight` and an option's
+		// `offsetTop` already count its padding, which Radix adds separately.
+		const fullHeight = borderTop + list.scrollHeight + borderBottom;
+		const minHeight = Math.min(item.offsetHeight * 5, fullHeight);
+
+		const topEdgeToTriggerMiddle =
+			triggerRect.top + triggerRect.height / 2 - CONTENT_MARGIN;
+		const triggerMiddleToBottomEdge = availableHeight - topEdgeToTriggerMiddle;
+		const itemHalfHeight = item.offsetHeight / 2;
+		const listTopToItemMiddle = borderTop + item.offsetTop + itemHalfHeight;
+		const itemMiddleToListBottom = fullHeight - listTopToItemMiddle;
+
+		if (listTopToItemMiddle <= topEdgeToTriggerMiddle) {
+			const isLast = item === options[options.length - 1];
+			wrapper.style.top = "";
+			wrapper.style.bottom = "0px";
+			const clamped = Math.max(
+				triggerMiddleToBottomEdge,
+				itemHalfHeight + (isLast ? paddingBottom : 0) + borderBottom,
+			);
+			wrapper.style.height = `${listTopToItemMiddle + clamped}px`;
+		} else {
+			const isFirst = item === options[0];
+			wrapper.style.bottom = "";
+			wrapper.style.top = "0px";
+			const clamped = Math.max(
+				topEdgeToTriggerMiddle,
+				borderTop + (isFirst ? paddingTop : 0) + itemHalfHeight,
+			);
+			wrapper.style.height = `${clamped + itemMiddleToListBottom}px`;
+			list.scrollTop = listTopToItemMiddle - topEdgeToTriggerMiddle;
+		}
+		wrapper.style.margin = `${CONTENT_MARGIN}px 0`;
+		wrapper.style.minHeight = `${minHeight}px`;
+		wrapper.style.maxHeight = `${availableHeight}px`;
+	}
+
+	update();
+	// Radix closes the select on resize; here it is laid on the trigger again.
+	const onResize = (): void => update();
+	window.addEventListener("resize", onResize);
+	let stopped = false;
+	return {
+		update,
+		stop(): void {
+			if (stopped) return;
+			stopped = true;
+			window.removeEventListener("resize", onResize);
+		},
+	};
+}
+
+function clampBetween(value: number, min: number, max: number): number {
+	return Math.min(Math.max(value, min), max);
 }

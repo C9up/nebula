@@ -60,6 +60,9 @@ interface MenubarApi extends MenuOwner {
 	claim(triggerId: string): number;
 	describe(index: number, patch: Partial<MenuRegistration>): void;
 	readonly openIndex: () => number;
+	/** The one trigger Tab lands on: the bar is one stop, as Radix's roving group. */
+	readonly tabStop: () => number;
+	setTabStop(index: number): void;
 	openAt(index: number, withKeyboard: boolean): void;
 	close(): void;
 	focusTrigger(index: number): void;
@@ -83,6 +86,7 @@ export const Menubar = component<MenubarProps>((props) => {
 	const contentId = uid("menubar-content");
 	const menus: MenuRegistration[] = [];
 	const openIndex = signal(-1);
+	const tabStop = signal(0);
 
 	let unwire: (() => void) | null = null;
 	let focusFirstOnOpen = false;
@@ -140,6 +144,8 @@ export const Menubar = component<MenubarProps>((props) => {
 			Object.assign(entry, patch);
 		},
 		openIndex: () => openIndex(),
+		tabStop: () => tabStop(),
+		setTabStop: (index) => tabStop(index),
 		openAt,
 		close,
 		focusTrigger,
@@ -159,6 +165,9 @@ export const Menubar = component<MenubarProps>((props) => {
 		onClose: close,
 		placement: "bottom-start",
 		offset: 8,
+		// nova's `alignOffset = -4`: the panel starts 4px left of its trigger,
+		// lining its items' text up with the trigger's label.
+		alignOffset: -4,
 		content: () => renderPanel(menus[openIndex()], contentId),
 		onOpened: (panel) => {
 			const enterItems = focusFirstOnOpen;
@@ -254,8 +263,10 @@ export const MenubarTrigger = component<MenubarTriggerProps>((props) => {
 		aria-expanded="${() => (open() ? "true" : "false")}"
 		aria-controls="${() => (open() ? bar.contentId : undefined)}"
 		data-state="${() => (open() ? "open" : "closed")}"
+		tabindex="${() => (bar.tabStop() === menu.index ? "0" : "-1")}"
 		?disabled="${props.disabled === true}"
 		class="${() => cn(triggerClasses, read(props.class))}"
+		@focus="${() => bar.setTabStop(menu.index)}"
 		@click="${() => (open() ? bar.close() : bar.openAt(menu.index, false))}"
 		@pointerenter="${() => {
 			// Hover switches menus only while one is already open — otherwise the

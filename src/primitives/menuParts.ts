@@ -334,6 +334,7 @@ export function createMenuParts(
 			data-state="closed"
 			data-inset="${props.inset === true ? "" : undefined}"
 			data-disabled="${props.disabled === true ? "" : undefined}"
+			aria-disabled="${props.disabled === true ? "true" : undefined}"
 			tabindex="-1"
 			class="${() => cn(classes.subTrigger, read(props.class))}"
 		>${slot(props.children)}${ChevronRightIcon({ class: classes.subTriggerIcon })}</div>`;

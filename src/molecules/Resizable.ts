@@ -43,14 +43,19 @@ interface ResizableApi {
 	readonly max: number;
 	readonly size: () => number;
 	setSize(percent: number): void;
-	/** Claim a position: the FIRST panel is the one the size applies to. */
-	claimPanel(): number;
+	/**
+	 * Claim a position: the FIRST panel is the one the size applies to. Its
+	 * `defaultSize` stands in for the group's when the group has none.
+	 */
+	claimPanel(defaultSize: number | undefined): number;
 }
 
 const ResizableContext = createContext<ResizableApi>("ResizablePanelGroup");
 
 export interface ResizablePanelGroupProps {
 	direction?: "horizontal" | "vertical";
+	/** shadcn's name for `direction`, which it takes over when both are given. */
+	orientation?: "horizontal" | "vertical";
 	/** First pane's share at first render, in percent. Default `50`. */
 	defaultSize?: number;
 	minSize?: number;
@@ -62,7 +67,7 @@ export interface ResizablePanelGroupProps {
 
 export const ResizablePanelGroup = component<ResizablePanelGroupProps>(
 	(props) => {
-		const horizontal = props.direction !== "vertical";
+		const horizontal = (props.orientation ?? props.direction) !== "vertical";
 		const min = props.minSize ?? 10;
 		const max = props.maxSize ?? 90;
 		const size = signal(clamp(props.defaultSize ?? 50, min, max));
@@ -82,8 +87,15 @@ export const ResizablePanelGroup = component<ResizablePanelGroupProps>(
 			max,
 			size: () => size(),
 			setSize,
-			claimPanel() {
+			claimPanel(defaultSize) {
 				panels += 1;
+				if (
+					panels === 1 &&
+					props.defaultSize === undefined &&
+					defaultSize !== undefined
+				) {
+					size(clamp(defaultSize, min, max));
+				}
 				return panels;
 			},
 		});
@@ -104,6 +116,12 @@ export const ResizablePanelGroup = component<ResizablePanelGroupProps>(
 
 export interface ResizablePanelProps {
 	children?: Slot;
+	/**
+	 * This pane's share at first render, in percent, as shadcn sets it on the
+	 * panel: `50` or `"50%"`. Read on the first panel only, when the group
+	 * sets no `defaultSize`; the second takes the rest.
+	 */
+	defaultSize?: number | `${number}%`;
 	class?: Reactive<string>;
 }
 
@@ -125,7 +143,7 @@ export interface ResizablePanelProps {
  */
 export const ResizablePanel = component<ResizablePanelProps>((props) => {
 	const group = inject(ResizableContext);
-	const first = group.claimPanel() === 1;
+	const first = group.claimPanel(percentOf(props.defaultSize)) === 1;
 	return html`<div
 		data-slot="resizable-panel"
 		class="${() => cn("flex-1 overflow-hidden", read(props.class))}"
@@ -231,6 +249,14 @@ export const ResizableHandle = component<ResizableHandleProps>((props) => {
 			: null
 	}</div>`;
 });
+
+function percentOf(
+	size: number | `${number}%` | undefined,
+): number | undefined {
+	if (size === undefined || typeof size === "number") return size;
+	const value = Number.parseFloat(size);
+	return Number.isFinite(value) ? value : undefined;
+}
 
 function clamp(value: number, min: number, max: number): number {
 	return Math.min(Math.max(value, min), max);

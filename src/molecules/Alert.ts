@@ -1,8 +1,10 @@
 /**
  * Alert — an inline message about the surrounding content.
  *
- * `role="alert"` only for the destructive variant. The role is a live region:
- * it interrupts a screen reader the moment the element appears. That is right
+ * NAMED DEVIATION — shadcn gives every alert `role="alert"`; nebula gives it
+ * only to the destructive variant, and `role="note"` to the others. The role
+ * is a live region: it interrupts a screen reader the moment the element
+ * appears. That is right
  * for an error and wrong for the informational variant, which would talk over
  * whatever the user was reading to announce something they did not ask about.
  *

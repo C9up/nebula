@@ -35,7 +35,7 @@ export const H2 = component<TypographyProps>((props) => {
 		id="${props.id}"
 		class="${() =>
 			cn(
-				"scroll-m-20 border-b pb-2 font-heading text-3xl font-semibold tracking-tight first:mt-0",
+				"mt-10 scroll-m-20 border-b pb-2 font-heading text-3xl font-semibold tracking-tight transition-colors first:mt-0",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</h2>`;
@@ -44,7 +44,11 @@ export const H2 = component<TypographyProps>((props) => {
 export const H3 = component<TypographyProps>((props) => {
 	return html`<h3
 		id="${props.id}"
-		class="${() => cn("scroll-m-20 font-heading text-2xl font-semibold tracking-tight", read(props.class))}"
+		class="${() =>
+			cn(
+				"mt-8 scroll-m-20 font-heading text-2xl font-semibold tracking-tight",
+				read(props.class),
+			)}"
 	>${slot(props.children)}</h3>`;
 });
 
@@ -85,10 +89,21 @@ export const List = component<TypographyProps>((props) => {
 	>${slot(props.children)}</ul>`;
 });
 
-export const Lead = styledDiv(
-	"lead",
-	"text-muted-foreground text-xl text-pretty",
-);
+/**
+ * The opening paragraph, larger and muted. A `<p>`, as shadcn's, with the
+ * paragraph rhythm its demo gives it.
+ */
+export const Lead = component<TypographyProps>((props) => {
+	return html`<p
+		data-slot="lead"
+		id="${props.id}"
+		class="${() =>
+			cn(
+				"text-xl leading-7 text-pretty text-muted-foreground [&:not(:first-child)]:mt-6",
+				read(props.class),
+			)}"
+	>${slot(props.children)}</p>`;
+});
 export const Large = styledDiv("large", "text-lg font-semibold");
 export const Small = styledDiv("small", "text-sm leading-none font-medium");
 export const Muted = styledDiv("muted", "text-muted-foreground text-sm");

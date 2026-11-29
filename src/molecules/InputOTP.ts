@@ -21,8 +21,11 @@
 import {
 	component,
 	createContext,
+	effect,
 	html,
 	inject,
+	onMount,
+	onUnmount,
 	provide,
 	signal,
 } from "@c9up/aurora";
@@ -46,6 +49,8 @@ interface InputOTPApi {
 	readonly inputMode: "numeric" | "text";
 	readonly disabled: () => boolean;
 	readonly invalid: () => boolean;
+	/** The character a box shows at first render, which the server writes. */
+	initial(index: number): string;
 	/** The index of the focused box, or `-1`. */
 	readonly active: () => number;
 	setActive(index: number): void;
@@ -78,6 +83,13 @@ export interface InputOTPProps {
 	/** Each box's accessible name from its position. Default `"Character 2 of 6"`. */
 	slotLabel?: (position: number, length: number) => string;
 	name?: string;
+	/** The code at first render, one character per box from the first. */
+	defaultValue?: string;
+	/**
+	 * The code, controlled: whenever it reads as a string, the boxes show it.
+	 * Typing still reports through `onValueChange`.
+	 */
+	value?: Reactive<string | undefined>;
 	disabled?: Reactive<boolean>;
 	/** Sets `aria-invalid` on every box, which the borders and rings key off. */
 	invalid?: Reactive<boolean>;
@@ -91,7 +103,10 @@ export interface InputOTPProps {
 export const InputOTP = component<InputOTPProps>((props) => {
 	const length = props.length ?? 6;
 	const groupId = uid("input-otp");
-	const characters = signal<readonly string[]>(new Array(length).fill(""));
+	const characters = signal<readonly string[]>(
+		toCharacters(props.defaultValue ?? "", length),
+	);
+	const initial = characters();
 	const active = signal(-1);
 	let claimed = 0;
 
@@ -163,8 +178,26 @@ export const InputOTP = component<InputOTPProps>((props) => {
 		focusBox(Math.min(cursor, length - 1));
 	}
 
+	// A controlled code is written into the boxes, which are uncontrolled
+	// between keystrokes.
+	let stop: (() => void) | undefined;
+	onMount(() => {
+		const controlled = props.value;
+		if (controlled === undefined) return;
+		stop = effect(() => {
+			const value = read(controlled);
+			if (value === undefined) return;
+			const next = toCharacters(value, length);
+			if (next.join("") === characters().join("")) return;
+			characters(next);
+			reflect();
+		});
+	});
+	onUnmount(() => stop?.());
+
 	provide<InputOTPApi>(InputOTPContext, {
 		length,
+		initial: (index) => initial[index] ?? "",
 		inputMode: props.inputMode ?? "numeric",
 		disabled: () => readOr(props.disabled, false),
 		invalid: () => readOr(props.invalid, false),
@@ -244,9 +277,17 @@ export const InputOTP = component<InputOTPProps>((props) => {
 	>${props.children?.()}<input
 			type="hidden"
 			name="${props.name}"
+			value="${initial.join("")}"
 			.value="${() => characters().join("")}"
 		/></div>`;
 });
+
+/** A code as one character per box, cut or padded to `length`. */
+function toCharacters(code: string, length: number): string[] {
+	const characters = [...code].slice(0, length);
+	while (characters.length < length) characters.push("");
+	return characters;
+}
 
 export interface InputOTPGroupProps {
 	children?: Slot;
@@ -288,6 +329,7 @@ export const InputOTPSlot = component<InputOTPSlotProps>((props) => {
 		inputmode="${otp.inputMode}"
 		autocomplete="${index === 0 ? "one-time-code" : "off"}"
 		maxlength="${otp.length}"
+		value="${otp.initial(index)}"
 		aria-label="${otp.slotLabel(index + 1, otp.length)}"
 		?disabled="${() => otp.disabled()}"
 		aria-invalid="${() => (otp.invalid() ? "true" : undefined)}"

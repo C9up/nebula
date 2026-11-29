@@ -30,6 +30,7 @@ import {
 } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
+import { controllable } from "../primitives/controllable.js";
 
 /**
  * A span of days. `to` is absent while the second end is still being picked —
@@ -271,8 +272,13 @@ export const Calendar = component<CalendarProps>((props) => {
 	/** The day the keyboard is on. Only this cell is tabbable. */
 	const cursor = signal(startOfDay(initial));
 
-	const selected = (): Date | undefined =>
-		read(props.value) ?? props.defaultValue;
+	// The day held by the calendar itself when `value` is absent or reads
+	// `undefined`, as react-day-picker keeps its own `selected` without one.
+	const selection = controllable<Date | undefined>({
+		value: props.value,
+		initial: props.defaultValue,
+	});
+	const selected = (): Date | undefined => selection.current();
 
 	/** The span being built, when the caller does not control it. */
 	const draft = signal<DateRange | undefined>(props.defaultRange);
@@ -359,8 +365,16 @@ export const Calendar = component<CalendarProps>((props) => {
 		if (isDisabled(date)) return;
 		cursor(date);
 		showMonthOf(date);
-		if (isRange) chooseInRange(date);
-		else props.onValueChange?.(date);
+		if (isRange) {
+			chooseInRange(date);
+			return;
+		}
+		// NAMED DEVIATION — react-day-picker clears the selection when the
+		// selected day is clicked again (unless `required`). Here the day stays:
+		// `onValueChange` hands back a `Date`, DatePicker relies on that type,
+		// and a cleared value would need `Date | undefined` across its callers.
+		selection.set(date);
+		props.onValueChange?.(date);
 	}
 
 	function chooseInRange(date: Date): void {
@@ -420,6 +434,8 @@ export const Calendar = component<CalendarProps>((props) => {
 		}
 	}
 
+	// The headers are divs, where react-day-picker draws <th>s that browsers
+	// centre by default; their `text-center` stands in for that.
 	const weekdays = Array.from(
 		{ length: 7 },
 		(_unused, index) => new Date(2024, 0, 7 + ((weekStartsOn + index) % 7)),
@@ -604,7 +620,7 @@ export const Calendar = component<CalendarProps>((props) => {
 							(day) => html`<div
 								role="columnheader"
 								aria-label="${weekdayName.format(day)}"
-								class="flex-1 rounded-(--cell-radius) text-[0.8rem] font-normal text-muted-foreground select-none"
+								class="flex-1 rounded-(--cell-radius) text-center text-[0.8rem] font-normal text-muted-foreground select-none"
 							>${twoLetters(weekdayLabel.format(day))}</div>`,
 						)}
 					</div>

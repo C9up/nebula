@@ -83,7 +83,7 @@ describe("registry", () => {
 	it("resolves a dependency chain without repeating a file", () => {
 		const combobox = registry.items.find((item) => item.name === "combobox");
 		expect(combobox).toBeDefined();
-		expect(combobox?.dependencies).toContain("command");
+		expect(combobox?.dependencies).toContain("input-group");
 		expect(new Set(combobox?.files).size).toBe(combobox?.files.length);
 	});
 

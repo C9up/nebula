@@ -87,7 +87,9 @@ export const DateRangePicker = component<DateRangePickerProps>((props) => {
 		onClose: () => open(false),
 		placement: "bottom-start",
 		offset: 4,
-		trapFocus: true,
+		// Not modal, as Radix's popover and the DatePicker beside it.
+		autoFocus: true,
+		outsideFocus: true,
 		initialFocus: (content) => content.querySelector("[data-cursor]"),
 		content: () =>
 			html`<div

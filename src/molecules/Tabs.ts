@@ -22,10 +22,11 @@
  * `activateOnFocus: false` escape hatch exists for panels that fetch on
  * display, where arrowing past three tabs would fire three requests.
  *
- * Hidden panels stay mounted so a form or a scroll position inside one
- * survives a trip to another tab. `hidden` keeps them out of the layout and
- * the accessibility tree, which is the behaviour `display: none` would give
- * without also removing them from the DOM.
+ * NAMED DEVIATION — Radix unmounts an inactive panel unless it is
+ * force-mounted. Here hidden panels stay mounted, so a form or a scroll
+ * position inside one survives a trip to another tab. `hidden` keeps them out
+ * of the layout and the accessibility tree, which is the behaviour
+ * `display: none` would give without also removing them from the DOM.
  */
 
 import {
@@ -105,7 +106,12 @@ interface TabsApi {
 const TabsContext = createContext<TabsApi>("Tabs");
 
 export interface TabsProps {
-	/** Selected at first render. Defaults to the first trigger built. */
+	/**
+	 * Selected at first render. Defaults to the first trigger built.
+	 *
+	 * NAMED DEVIATION — Radix selects nothing without one, which leaves every
+	 * panel hidden and the tab list without a tab stop.
+	 */
 	defaultValue?: string;
 	value?: Reactive<string | undefined>;
 	orientation?: "horizontal" | "vertical";
@@ -226,6 +232,7 @@ export const TabsTrigger = component<TabsTriggerProps>((props) => {
 		role="tab"
 		data-value="${props.value}"
 		data-state="${() => (selected() ? "active" : "inactive")}"
+		data-orientation="${tabs.orientation}"
 		data-disabled="${props.disabled === true ? "" : undefined}"
 		aria-selected="${() => (selected() ? "true" : "false")}"
 		aria-controls="${ids.panel}"
@@ -256,6 +263,8 @@ export const TabsContent = component<TabsContentProps>((props) => {
 		id="${ids.panel}"
 		role="tabpanel"
 		aria-labelledby="${ids.tab}"
+		data-state="${() => (tabs.active() === props.value ? "active" : "inactive")}"
+		data-orientation="${tabs.orientation}"
 		tabindex="0"
 		?hidden="${() => tabs.active() !== props.value}"
 		class="${() => cn("flex-1 text-sm outline-none", read(props.class))}"

@@ -20,6 +20,12 @@
  * follows a click, a form reset and an uncontrolled box alike. The input
  * still carries Radix's `data-state`, set from `checked` and again on every
  * change, so a wrapper keyed on it (Field's `has-data-checked:`) lights up.
+ *
+ * NAMED DEVIATION: a click flips the box even when `checked` is given and the
+ * caller does not update it, where Radix would hold it. The native input
+ * works before any script runs (SSR) and posts with its form, and holding it
+ * would mean undoing the browser's own toggle after the fact. Pass the
+ * signal back through `onCheckedChange` to keep the two in step.
  */
 
 import { component, html } from "@c9up/aurora";
@@ -35,6 +41,8 @@ export interface CheckboxProps {
 	name?: string;
 	value?: string;
 	checked?: Reactive<boolean>;
+	/** The state a box starts in when `checked` is not given. Default `false`. */
+	defaultChecked?: boolean;
 	/** The mixed state — a parent box over partially selected children. */
 	indeterminate?: Reactive<boolean>;
 	disabled?: Reactive<boolean>;
@@ -73,6 +81,8 @@ function syncState(event: Event): void {
 }
 
 export const Checkbox = component<CheckboxProps>((props) => {
+	const checked = (): boolean =>
+		readOr(props.checked, props.defaultChecked ?? false);
 	// The indicator's glyph: 14px, centred in the 16px box.
 	const marker =
 		"pointer-events-none absolute inset-0 m-auto size-3.5 text-primary-foreground opacity-0 transition-none";
@@ -87,9 +97,10 @@ export const Checkbox = component<CheckboxProps>((props) => {
 			aria-label="${accessor(props.label, undefined)}"
 			?disabled="${accessor(props.disabled, false)}"
 			?required="${accessor(props.required, false)}"
-			.checked="${accessor(props.checked, false)}"
+			.checked="${checked}"
+			?checked="${checked}"
 			.indeterminate="${accessor(props.indeterminate, false)}"
-			data-state="${() => stateOf(readOr(props.checked, false), readOr(props.indeterminate, false))}"
+			data-state="${() => stateOf(checked(), readOr(props.indeterminate, false))}"
 			class="${() => cn(checkboxClasses, read(props.class))}"
 			@change="${(event: Event) => {
 				syncState(event);

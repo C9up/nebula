@@ -12,11 +12,19 @@
  * would be one more thing to keep in step with `theme.css`.
  *
  * Run with `pnpm css`.
+ *
+ * The docs build their demo stylesheet with the same entry: `--source <dir>`
+ * (repeatable) scans more files, such as the demos, whose own layout classes
+ * nebula's sources never use; `--out <file>` writes elsewhere; `--watch`
+ * keeps Tailwind running and rewrites the file on every change.
+ *
+ *   node --experimental-strip-types scripts/build-css.ts \
+ *     --source ../../docs/.vitepress/demos --out ../../docs/.vitepress/theme/nebula-demo.css
  */
 
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
 	tailwindStateVariants,
@@ -24,7 +32,38 @@ import {
 } from "../src/adapters/shadcnTheme.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const output = join(root, "nebula.css");
+
+/** `--source a --source b --out c --watch`, paths taken from the caller's cwd. */
+function parseArgs(argv: readonly string[]): {
+	sources: string[];
+	output: string;
+	watch: boolean;
+} {
+	const sources: string[] = [];
+	let output = join(root, "nebula.css");
+	let watch = false;
+	for (let index = 0; index < argv.length; index++) {
+		const arg = argv[index];
+		const value = argv[index + 1];
+		if (arg === "--watch") watch = true;
+		else if (arg === "--source" && value !== undefined) {
+			sources.push(resolve(value));
+			index++;
+		} else if (arg === "--out" && value !== undefined) {
+			output = resolve(value);
+			index++;
+		} else throw new Error(`build-css: unknown argument ${arg}`);
+	}
+	return { sources, output, watch };
+}
+
+const { sources, output, watch } = parseArgs(process.argv.slice(2));
+
+/** nebula's own Tailwind, so the script runs from any directory. */
+const localTailwind = join(root, "node_modules", ".bin", "tailwindcss");
+const tailwind =
+	process.env.NEBULA_TAILWIND ??
+	(existsSync(localTailwind) ? localTailwind : "tailwindcss");
 
 // Inside the package, not the system temp directory. The entry below imports
 // `tailwindcss` and `tw-animate-css` by BARE SPECIFIER, and Tailwind resolves
@@ -48,6 +87,7 @@ writeFileSync(
 @import "${join(root, "shadcn.css")}";
 @import "${join(root, "theme.css")}";
 @source "${join(root, "src")}";
+${sources.map((source) => `@source "${source}";`).join("\n")}
 @custom-variant dark (&:is(.dark *));
 ${tailwindStateVariants()}
 @theme inline {
@@ -104,13 +144,29 @@ ${tailwindThemeLines()}
 `,
 );
 
-try {
-	execFileSync(
-		process.env.NEBULA_TAILWIND ?? "tailwindcss",
-		["-i", entry, "-o", output, "--minify"],
-		{ stdio: "inherit" },
-	);
-	console.log(`nebula.css written`);
-} finally {
-	rmSync(workspace, { recursive: true, force: true });
+if (watch) {
+	// Tailwind keeps the entry open, so the scratch directory goes when it does.
+	// `always`: a plain `--watch` stops when stdin closes, which it is for a
+	// background process.
+	const child = spawn(tailwind, ["-i", entry, "-o", output, "--watch=always"], {
+		stdio: "inherit",
+	});
+	const stop = (): void => {
+		child.kill();
+	};
+	process.on("SIGINT", stop);
+	process.on("SIGTERM", stop);
+	child.on("exit", (code) => {
+		rmSync(workspace, { recursive: true, force: true });
+		process.exit(code ?? 0);
+	});
+} else {
+	try {
+		execFileSync(tailwind, ["-i", entry, "-o", output, "--minify"], {
+			stdio: "inherit",
+		});
+		console.log(`${output} written`);
+	} finally {
+		rmSync(workspace, { recursive: true, force: true });
+	}
 }

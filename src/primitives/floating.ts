@@ -49,6 +49,13 @@ export interface PositionOptions {
 	placement?: Placement;
 	/** Gap between anchor and surface, in px. Default `4`. */
 	offset?: number;
+	/**
+	 * Slide along the cross axis, in px, away from the aligned edge: a
+	 * `start`-aligned surface moves toward the end, an `end`-aligned one toward
+	 * the start, a centred one not at all. Radix's `alignOffset`, which
+	 * floating-ui calls `alignmentAxis`. Default `0`.
+	 */
+	alignOffset?: number;
 	/** Keep this much clearance from the viewport edge. Default `8`. */
 	padding?: number;
 	/** Flip to the opposite side when the preferred one does not fit. Default `true`. */
@@ -127,6 +134,14 @@ export function resolvePosition(
 			: bestSide(requestedSide, anchor, floating, viewport, offset, padding);
 
 	let { x, y } = coordsFor(side, align, anchor, floating, offset);
+	// After an RTL mirror the alignment is already physical, so `end` here is
+	// the edge the offset pushes away from in either direction.
+	const alignOffset =
+		align === "center"
+			? 0
+			: (options.alignOffset ?? 0) * (align === "end" ? -1 : 1);
+	if (isVertical(side)) x += alignOffset;
+	else y += alignOffset;
 
 	if (options.shift !== false) {
 		if (isVertical(side)) {
@@ -365,6 +380,19 @@ export interface AutoPositionOptions extends PositionOptions {
 	matchWidth?: boolean;
 	/** Called after each reposition — for `data-side` attributes and the like. */
 	onPositioned?: (position: Position) => void;
+	/**
+	 * A bare element around `floating` that carries the position instead of it.
+	 *
+	 * The surfaces' classes carry `duration-100` for their open animation, and
+	 * with no `transition-property` that duration applies to every property:
+	 * `left` and `top` written on the classed element glided there, so a
+	 * context menu slid in from the screen edge. Radix positions a bare wrapper
+	 * (`[data-radix-popper-content-wrapper]`) for the same reason. The wrapper
+	 * gets the position, the z-index and the custom properties, which the
+	 * content inherits; the content keeps `data-side` and `data-align`, which
+	 * its own classes read.
+	 */
+	wrapper?: HTMLElement;
 }
 
 /**
@@ -413,6 +441,17 @@ export function autoPosition(
 	floating: HTMLElement,
 	options: AutoPositionOptions = {},
 ): AutoPosition {
+	const placed = options.wrapper ?? floating;
+	// Fixed and at the origin BEFORE the first measure. Measured while still
+	// in the flow, a block surface spans the whole page: `shift` pinned it to
+	// the left padding on the first frame, and only the next resize moved it to
+	// the anchor. `max-content` is Radix's wrapper rule: a fixed box shrinks to
+	// fit, but never below what its content asks for.
+	placed.style.position = "fixed";
+	placed.style.left = "0px";
+	placed.style.top = "0px";
+	if (placed !== floating) placed.style.minWidth = "max-content";
+
 	function update(): void {
 		const anchorRect = anchor.getBoundingClientRect();
 		// Read per update, not once: a `dir` attribute can be toggled at runtime
@@ -423,7 +462,7 @@ export function autoPosition(
 			floating.style.width = `${anchorRect.width}px`;
 		}
 
-		const floatingRect = layoutRect(floating);
+		const floatingRect = layoutRect(placed);
 		const position = resolvePosition(
 			anchorRect,
 			floatingRect,
@@ -431,19 +470,26 @@ export function autoPosition(
 			{ ...options, rtl },
 		);
 
-		floating.style.position = "fixed";
-		floating.style.left = `${Math.round(position.x)}px`;
-		floating.style.top = `${Math.round(position.y)}px`;
+		placed.style.left = `${Math.round(position.x)}px`;
+		placed.style.top = `${Math.round(position.y)}px`;
+		if (placed !== floating) {
+			// A fixed box is its own stacking context: the content's `z-50`
+			// counts only inside it, so the wrapper takes the content's z-index
+			// or a positioned `z-10` on the page paints over the menu.
+			const zIndex = getComputedStyle(floating).zIndex;
+			placed.style.zIndex = zIndex === "" || zIndex === "auto" ? "" : zIndex;
+		}
 
 		// Exposed as custom properties so the *stylesheet* decides what to do with
 		// them. shadcn's menus read the available height through
 		// `max-h-(--nebula-available-height)`, which keeps the scroll decision in
-		// CSS rather than hardcoding a pixel max-height from script.
-		floating.style.setProperty(
+		// CSS rather than hardcoding a pixel max-height from script. Written on
+		// the wrapper when there is one; the content inherits them.
+		placed.style.setProperty(
 			"--nebula-available-height",
 			`${Math.round(position.availableHeight)}px`,
 		);
-		floating.style.setProperty(
+		placed.style.setProperty(
 			"--nebula-anchor-width",
 			`${Math.round(anchorRect.width)}px`,
 		);
@@ -452,7 +498,7 @@ export function autoPosition(
 		// publishes the same thing as `--radix-popper-transform-origin` and
 		// shadcn's surfaces read it through `origin-(…)`; ours are all anchored,
 		// so it is written here once instead of per component.
-		floating.style.setProperty(
+		placed.style.setProperty(
 			"--nebula-transform-origin",
 			transformOrigin(position, anchorRect, floatingRect),
 		);
@@ -480,7 +526,7 @@ export function autoPosition(
 	window.addEventListener("scroll", onScrollOrResize, true);
 	window.addEventListener("resize", onScrollOrResize);
 
-	const observer = observeSizes([anchor, floating], update);
+	const observer = observeSizes([anchor, placed], update);
 
 	let stopped = false;
 	return {

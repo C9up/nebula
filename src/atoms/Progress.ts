@@ -17,6 +17,10 @@
  * A `value` of `null` means indeterminate, and drops `aria-valuenow` — the
  * ARIA spec is explicit that an absent value is how "unknown progress" is
  * expressed, and reporting `0` instead tells the user it has not started.
+ *
+ * Both parts carry Radix's `data-state` (`loading`, `complete`,
+ * `indeterminate`), `data-value` and `data-max`, and the bar announces its
+ * value as a percentage through `aria-valuetext`, as Radix's does.
  */
 
 import { component, html } from "@c9up/aurora";
@@ -50,13 +54,23 @@ export const Progress = component<ProgressProps>((props) => {
 		return current === null ? 0 : (current / max()) * 100;
 	};
 
+	const state = (): "indeterminate" | "complete" | "loading" => {
+		const current = value();
+		if (current === null) return "indeterminate";
+		return current === max() ? "complete" : "loading";
+	};
+
 	return html`<div
 		data-slot="progress"
 		role="progressbar"
 		aria-valuemin="0"
 		aria-valuemax="${max}"
 		aria-valuenow="${() => value() ?? undefined}"
+		aria-valuetext="${() => (value() === null ? undefined : `${Math.round(percent())}%`)}"
 		aria-label="${() => read(props.label)}"
+		data-state="${state}"
+		data-value="${() => value() ?? undefined}"
+		data-max="${max}"
 		class="${() =>
 			cn(
 				"relative flex h-1 w-full items-center overflow-x-hidden rounded-full bg-muted",
@@ -65,6 +79,9 @@ export const Progress = component<ProgressProps>((props) => {
 	>
 <svg
 			data-slot="progress-indicator"
+			data-state="${state}"
+			data-value="${() => value() ?? undefined}"
+			data-max="${max}"
 			aria-hidden="true"
 			focusable="false"
 			viewBox="0 0 100 1"

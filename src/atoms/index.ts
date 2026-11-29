@@ -44,6 +44,12 @@ export {
 } from "./Button.js";
 export { Checkbox, type CheckboxProps, checkboxClasses } from "./Checkbox.js";
 export {
+	type Direction,
+	DirectionProvider,
+	type DirectionProviderProps,
+	useDirection,
+} from "./Direction.js";
+export {
 	Image,
 	type ImageProps,
 	imageClasses,

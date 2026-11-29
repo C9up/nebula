@@ -87,11 +87,29 @@ export const Carousel = component<CarouselProps>((props) => {
 		atEnd(position + visible >= total - 1);
 	}
 
+	/**
+	 * One slide forward or back, as embla's `scrollNext` with its default
+	 * `slidesToScroll: 1`: with several slides in view (`basis-1/3`), an arrow
+	 * moves one of them, not the whole view. The step is the first slide's
+	 * size, gutter included, since every slide pads its own gutter.
+	 */
 	function scrollByPage(direction: 1 | -1): void {
 		const element = track();
 		if (element === null) return;
-		const distance =
-			(horizontal ? element.clientWidth : element.clientHeight) * direction;
+		const first = element.firstElementChild;
+		const slide =
+			first instanceof HTMLElement
+				? horizontal
+					? first.offsetWidth
+					: first.offsetHeight
+				: 0;
+		const step =
+			slide > 0
+				? slide
+				: horizontal
+					? element.clientWidth
+					: element.clientHeight;
+		const distance = step * direction;
 		element.scrollBy(
 			horizontal
 				? { left: distance, behavior: "smooth" }
@@ -99,6 +117,9 @@ export const Carousel = component<CarouselProps>((props) => {
 		);
 	}
 
+	// NAMED DEVIATION — shadcn's carousel answers ArrowLeft and ArrowRight in
+	// both orientations. A vertical strip here answers ArrowUp and ArrowDown,
+	// the keys that match its axis (accessibility).
 	function onKeyDown(event: KeyboardEvent): void {
 		const back = horizontal ? "ArrowLeft" : "ArrowUp";
 		const forward = horizontal ? "ArrowRight" : "ArrowDown";

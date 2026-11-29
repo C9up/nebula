@@ -43,20 +43,37 @@ export interface ItemProps {
 	children?: Slot;
 	variant?: Reactive<ItemVariants["variant"]>;
 	size?: Reactive<ItemVariants["size"]>;
+	/**
+	 * Makes the whole row a link, as shadcn's `asChild` around an `<a>`: the
+	 * row is rendered as that `<a>`, and `[a]:hover:bg-muted` lights it.
+	 */
+	href?: string;
 	class?: Reactive<string>;
 }
 
 export const Item = component<ItemProps>((props) => {
+	const variant = () => readOr(props.variant, "default");
+	const size = () => readOr(props.size, "default");
+	const classes = (): string =>
+		itemVariants({
+			variant: read(props.variant),
+			size: read(props.size),
+			class: read(props.class),
+		});
+	if (props.href !== undefined) {
+		return html`<a
+			data-slot="item"
+			data-variant="${variant}"
+			data-size="${size}"
+			href="${props.href}"
+			class="${classes}"
+		>${slot(props.children)}</a>`;
+	}
 	return html`<div
 		data-slot="item"
-		data-variant="${() => readOr(props.variant, "default")}"
-		data-size="${() => readOr(props.size, "default")}"
-		class="${() =>
-			itemVariants({
-				variant: read(props.variant),
-				size: read(props.size),
-				class: read(props.class),
-			})}"
+		data-variant="${variant}"
+		data-size="${size}"
+		class="${classes}"
 	>${slot(props.children)}</div>`;
 });
 

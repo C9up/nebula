@@ -111,7 +111,7 @@ export const CommandDialog = component<CommandDialogProps>((props) => {
 					role="dialog"
 					aria-modal="true"
 					aria-labelledby="${titleId}"
-					aria-describedby="${props.description === undefined ? undefined : descriptionId}"
+					aria-describedby="${descriptionId}"
 					tabindex="-1"
 					class="${cn(
 						dialogPanelClasses,
@@ -126,12 +126,8 @@ export const CommandDialog = component<CommandDialogProps>((props) => {
 							"px-4 pt-4 text-sm font-medium",
 							props.showTitle === true ? "" : "sr-only",
 						)}"
-					>${props.title ?? "Command palette"}</h2>
-					${
-						props.description === undefined
-							? null
-							: html`<p id="${descriptionId}" class="sr-only">${props.description}</p>`
-					}
+					>${props.title ?? "Command Palette"}</h2>
+					<p id="${descriptionId}" class="sr-only">${props.description ?? "Search for a command to run..."}</p>
 					${Command({
 						filter: props.filter,
 						onSelect: runAndClose,

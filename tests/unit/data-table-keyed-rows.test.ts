@@ -89,7 +89,8 @@ describe("nebula > DataTable keeps rows by key", () => {
 		const header = [...view.host.querySelectorAll("th")].find(
 			(cell) => cell.textContent?.trim() === "Site",
 		);
-		header?.click();
+		// The sort is the header's button, so the keyboard reaches it too.
+		header?.querySelector("button")?.click();
 		expectSameRows(rowsOf(view.host), [a, b]);
 		view.dispose();
 	});

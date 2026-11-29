@@ -1,7 +1,8 @@
 /**
  * Skeleton — a placeholder block while content loads.
  *
- * `aria-hidden` and no live region on purpose. A pulsing grey box carries no
+ * NAMED DEVIATION (accessibility): `aria-hidden`, which shadcn's does not
+ * set, and no live region. A pulsing grey box carries no
  * information, and announcing one per row of a loading table is worse than
  * silence. The surrounding region should carry `aria-busy` instead, which says
  * the same thing once.

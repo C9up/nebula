@@ -27,6 +27,10 @@ import { accessor, type Reactive, read, readOr } from "../lib/props.js";
  * and again on every change, for a wrapper keyed on it (Field's
  * `has-data-checked:`). Sizing and the `switch` group sit on the wrapper,
  * which also carries `data-size`.
+ *
+ * NAMED DEVIATION: as Checkbox's, a click flips the switch even when
+ * `checked` is given and not updated, where Radix would hold it: the native
+ * input works before any script runs and posts with its form.
  */
 export const switchTrackClasses =
 	"peer absolute inset-0 size-full appearance-none rounded-full border border-transparent transition-all outline-none group-has-[:focus-visible]/field-label:border-transparent group-has-[:focus-visible]/field-label:ring-0 after:absolute after:-inset-x-3 after:-inset-y-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 checked:bg-primary not-checked:bg-input dark:not-checked:bg-input/80 disabled:cursor-not-allowed disabled:opacity-50";
@@ -35,6 +39,8 @@ export interface SwitchProps {
 	id?: string;
 	name?: string;
 	checked?: Reactive<boolean>;
+	/** The state a switch starts in when `checked` is not given. Default `false`. */
+	defaultChecked?: boolean;
 	disabled?: Reactive<boolean>;
 	/** Renders `aria-invalid`, which the ring and border key off. */
 	invalid?: Reactive<boolean>;
@@ -59,6 +65,8 @@ function syncState(event: Event): void {
 }
 
 export const Switch = component<SwitchProps>((props) => {
+	const checked = (): boolean =>
+		readOr(props.checked, props.defaultChecked ?? false);
 	return html`<span
 		data-slot="switch"
 		data-size="${() => read(props.size) ?? "default"}"
@@ -76,8 +84,9 @@ export const Switch = component<SwitchProps>((props) => {
 			aria-invalid="${() => (read(props.invalid) === true ? "true" : undefined)}"
 			aria-label="${accessor(props.label, undefined)}"
 			?disabled="${accessor(props.disabled, false)}"
-			.checked="${accessor(props.checked, false)}"
-			data-state="${() => (readOr(props.checked, false) ? "checked" : "unchecked")}"
+			.checked="${checked}"
+			?checked="${checked}"
+			data-state="${() => (checked() ? "checked" : "unchecked")}"
 			class="${switchTrackClasses}"
 			@change="${(event: Event) => {
 				syncState(event);

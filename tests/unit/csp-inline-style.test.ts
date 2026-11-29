@@ -245,23 +245,24 @@ describe("nebula > Content-Security-Policy: what the server's markup still shows
 		const wide = serverMarkup(AspectRatio({ ratio: 2, children: "x" }));
 		expect(
 			wide
-				.querySelector("[data-slot='aspect-ratio'] > svg")
+				.querySelector("[data-slot='aspect-ratio-wrapper'] > svg")
 				?.getAttribute("viewBox"),
 		).toBe("0 0 2 1");
 		const broken = serverMarkup(AspectRatio({ ratio: 0 }));
 		expect(
 			broken
-				.querySelector("[data-slot='aspect-ratio'] > svg")
+				.querySelector("[data-slot='aspect-ratio-wrapper'] > svg")
 				?.getAttribute("viewBox"),
 		).toBe("0 0 1 1");
 		// The content overlays the sizer, so it fills the box the ratio makes.
 		expect(
-			wide.querySelector("[data-slot='aspect-ratio'] > div.absolute.inset-0")
-				?.textContent,
+			wide.querySelector(
+				"[data-slot='aspect-ratio-wrapper'] > [data-slot='aspect-ratio'].absolute.inset-0",
+			)?.textContent,
 		).toBe("x");
 	});
 
-	it("Accordion: a closed item is flattened by a class the server writes", () => {
+	it("Accordion: a closed item is hidden by an attribute the server writes", () => {
 		const host = serverMarkup(
 			Accordion({
 				type: "single",
@@ -279,10 +280,7 @@ describe("nebula > Content-Security-Policy: what the server's markup still shows
 			"[data-slot='accordion-content']",
 		);
 		expect(panel?.dataset.state).toBe("closed");
-		expect(panel?.classList.contains("grid-rows-[0fr]")).toBe(true);
-		expect(panel?.classList.contains("data-[state=open]:grid-rows-[1fr]")).toBe(
-			true,
-		);
+		expect(panel?.hidden).toBe(true);
 	});
 
 	it("Resizable: both panes split evenly until hydration, then the first takes its share", () => {

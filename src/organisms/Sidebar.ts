@@ -94,6 +94,8 @@ export interface SidebarApi {
 	/** The drawer's state on a phone: closed on every load, never persisted. */
 	readonly openMobile: () => boolean;
 	readonly isMobile: () => boolean;
+	/** The width under which the column is a sheet, in px. */
+	readonly mobileBreakpoint: number;
 	readonly state: () => "expanded" | "collapsed";
 	setOpen(next: boolean): void;
 	setOpenMobile(next: boolean): void;
@@ -122,6 +124,13 @@ export interface SidebarProviderProps {
 	defaultOpen?: boolean;
 	open?: Reactive<boolean>;
 	onOpenChange?: (open: boolean) => void;
+	/**
+	 * The window width, in px, under which the column turns into a sheet.
+	 * Default `768`, shadcn's `MOBILE_BREAKPOINT`. A nebula addition: shadcn
+	 * hard-codes it, and a sidebar shown in a frame narrower than the window
+	 * (a docs preview, an embedded app) needs its own threshold.
+	 */
+	mobileBreakpoint?: number;
 	class?: Reactive<string>;
 	children?: Parts;
 }
@@ -151,6 +160,8 @@ export const SidebarProvider = component<SidebarProviderProps>((props) => {
 		toggleSidebar();
 	}
 
+	const breakpoint = props.mobileBreakpoint ?? MOBILE_BREAKPOINT;
+
 	// `matchMedia` rather than a resize listener: it fires only when the
 	// breakpoint is actually crossed, not on every pixel of a window drag.
 	let media: MediaQueryList | undefined;
@@ -159,7 +170,7 @@ export const SidebarProvider = component<SidebarProviderProps>((props) => {
 	}
 
 	onMount(() => {
-		media = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`);
+		media = window.matchMedia(`(max-width: ${breakpoint - 1}px)`);
 		syncMobile();
 		media.addEventListener("change", syncMobile);
 		document.addEventListener("keydown", onKeyDown);
@@ -179,6 +190,7 @@ export const SidebarProvider = component<SidebarProviderProps>((props) => {
 		open: current,
 		openMobile: () => openMobile(),
 		isMobile: () => mobile(),
+		mobileBreakpoint: breakpoint,
 		state: () => (current() ? "expanded" : "collapsed"),
 		setOpen,
 		setOpenMobile: (next) => openMobile(next),
@@ -275,6 +287,11 @@ export const Sidebar = component<SidebarProps>((props) => {
 	 */
 	function desktop() {
 		const spaced = variant === "floating" || variant === "inset";
+		// shadcn's classes hide the column under `md` (768 px), the CSS twin of
+		// its JS breakpoint, which covers the markup before hydration. With
+		// another `mobileBreakpoint` the two disagree; the column then shows by
+		// the JS decision alone (this function runs only off mobile).
+		const shown = sidebar.mobileBreakpoint === MOBILE_BREAKPOINT;
 		return html`<nav
 			data-slot="sidebar"
 			data-state="${() => sidebar.state()}"
@@ -286,7 +303,7 @@ export const Sidebar = component<SidebarProps>((props) => {
 			data-variant="${variant}"
 			data-side="${side}"
 			aria-label="${props.label ?? "Sidebar"}"
-			class="group peer text-sidebar-foreground hidden md:block"
+			class="${shown ? "group peer text-sidebar-foreground hidden md:block" : "group peer text-sidebar-foreground block"}"
 		><div
 				data-slot="sidebar-gap"
 				class="${cn(
@@ -300,7 +317,8 @@ export const Sidebar = component<SidebarProps>((props) => {
 				data-side="${side}"
 				class="${() =>
 					cn(
-						"fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex motion-reduce:transition-none",
+						"fixed inset-y-0 z-10 h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] motion-reduce:transition-none",
+						shown ? "hidden md:flex" : "flex",
 						spaced
 							? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
 							: "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",

@@ -4,7 +4,11 @@
  * `type` decides both the behaviour and the semantics, and they have to move
  * together. `"single"` is a radio group: one value, `role="radio"` on each
  * button, and picking one clears the rest. `"multiple"` is a set of
- * independent toggle buttons, each with `aria-pressed`.
+ * independent toggle buttons, each with `aria-pressed`, in a
+ * `role="toolbar"` as Radix's.
+ *
+ * As Radix's, the group is one tab stop: Tab lands on the pressed item, or
+ * the first one, and the arrows move between items, wrapping at the ends.
  *
  * Getting that pairing wrong is the usual bug here — a single-select group
  * announcing each option as "pressed" tells a screen-reader user they can turn
@@ -33,6 +37,8 @@ import type { Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
+import { controllable } from "../primitives/controllable.js";
+import { forward } from "../primitives/direction.js";
 
 /** Gap between the items, in spacing units. `0` joins them into one bar. */
 export type ToggleGroupSpacing = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
@@ -66,6 +72,11 @@ interface ToggleGroupApi {
 	readonly disabled: () => boolean;
 	isOn(value: string): boolean;
 	toggle(value: string): void;
+	/** Record an item, in the order they are built. */
+	register(value: string, disabled: boolean): void;
+	/** Whether this item is the group's one tab stop. */
+	isTabStop(value: string): boolean;
+	focused(value: string): void;
 }
 
 const ToggleGroupContext = createContext<ToggleGroupApi>("ToggleGroup");
@@ -73,6 +84,11 @@ const ToggleGroupContext = createContext<ToggleGroupApi>("ToggleGroup");
 export interface ToggleGroupProps {
 	type?: "single" | "multiple";
 	defaultValue?: string | readonly string[];
+	/**
+	 * The pressed item(s), controlled. When it reads as something other than
+	 * `undefined`, it wins over the group's own state.
+	 */
+	value?: Reactive<string | readonly string[] | undefined>;
 	variant?: Reactive<ToggleVariants["variant"]>;
 	size?: Reactive<ToggleVariants["size"]>;
 	/**
@@ -91,13 +107,24 @@ export const ToggleGroup = component<ToggleGroupProps>((props) => {
 	const type = props.type ?? "single";
 	const spacing = spacingOf(props.spacing);
 	const orientation = props.orientation ?? "horizontal";
-	const selected = signal<readonly string[]>(
-		props.defaultValue === undefined
-			? []
-			: typeof props.defaultValue === "string"
-				? [props.defaultValue]
-				: props.defaultValue,
-	);
+	const controlled = props.value;
+	const state = controllable<readonly string[]>({
+		value:
+			controlled === undefined
+				? undefined
+				: () => {
+						const value = read(controlled);
+						return value === undefined ? undefined : asList(value);
+					},
+		initial: asList(props.defaultValue),
+		onChange: props.onValueChange,
+	});
+	const selected = (): readonly string[] => state.current();
+	const items: { value: string; disabled: boolean }[] = [];
+	const tabStop = signal<string | undefined>(undefined);
+	// Bumped on each registration, so an item's tab stop is recomputed once
+	// the items after it exist.
+	const registered = signal(0);
 
 	function toggle(value: string): void {
 		const current = selected();
@@ -109,8 +136,49 @@ export const ToggleGroup = component<ToggleGroupProps>((props) => {
 				: current.includes(value)
 					? current.filter((entry) => entry !== value)
 					: [...current, value];
-		selected(next);
-		props.onValueChange?.(next);
+		state.set(next);
+	}
+
+	/** Radix's: the last focused item, else the first pressed, else the first. */
+	function isTabStop(value: string): boolean {
+		registered();
+		const enabled = items.filter((item) => !item.disabled);
+		const focused = tabStop();
+		if (focused !== undefined && enabled.some((item) => item.value === focused))
+			return focused === value;
+		const pressed = enabled.find((item) => selected().includes(item.value));
+		return (pressed ?? enabled[0])?.value === value;
+	}
+
+	function onKeyDown(event: KeyboardEvent): void {
+		const root = event.currentTarget;
+		if (!(root instanceof HTMLElement)) return;
+		const vertical = orientation === "vertical";
+		let step = 0;
+		if (!vertical && (event.key === "ArrowRight" || event.key === "ArrowLeft"))
+			step = forward(event.key, root);
+		else if (vertical && event.key === "ArrowDown") step = 1;
+		else if (vertical && event.key === "ArrowUp") step = -1;
+		const buttons = [
+			...root.querySelectorAll<HTMLButtonElement>(
+				"[data-slot='toggle-group-item']",
+			),
+		].filter(
+			(button) =>
+				!button.disabled &&
+				button.closest("[data-slot='toggle-group']") === root,
+		);
+		const target = event.target;
+		const index =
+			target instanceof HTMLButtonElement ? buttons.indexOf(target) : -1;
+		if (index === -1) return;
+		let next: number | undefined;
+		if (step !== 0) next = (index + step + buttons.length) % buttons.length;
+		else if (event.key === "Home") next = 0;
+		else if (event.key === "End") next = buttons.length - 1;
+		if (next === undefined) return;
+		event.preventDefault();
+		buttons[next]?.focus();
 	}
 
 	provide<ToggleGroupApi>(ToggleGroupContext, {
@@ -121,11 +189,18 @@ export const ToggleGroup = component<ToggleGroupProps>((props) => {
 		disabled: () => readOr(props.disabled, false),
 		isOn: (value) => selected().includes(value),
 		toggle,
+		register(value, disabled) {
+			items.push({ value, disabled });
+			registered(items.length);
+		},
+		isTabStop,
+		focused: (value) => tabStop(value),
 	});
 
 	return html`<div
 		data-slot="toggle-group"
-		role="${type === "single" ? "radiogroup" : "group"}"
+		role="${type === "single" ? "radiogroup" : "toolbar"}"
+		aria-orientation="${type === "single" ? undefined : orientation}"
 		data-variant="${() => readOr(props.variant, "default")}"
 		data-size="${() => readOr(props.size, "default")}"
 		data-spacing="${spacing}"
@@ -136,8 +211,16 @@ export const ToggleGroup = component<ToggleGroupProps>((props) => {
 				GAP[spacing],
 				read(props.class),
 			)}"
+		@keydown="${onKeyDown}"
 	>${props.children?.()}</div>`;
 });
+
+function asList(
+	value: string | readonly string[] | undefined,
+): readonly string[] {
+	if (value === undefined) return [];
+	return typeof value === "string" ? [value] : value;
+}
 
 export interface ToggleGroupItemProps {
 	value: string;
@@ -154,6 +237,7 @@ export const ToggleGroupItem = component<ToggleGroupItemProps>((props) => {
 	const group = inject(ToggleGroupContext);
 	const on = (): boolean => group.isOn(props.value);
 	const single = group.type === "single";
+	group.register(props.value, props.disabled === true);
 
 	return html`<button
 		type="button"
@@ -167,6 +251,7 @@ export const ToggleGroupItem = component<ToggleGroupItemProps>((props) => {
 		aria-checked="${() => (single ? (on() ? "true" : "false") : undefined)}"
 		aria-pressed="${() => (single ? undefined : on() ? "true" : "false")}"
 		aria-label="${props.ariaLabel}"
+		tabindex="${() => (group.isTabStop(props.value) ? "0" : "-1")}"
 		?disabled="${() => props.disabled === true || group.disabled()}"
 		class="${() =>
 			cn(
@@ -178,5 +263,6 @@ export const ToggleGroupItem = component<ToggleGroupItemProps>((props) => {
 				read(props.class),
 			)}"
 		@click="${() => group.toggle(props.value)}"
+		@focus="${() => group.focused(props.value)}"
 	>${slot(props.children)}</button>`;
 });

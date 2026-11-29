@@ -6,14 +6,15 @@
  *     ${AvatarFallback({ children: initials })}
  *   ` })
  *
- * Three states, not two. An image that has not loaded *yet* must not show the
- * fallback — swapping initials in and a photo over them a moment later is the
- * flicker this component exists to avoid. So the fallback appears only once
- * the image has actually failed, or when there is no `AvatarImage` at all.
+ * As Radix: the `<img>` is rendered only once the picture has loaded, and the
+ * fallback shows whenever it has not: while it loads, when it failed, and when
+ * there is no `AvatarImage` at all. The server's markup therefore carries the
+ * initials, never an empty circle. A picture that usually loads fast can keep
+ * the initials from flashing with `AvatarFallback({ delayMs: 600 })`, which
+ * holds the fallback back for that long.
  *
  * That is what the context carries: the image reports its own load state up,
- * the fallback reads it, and neither knows the other exists. Radix needs the
- * same three pieces for the same reason.
+ * the fallback reads it, and neither knows the other exists.
  */
 
 import {
@@ -96,8 +97,7 @@ export const AvatarImage = component<AvatarImageProps>((props) => {
 		return src === undefined || src === "" ? undefined : src;
 	};
 
-	// Reported during setup, so the fallback built after it already reads the
-	// right state rather than flashing through `absent`.
+	// Reported during setup, so the state is right before anything mounts.
 	avatar.setState(source() === undefined ? "absent" : "pending");
 
 	onMount(() =>
@@ -146,15 +146,28 @@ export const AvatarImage = component<AvatarImageProps>((props) => {
 
 export interface AvatarFallbackProps {
 	children?: Slot;
+	/**
+	 * Wait this many milliseconds before showing the fallback, so a picture
+	 * that loads quickly does not flash the initials first. Without it the
+	 * fallback shows at once, on the server too.
+	 */
+	delayMs?: number;
 	class?: Reactive<string>;
 }
 
 export const AvatarFallback = component<AvatarFallbackProps>((props) => {
 	const avatar = inject(AvatarContext);
-	const show = (): boolean => {
-		const state = avatar.state();
-		return state === "absent" || state === "failed";
-	};
+	// The delay only starts once mounted: the server renders no fallback for
+	// a delayed one, as Radix's first render does not.
+	const delayed = props.delayMs !== undefined;
+	const canRender = signal(!delayed);
+	if (delayed) {
+		onMount(() => {
+			const timer = setTimeout(() => canRender(true), props.delayMs);
+			return () => clearTimeout(timer);
+		});
+	}
+	const show = (): boolean => canRender() && avatar.state() !== "loaded";
 	return html`${() =>
 		show()
 			? html`<span

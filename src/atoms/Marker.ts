@@ -4,7 +4,14 @@
  * "Yesterday", "3 unread", "Claude joined the conversation", "context
  * truncated". A line that is *about* the conversation rather than part of it.
  *
- * `role="separator"` when it carries no text, `role="status"` when it does.
+ * As shadcn's, a marker is a plain left-aligned line by default: an icon and
+ * its text. `variant: "separator"` centres the text between two rules,
+ * `variant: "border"` underlines it. `rules` and `align` are nebula's own,
+ * for span rules on a marker that also takes a colour variant.
+ *
+ * NAMED DEVIATION: shadcn sets no role and leaves it to the caller; nebula
+ * picks one, for accessibility: `role="separator"` when the marker carries no
+ * text, `role="status"` when it does.
  * The distinction matters: a bare rule between two days is structure and
  * should be announced as a boundary, while "context truncated" is information
  * the reader needs and would be lost as a separator.
@@ -37,7 +44,7 @@ export const markerVariants = cva(
 				start: "justify-start",
 			},
 		},
-		defaultVariants: { variant: "default", align: "center" },
+		defaultVariants: { variant: "default", align: "start" },
 	},
 );
 
@@ -55,8 +62,12 @@ export interface MarkerProps {
 	 * the label. Both layouts bring their own lines, so `rules` is ignored.
 	 */
 	variant?: Reactive<MarkerVariants["variant"]>;
+	/** `"center"` centres the content. Default `"start"`, as shadcn's. */
 	align?: Reactive<MarkerVariants["align"]>;
-	/** Draw rules either side of the label. Default `true`. */
+	/**
+	 * Draw rules either side of the label. Default `false` with a label, as
+	 * shadcn's plain marker, and `true` without one: a bare marker is a rule.
+	 */
 	rules?: boolean;
 	class?: Reactive<string>;
 }
@@ -69,7 +80,9 @@ export const Marker = component<MarkerProps>((props) => {
 	const withRules = (): boolean => {
 		const current = variant();
 		return (
-			props.rules !== false && current !== "separator" && current !== "border"
+			(props.rules ?? !hasLabel) &&
+			current !== "separator" &&
+			current !== "border"
 		);
 	};
 	const rule = () =>

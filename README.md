@@ -91,7 +91,7 @@ Two of shadcn's entries have no direct counterpart on purpose. `DirectionProvide
 | Sidebar | ~15 parts | the parts that are not re-skinned atoms — see below |
 | Carousel | embla (loop, autoplay, N slides per view) | scroll-snap, one slide per view, no loop or autoplay |
 | Sonner | sonner, in full | sonner's `toast` API and Toaster props, six positions, the stack that fans out on hover, rich colours, `Alt+T`; no swipe to dismiss, no `getHistory`, and `toast.promise` returns `{ id, unwrap }` |
-| Toaster (deprecated) | Base UI's manager (display priority, anchored toasts, typed payload) — shadcn has deprecated it for sonner, and so has nebula | five variants, promise toasts, update and dedup by id, action, `onClose`, pause on hover, four corners |
+| Toast | Base UI's Toast, in full (anchored toasts included) | the manager and its four methods, the stack that fans out on hover, `limit`, timers held on hover, focus and window blur, swipe to dismiss, F6, priority; no anchored toasts (`positionerProps`), and `data` is `unknown` |
 | Resizable | arbitrary nesting, persisted layouts, collapse-to-zero | two panes, one handle |
 | Combobox | single, multi-select and creatable recipes | single-select |
 | ScrollArea | scrollbars redrawn by Radix | native scrollbars, styled |
@@ -201,7 +201,7 @@ The rule is composition, not complexity. Slider is an atom though it is interact
 
 **molecules (24)** — Accordion, Alert, Attachment, Breadcrumb, Bubble, ButtonGroup, Card, Collapsible, Empty, Field, InputGroup, InputOTP, Item, Message, Pagination, Picture, PieceMap, RadioGroup, Resizable, Table, Tabs, ToggleGroup, Toolbar, Typography
 
-**organisms (28)** — Agenda, AlertDialog, Calendar, Carousel, Chart, Combobox, Command, CommandDialog, ContextMenu, DataTable, DatePicker, DateRangePicker, Dialog, Drawer, DropdownMenu, Form, HoverCard, Menubar, MessageScroller, NavigationMenu, Popover, Questionnaire, Select, Sheet, Sidebar, Sonner, Toaster, Tooltip
+**organisms (28)** — Agenda, AlertDialog, Calendar, Carousel, Chart, Combobox, Command, CommandDialog, ContextMenu, DataTable, DatePicker, DateRangePicker, Dialog, Drawer, DropdownMenu, Form, HoverCard, Menubar, MessageScroller, NavigationMenu, Popover, Questionnaire, Select, Sheet, Sidebar, Sonner, Toast, Tooltip
 
 **templates (3)** — AppShell, AuthLayout, SettingsLayout
 

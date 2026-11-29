@@ -28,6 +28,7 @@ import {
 	signal,
 	type TemplateResult,
 } from "@c9up/aurora";
+import { Button, buttonVariants } from "../atoms/Button.js";
 import { Checkbox } from "../atoms/Checkbox.js";
 import { Input } from "../atoms/Input.js";
 import type { Child } from "../lib/children.js";
@@ -58,6 +59,13 @@ import {
 	TableHeader,
 	TableRow,
 } from "../molecules/Table.js";
+import {
+	DropdownMenu,
+	DropdownMenuCheckboxItem,
+	DropdownMenuContent,
+	DropdownMenuGroup,
+	DropdownMenuTrigger,
+} from "./DropdownMenu.js";
 
 export interface Column<Row> {
 	key: string;
@@ -67,6 +75,13 @@ export interface Column<Row> {
 	sortable?: boolean;
 	/** What to compare when sorting. Defaults to the rendered property. */
 	sortValue?: (row: Row) => string | number;
+	/**
+	 * Listed in the columns menu, where it can be hidden. Default `false`.
+	 * The menu shows once a column is hideable.
+	 */
+	hideable?: boolean;
+	/** Its name in the columns menu. Defaults to `key`. */
+	menuLabel?: string;
 	class?: string;
 }
 
@@ -103,6 +118,19 @@ export interface DataTableProps<Row> {
 	/** The pager's words — see `PaginationLabels`. */
 	paginationLabels?: Partial<PaginationLabels>;
 	onSelectionChange?: (keys: readonly string[]) => void;
+	/**
+	 * The line under the table counting the selected rows, from the count and
+	 * the rows the filter keeps — `(selected, total) => \`${selected} of
+	 * ${total} row(s) selected.\``. Shown when given, with `selectable`.
+	 */
+	selectionSummary?: (selected: number, total: number) => Child;
+	/** The columns menu's button. Default `"Columns"`. */
+	columnsLabel?: string;
+	/**
+	 * `"numbered"` (default): the page links. `"simple"`: a Previous and a
+	 * Next button, as shadcn's data table demo.
+	 */
+	pagination?: "numbered" | "simple";
 	emptyMessage?: Child;
 	class?: string;
 }
@@ -121,6 +149,12 @@ export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
 		{ number: 1, of: read(props.rows) },
 	);
 	const selected = signal<readonly string[]>([]);
+	/** The keys of the columns hidden from the columns menu. */
+	const hidden = signal<readonly string[]>([]);
+	const shownColumns = memo(() =>
+		props.columns.filter((column) => !hidden().includes(column.key)),
+	);
+	const hideable = props.columns.filter((column) => column.hideable === true);
 
 	function readCell(row: Row, column: Column<Row>): Child {
 		if (column.cell !== undefined) return column.cell(row);
@@ -239,38 +273,62 @@ export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
 	}
 
 	function sortIcon(column: Column<Row>): Child {
-		if (column.sortable === false) return null;
 		if (sortKey() !== column.key) {
-			return ChevronsUpDownIcon({ class: "ml-2 size-3.5 opacity-50" });
+			return ChevronsUpDownIcon({ class: "opacity-50" });
 		}
-		return sortDirection() === "asc"
-			? ChevronUpIcon({ class: "ml-2 size-3.5" })
-			: ChevronDownIcon({ class: "ml-2 size-3.5" });
+		return sortDirection() === "asc" ? ChevronUpIcon() : ChevronDownIcon();
 	}
 
-	const columnCount =
-		props.columns.length + (props.selectable === true ? 1 : 0);
+	/**
+	 * A sortable column's header: a ghost button, as shadcn's data table
+	 * demo draws it, so the sort is reached with Tab and run with Enter or
+	 * Space. A click on a bare `<th>` would leave keyboard users without it.
+	 */
+	function headerOf(column: Column<Row>): Child {
+		if (column.sortable === false) return column.header;
+		return html`<button
+			type="button"
+			data-slot="data-table-sort"
+			class="${buttonVariants({ variant: "ghost" })}"
+			@click="${() => toggleSort(column)}"
+		>${column.header}${() => sortIcon(column)}</button>`;
+	}
+
+	const columnCount = (): number =>
+		shownColumns().length + (props.selectable === true ? 1 : 0);
+
+	/** The rows the filter keeps, selected or not, for the summary. */
+	function selectedAmongFiltered(): number {
+		const keys = new Set(selected());
+		return filtered().filter((row) => keys.has(props.rowKey(row))).length;
+	}
+
+	const toolbar =
+		props.filterMatch === undefined && hideable.length === 0
+			? null
+			: html`<div data-slot="data-table-toolbar" class="flex items-center">${
+					props.filterMatch === undefined
+						? null
+						: Input({
+								type: "search",
+								placeholder: props.filterPlaceholder ?? "Filter…",
+								label:
+									props.filterLabel ?? props.filterPlaceholder ?? "Filter…",
+								class: "max-w-sm",
+								onInput: (value) => {
+									query(value);
+									goToPage(1);
+								},
+							})
+				}${hideable.length === 0 ? null : renderColumnsMenu()}</div>`;
 
 	return html`<div data-slot="data-table" class="${cn("flex flex-col gap-4", props.class)}">
-		${
-			props.filterMatch === undefined
-				? null
-				: Input({
-						type: "search",
-						placeholder: props.filterPlaceholder ?? "Filter…",
-						label: props.filterLabel ?? props.filterPlaceholder ?? "Filter…",
-						class: "max-w-sm",
-						onInput: (value) => {
-							query(value);
-							goToPage(1);
-						},
-					})
-		}
+		${toolbar}
 		<div class="overflow-hidden rounded-lg border">${Table({
 			children: [
 				TableHeader({
 					children: TableRow({
-						children: [
+						children: () => [
 							props.selectable === true
 								? TableHead({
 										class: "w-10",
@@ -295,19 +353,11 @@ export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
 										}),
 									})
 								: null,
-							...props.columns.map((column) =>
+							...shownColumns().map((column) =>
 								TableHead({
-									class: cn(
-										column.sortable === false
-											? ""
-											: "cursor-pointer select-none",
-										column.class,
-									),
+									class: column.class,
 									sort: () => ariaSortFor(column),
-									onClick: () => toggleSort(column),
-									children: html`<span class="inline-flex items-center"
-										>${column.header}${() => sortIcon(column)}</span
-									>`,
+									children: headerOf(column),
 								}),
 							),
 						],
@@ -321,7 +371,7 @@ export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
 						isEmpty()
 							? TableRow({
 									children: TableCell({
-										colspan: columnCount,
+										colspan: columnCount(),
 										class: "h-24 text-center",
 										children: props.emptyMessage ?? "No results.",
 									}),
@@ -330,8 +380,77 @@ export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
 				}),
 			],
 		})}</div>
-		${props.pageSize === undefined ? null : renderPagination()}
+		${renderFooter()}
 	</div>`;
+
+	/** The columns menu: a checkbox per hideable column. */
+	function renderColumnsMenu(): Child {
+		return DropdownMenu({
+			children: () =>
+				html`${DropdownMenuTrigger({
+					class: cn(buttonVariants({ variant: "outline" }), "ml-auto"),
+					children: html`${props.columnsLabel ?? "Columns"}${ChevronDownIcon()}`,
+				})}${DropdownMenuContent({
+					align: "end",
+					children: () =>
+						DropdownMenuGroup({
+							children: hideable.map((column) =>
+								DropdownMenuCheckboxItem({
+									class: "capitalize",
+									checked: () => !hidden().includes(column.key),
+									onCheckedChange: (checked) =>
+										hidden(
+											checked
+												? hidden().filter((key) => key !== column.key)
+												: [...hidden(), column.key],
+										),
+									children: column.menuLabel ?? column.key,
+								}),
+							),
+						}),
+				})}`,
+		});
+	}
+
+	/** The selection count and the pager, under the table. */
+	function renderFooter(): Child {
+		const summary =
+			props.selectable === true && props.selectionSummary !== undefined
+				? props.selectionSummary
+				: undefined;
+		const pager =
+			props.pageSize === undefined
+				? null
+				: props.pagination === "simple"
+					? renderSimplePager()
+					: renderPagination();
+		if (summary === undefined) return pager;
+		return html`<div data-slot="data-table-footer" class="flex items-center justify-end space-x-2">
+			<div class="flex-1 text-sm text-muted-foreground">${() =>
+				summary(selectedAmongFiltered(), filtered().length)}</div>
+			${pager}
+		</div>`;
+	}
+
+	/** Previous and Next, as shadcn's data table demo pages. */
+	function renderSimplePager(): Child {
+		const current = (): number => Math.min(pageNumber(), pageCount());
+		const word = (key: keyof PaginationLabels): string =>
+			props.paginationLabels?.[key] ?? paginationLabels[key];
+		return html`<div data-slot="data-table-pager" class="space-x-2">${Button({
+			variant: "outline",
+			size: "sm",
+			disabled: () => current() <= 1,
+			onClick: () => goToPage(Math.max(current() - 1, 1)),
+			children: word("previous"),
+		})}${Button({
+			variant: "outline",
+			size: "sm",
+			disabled: () => current() >= pageCount(),
+			onClick: () => goToPage(Math.min(current() + 1, pageCount())),
+			children: word("next"),
+		})}</div>`;
+	}
 
 	/**
 	 * The page links.
@@ -393,7 +512,8 @@ export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
 		const key = props.rowKey(row());
 		return TableRow({
 			selected: () => selected().includes(key),
-			children: [
+			// Rebuilt when a column is hidden or shown, and only then.
+			children: () => [
 				props.selectable === true
 					? TableCell({
 							children: Checkbox({
@@ -404,7 +524,7 @@ export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
 							}),
 						})
 					: null,
-				...props.columns.map((column) =>
+				...shownColumns().map((column) =>
 					TableCell({
 						class: column.class,
 						children: () => readCell(row(), column),

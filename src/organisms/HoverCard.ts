@@ -190,7 +190,8 @@ export const HoverCardContent = component<HoverCardContentProps>((props) => {
 		body: slot(props.children)(),
 		side: props.side ?? "bottom",
 		align: props.align ?? "center",
-		sideOffset: props.sideOffset ?? 8,
+		// nova's default: the card sits 4px off its trigger.
+		sideOffset: props.sideOffset ?? 4,
 		class: props.class,
 	});
 	return html``;

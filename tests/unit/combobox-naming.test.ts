@@ -1,11 +1,11 @@
 /**
  * A Combobox can be named.
  *
- * Its trigger minted its own id and took no `aria-label` or
+ * Its control minted its own id and took no `aria-label` or
  * `aria-labelledby`, so a `<Label for>` or a `FieldLabel` beside it pointed at
- * nothing and the combobox's only name was the value it showed. Upstream's
- * trigger is a Button that takes every button prop; `id`, `label`,
- * `labelledBy` and `describedBy` are the ones that name it.
+ * nothing and the combobox's only name was the value it showed. The control
+ * is the input now (`role="combobox"`); `id`, `label`, `labelledBy` and
+ * `describedBy` on the root name it, as Base UI's root `id` does.
  */
 
 import { html } from "@c9up/aurora";
@@ -17,7 +17,10 @@ import {
 	FieldLabel,
 	fieldIds,
 } from "../../src/molecules/Field.js";
-import { Combobox, type ComboboxProps } from "../../src/organisms/Combobox.js";
+import {
+	Combobox,
+	type ComboboxSingleProps,
+} from "../../src/organisms/Combobox.js";
 import { type Mounted, mount, portalContent } from "./helpers.js";
 
 let view: Mounted | undefined;
@@ -27,7 +30,7 @@ afterEach(() => {
 	view = undefined;
 });
 
-function countryCombobox(naming: Omit<ComboboxProps, "options">) {
+function countryCombobox(naming: Omit<ComboboxSingleProps, "options">) {
 	return Combobox({
 		...naming,
 		defaultValue: "all",
@@ -38,8 +41,8 @@ function countryCombobox(naming: Omit<ComboboxProps, "options">) {
 	});
 }
 
-function trigger(): HTMLElement | null {
-	return document.querySelector<HTMLElement>("[data-slot=combobox-trigger]");
+function trigger(): HTMLInputElement | null {
+	return document.querySelector<HTMLInputElement>("input[role=combobox]");
 }
 
 describe("nebula > naming a Combobox", () => {
@@ -75,6 +78,7 @@ describe("nebula > naming a Combobox", () => {
 
 	it("returns the focus to the id it was given after a choice", () => {
 		view = mount(countryCombobox({ id: "country" }));
+		trigger()?.focus();
 		trigger()?.click();
 		const options =
 			portalContent()?.querySelectorAll<HTMLElement>("[role=option]");
@@ -82,14 +86,14 @@ describe("nebula > naming a Combobox", () => {
 			.find((option) => option.textContent?.includes("Switzerland"))
 			?.click();
 		expect(document.activeElement?.id).toBe("country");
-		expect(trigger()?.textContent).toContain("Switzerland");
+		expect(trigger()?.value).toBe("Switzerland");
 	});
 
 	it("takes an accessible name when no label is beside it", () => {
 		view = mount(countryCombobox({ label: "Country" }));
 		expect(trigger()?.getAttribute("aria-label")).toBe("Country");
 		// Left out, the trigger still gets a unique id of its own.
-		expect(trigger()?.id).toMatch(/^combobox-trigger/);
+		expect(trigger()?.id).toMatch(/^combobox-input/);
 	});
 
 	it("points aria-labelledby at a heading that names it", () => {

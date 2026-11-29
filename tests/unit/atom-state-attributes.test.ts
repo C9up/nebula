@@ -102,9 +102,18 @@ describe("nebula > Toggle data-state", () => {
 });
 
 describe("nebula > Marker layouts", () => {
-	it("draws span rules by default", () => {
+	it("is a plain left-aligned line by default, as shadcn's", () => {
 		const host = show(Marker({ label: "Today" }));
-		expect(host.querySelectorAll("span[aria-hidden='true']")).toHaveLength(2);
+		expect(host.querySelectorAll("span.h-px")).toHaveLength(0);
+		const marker = host.querySelector("[data-slot='marker']");
+		expect(marker?.classList.contains("justify-start")).toBe(true);
+	});
+
+	it("draws span rules when asked, and for a marker with no label", () => {
+		const host = show(Marker({ label: "Today", rules: true }));
+		expect(host.querySelectorAll("span.h-px")).toHaveLength(2);
+		const bare = show(Marker({}));
+		expect(bare.querySelectorAll("span.h-px")).toHaveLength(2);
 	});
 
 	it("leaves the rules to the separator layout's pseudo-elements", () => {

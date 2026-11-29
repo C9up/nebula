@@ -94,13 +94,14 @@ describe("nebula add", () => {
 	});
 
 	it("pulls in the components a component depends on", () => {
+		// Combobox → InputGroup → Button: a chain two deep.
 		add({ cwd: project, names: ["combobox"] });
 		expect(
-			existsSync(join(project, "resources/pages/organisms/Command.js")),
+			existsSync(join(project, "resources/pages/molecules/InputGroup.js")),
 		).toBe(true);
-		expect(
-			existsSync(join(project, "resources/pages/organisms/Select.js")),
-		).toBe(true);
+		expect(existsSync(join(project, "resources/pages/atoms/Button.js"))).toBe(
+			true,
+		);
 	});
 
 	it("copies a shared file once and does not report it as pre-existing", () => {

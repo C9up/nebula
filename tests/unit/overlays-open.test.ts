@@ -632,19 +632,20 @@ describe("Tooltip and HoverCard", () => {
 });
 
 describe("Combobox, CommandDialog and the date pickers", () => {
-	it("opens a combobox onto its search field", () => {
+	it("opens a combobox from its chevron and keeps the focus in its field", () => {
 		const view = mount(
 			Combobox({
 				options: [{ value: "a", label: "Apple" }],
-				searchPlaceholder: "Find",
+				placeholder: "Find",
 			}),
 		);
-		clickTrigger("combobox-trigger");
-		expect(one("[data-slot='command-input']")).toBe(document.activeElement);
+		clickTrigger("input-group-button");
+		expect(one("[role='listbox']")).not.toBeNull();
+		expect(one("input[role='combobox']")).toBe(document.activeElement);
 		view.dispose();
 	});
 
-	it("picks from the combobox and shows it on the trigger", () => {
+	it("picks from the combobox and shows it in the field", () => {
 		const onValueChange = vi.fn<(value: string) => void>();
 		const view = mount(
 			Combobox({
@@ -653,13 +654,12 @@ describe("Combobox, CommandDialog and the date pickers", () => {
 				onValueChange,
 			}),
 		);
-		clickTrigger("combobox-trigger");
+		clickTrigger("input-group-button");
 		one("[role='option']")?.click();
 
 		expect(onValueChange).toHaveBeenCalledWith("a");
-		expect(one("[data-slot='combobox-trigger']")?.textContent).toContain(
-			"Apple",
-		);
+		const field = one("input[role='combobox']");
+		expect(field instanceof HTMLInputElement ? field.value : "").toBe("Apple");
 		expect(portals()).toHaveLength(0);
 		view.dispose();
 	});
@@ -674,11 +674,11 @@ describe("Combobox, CommandDialog and the date pickers", () => {
 				defaultValue: "b",
 			}),
 		);
-		clickTrigger("combobox-trigger");
+		clickTrigger("input-group-button");
 		const checked = [
 			...document.querySelectorAll<HTMLElement>("[role='option']"),
-		].map((option) => option.dataset.checked);
-		expect(checked).toEqual([undefined, "true"]);
+		].map((option) => option.getAttribute("aria-selected"));
+		expect(checked).toEqual(["false", "true"]);
 		view.dispose();
 	});
 

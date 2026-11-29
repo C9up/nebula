@@ -106,6 +106,16 @@ interface TooltipApi {
 	requestOpen(immediate: boolean): void;
 	requestClose(): void;
 	cancelPending(): void;
+	/**
+	 * The trigger was pressed: close now, and let the focus that the press
+	 * gives the control not reopen it. Radix's `onPointerDown`/`onClick`, so a
+	 * tooltip never covers what the click on its button just did.
+	 */
+	press(): void;
+	/** A click (or Enter on the control) closes it, as Radix's `onClick`. */
+	dismiss(): void;
+	/** Focus arrived: opens at once, unless it came from a press. */
+	focus(): void;
 	register(content: RegisteredContent): void;
 }
 
@@ -207,7 +217,16 @@ export const Tooltip = component<TooltipProps>((props) => {
 		}, CLOSE_DELAY_MS);
 	}
 
-	onUnmount(cancelPending);
+	/** Set from a press on the trigger until the pointer is released. */
+	let pressed = false;
+	const release = (): void => {
+		pressed = false;
+	};
+
+	onUnmount(() => {
+		cancelPending();
+		document.removeEventListener("pointerup", release);
+	});
 
 	provide<TooltipApi>(TooltipContext, {
 		triggerId,
@@ -216,6 +235,19 @@ export const Tooltip = component<TooltipProps>((props) => {
 		requestOpen,
 		requestClose,
 		cancelPending,
+		press() {
+			cancelPending();
+			if (isOpen()) setOpen(false);
+			pressed = true;
+			document.addEventListener("pointerup", release, { once: true });
+		},
+		dismiss() {
+			cancelPending();
+			if (isOpen()) setOpen(false);
+		},
+		focus() {
+			if (!pressed) requestOpen(true);
+		},
 		register(registered) {
 			content = registered;
 		},
@@ -284,7 +316,9 @@ export const TooltipTrigger = component<TooltipTriggerProps>((props) => {
 		class="${() => cn("inline-flex", read(props.class))}"
 		@pointerenter="${() => tooltip.requestOpen(false)}"
 		@pointerleave="${() => tooltip.requestClose()}"
-		@focusin="${() => tooltip.requestOpen(true)}"
+		@pointerdown="${() => tooltip.press()}"
+		@click="${() => tooltip.dismiss()}"
+		@focusin="${() => tooltip.focus()}"
 		@focusout="${() => tooltip.requestClose()}"
 	>${slot(props.children)}</span>`;
 });

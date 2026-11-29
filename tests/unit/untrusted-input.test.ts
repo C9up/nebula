@@ -159,7 +159,8 @@ describe("nebula > DataTable sorts only by its own columns", () => {
 		header?.setAttribute("data-key", "password");
 		header?.setAttribute("data-sort", "password");
 		header?.setAttribute("aria-sort", "password");
-		header?.click();
+		// The sort control is the header's button, reachable from the keyboard.
+		header?.querySelector("button")?.click();
 
 		expect(reads).toEqual([]);
 		expect(header?.getAttribute("aria-sort")).toBe("ascending");

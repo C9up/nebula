@@ -29,9 +29,9 @@
         "lib/id.ts",
         "lib/props.ts",
         "molecules/Accordion.ts",
+        "primitives/controllable.ts",
         "primitives/direction.ts",
-        "primitives/focusable.ts",
-        "primitives/rovingFocus.ts"
+        "primitives/presence.ts"
       ],
       "dependencies": []
     },
@@ -232,7 +232,8 @@
         "lib/icons.ts",
         "lib/id.ts",
         "lib/props.ts",
-        "organisms/Calendar.ts"
+        "organisms/Calendar.ts",
+        "primitives/controllable.ts"
       ],
       "dependencies": [
         "button"
@@ -292,6 +293,23 @@
       "dependencies": []
     },
     {
+      "name": "code-block",
+      "title": "CodeBlock",
+      "layer": "molecules",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/cva.ts",
+        "lib/icons.ts",
+        "lib/props.ts",
+        "lib/styled.ts",
+        "molecules/CodeBlock.ts"
+      ],
+      "dependencies": [
+        "button"
+      ]
+    },
+    {
       "name": "collapsible",
       "title": "Collapsible",
       "layer": "molecules",
@@ -301,7 +319,8 @@
         "lib/id.ts",
         "lib/props.ts",
         "molecules/Collapsible.ts",
-        "primitives/controllable.ts"
+        "primitives/controllable.ts",
+        "primitives/presence.ts"
       ],
       "dependencies": []
     },
@@ -310,6 +329,7 @@
       "title": "Combobox",
       "layer": "organisms",
       "files": [
+        "lib/children.ts",
         "lib/cn.ts",
         "lib/icons.ts",
         "lib/id.ts",
@@ -327,8 +347,9 @@
         "primitives/presence.ts"
       ],
       "dependencies": [
-        "command",
-        "select"
+        "button",
+        "input",
+        "input-group"
       ]
     },
     {
@@ -412,7 +433,9 @@
         "organisms/DataTable.ts"
       ],
       "dependencies": [
+        "button",
         "checkbox",
+        "dropdown-menu",
         "input",
         "pagination",
         "table"
@@ -496,6 +519,18 @@
       "dependencies": [
         "button"
       ]
+    },
+    {
+      "name": "direction",
+      "title": "Direction",
+      "layer": "atoms",
+      "files": [
+        "atoms/Direction.ts",
+        "lib/children.ts",
+        "lib/props.ts",
+        "primitives/direction.ts"
+      ],
+      "dependencies": []
     },
     {
       "name": "drawer",
@@ -1093,7 +1128,8 @@
       "files": [
         "atoms/Slider.ts",
         "lib/cn.ts",
-        "lib/props.ts"
+        "lib/props.ts",
+        "primitives/controllable.ts"
       ],
       "dependencies": []
     },
@@ -1118,7 +1154,6 @@
       "files": [
         "atoms/Spinner.ts",
         "lib/cn.ts",
-        "lib/icons.ts",
         "lib/props.ts"
       ],
       "dependencies": []
@@ -1176,20 +1211,21 @@
       "dependencies": []
     },
     {
-      "name": "toaster",
-      "title": "Toaster",
+      "name": "toast",
+      "title": "Toast",
       "layer": "organisms",
       "files": [
         "lib/children.ts",
         "lib/cn.ts",
         "lib/icons.ts",
-        "lib/motion.ts",
+        "lib/id.ts",
         "lib/props.ts",
-        "organisms/Toaster.ts",
-        "primitives/direction.ts",
-        "primitives/floating.ts"
+        "organisms/Toast.ts",
+        "primitives/portal.ts"
       ],
-      "dependencies": []
+      "dependencies": [
+        "button"
+      ]
     },
     {
       "name": "toggle",
@@ -1200,7 +1236,8 @@
         "lib/children.ts",
         "lib/cn.ts",
         "lib/cva.ts",
-        "lib/props.ts"
+        "lib/props.ts",
+        "primitives/controllable.ts"
       ],
       "dependencies": []
     },
@@ -1212,7 +1249,9 @@
         "lib/children.ts",
         "lib/cn.ts",
         "lib/props.ts",
-        "molecules/ToggleGroup.ts"
+        "molecules/ToggleGroup.ts",
+        "primitives/controllable.ts",
+        "primitives/direction.ts"
       ],
       "dependencies": [
         "toggle"
@@ -1257,6 +1296,22 @@
         "primitives/presence.ts"
       ],
       "dependencies": []
+    },
+    {
+      "name": "trace",
+      "title": "Trace",
+      "layer": "molecules",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/props.ts",
+        "lib/styled.ts",
+        "molecules/Trace.ts"
+      ],
+      "dependencies": [
+        "collapsible"
+      ]
     },
     {
       "name": "typography",

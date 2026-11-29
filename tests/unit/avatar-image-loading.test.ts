@@ -4,7 +4,8 @@
  * The load is tried again whenever the source changes — a user replacing a
  * broken picture gets the new one — through a preload that carries the
  * referrer policy and CORS mode, and the `<img>` appears only once the
- * picture has loaded, so a broken image is never painted.
+ * picture has loaded, so a broken image is never painted. Until then the
+ * fallback shows, unless its `delayMs` has not passed yet.
  */
 
 import { html, signal } from "@c9up/aurora";
@@ -78,15 +79,55 @@ describe("AvatarImage > loading", () => {
 		view.dispose();
 	});
 
-	it("renders no <img> before the picture has loaded", () => {
+	it("renders no <img> before the picture has loaded, and shows the fallback meanwhile", () => {
 		vi.stubGlobal("Image", FakeImage);
 		const view = avatar(() => "/me.png");
 		expect(img()).toBeNull();
-		// The fallback still waits: initials then a photo is the flicker.
-		expect(fallback()).toBeNull();
+		// As Radix: the initials stand in while the picture loads.
+		expect(fallback()).not.toBeNull();
 		latest()?.succeed();
 		expect(img()).not.toBeNull();
+		expect(fallback()).toBeNull();
 		view.dispose();
+	});
+
+	it("holds a delayed fallback back until its delay has passed", () => {
+		vi.useFakeTimers();
+		vi.stubGlobal("Image", FakeImage);
+		const view = mount(
+			Avatar({
+				children: () =>
+					html`${AvatarImage({ src: "/slow.png", alt: "Me" })}${AvatarFallback({
+						delayMs: 600,
+						children: "AB",
+					})}`,
+			}),
+		);
+		expect(fallback()).toBeNull();
+		vi.advanceTimersByTime(600);
+		expect(fallback()).not.toBeNull();
+		view.dispose();
+		vi.useRealTimers();
+	});
+
+	it("never shows a delayed fallback for a picture that loaded in time", () => {
+		vi.useFakeTimers();
+		vi.stubGlobal("Image", FakeImage);
+		const view = mount(
+			Avatar({
+				children: () =>
+					html`${AvatarImage({ src: "/fast.png", alt: "Me" })}${AvatarFallback({
+						delayMs: 600,
+						children: "AB",
+					})}`,
+			}),
+		);
+		latest()?.succeed();
+		vi.advanceTimersByTime(600);
+		expect(fallback()).toBeNull();
+		expect(img()).not.toBeNull();
+		view.dispose();
+		vi.useRealTimers();
 	});
 
 	it("shows the fallback when the src becomes empty", () => {

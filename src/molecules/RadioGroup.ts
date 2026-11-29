@@ -96,7 +96,13 @@ export const RadioGroupItem = component<RadioGroupItemProps>((props) => {
 	const descriptionId =
 		props.description === undefined ? undefined : uid("radio-description");
 
-	return html`<div class="flex items-start gap-3"><span
+	// Centred on its label, as shadcn's demo rows; a description below pins the
+	// radio to the first line instead.
+	return html`<div class="${
+		props.description === undefined
+			? "flex items-center gap-3"
+			: "flex items-start gap-3"
+	}"><span
 			class="relative flex size-4 shrink-0 items-center justify-center"
 		><input
 				type="radio"

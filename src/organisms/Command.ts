@@ -51,6 +51,13 @@ export interface CommandCandidate {
 	readonly keywords: readonly string[];
 }
 
+/**
+ * NAMED DEVIATION — cmdk scores items with `command-score`, a fuzzy match, and
+ * moves the best ones to the top. This filter keeps a plain substring match on
+ * the text and the keywords, and the items keep their order: what matches is
+ * predictable, and the list is filtered by hiding items, never by moving the
+ * DOM the highlight and the scroll position live in.
+ */
 export function defaultFilter(
 	candidate: CommandCandidate,
 	query: string,
@@ -119,6 +126,11 @@ const CommandGroupContext = createContext<CommandGroupApi | undefined>(
 export interface CommandProps {
 	/** Replace the built-in substring filter. */
 	filter?: (candidate: CommandCandidate, query: string) => boolean;
+	/**
+	 * The arrows wrap from the last item to the first and back. Default
+	 * `false`, as cmdk's `loop`.
+	 */
+	loop?: boolean;
 	onSelect?: (value: string) => void;
 	class?: Reactive<string>;
 	children?: Parts;
@@ -182,13 +194,23 @@ export const Command = component<CommandProps>((props) => {
 	function active(): string | undefined {
 		const chosen = explicitActive();
 		if (chosen !== undefined) return chosen;
-		return matches()[0]?.value;
+		return reachable()[0]?.value;
 	}
 
+	/**
+	 * The items the query keeps, disabled ones included: cmdk shows a disabled
+	 * item that matches, and counts it, so it keeps its group and the empty
+	 * state away.
+	 */
 	function matches(): readonly RegisteredItem[] {
 		revision();
 		const filter = props.filter ?? defaultFilter;
-		return items.filter((item) => !item.disabled && filter(item, query()));
+		return items.filter((item) => filter(item, query()));
+	}
+
+	/** The matches the highlight can land on: disabled items are skipped. */
+	function reachable(): readonly RegisteredItem[] {
+		return matches().filter((item) => !item.disabled);
 	}
 
 	function runItem(item: RegisteredItem): void {
@@ -202,17 +224,23 @@ export const Command = component<CommandProps>((props) => {
 		if (item !== undefined) runItem(item);
 	}
 
-	function move(delta: number): void {
-		const list = matches();
-		if (list.length === 0) return;
-		const from = list.findIndex((item) => item.value === active());
-		const next = from === -1 ? (delta > 0 ? 0 : list.length - 1) : from + delta;
-		// Wrapping is right here, unlike in a menu: a palette is a search result
-		// list and the user is scanning it, not navigating a fixed structure.
-		const target = list[(next + list.length) % list.length];
+	function highlight(target: RegisteredItem | undefined): void {
 		if (target === undefined) return;
 		explicitActive(target.value);
 		document.getElementById(target.id)?.scrollIntoView({ block: "nearest" });
+	}
+
+	function move(delta: number): void {
+		const list = reachable();
+		if (list.length === 0) return;
+		const from = list.findIndex((item) => item.value === active());
+		const next = from === -1 ? (delta > 0 ? 0 : list.length - 1) : from + delta;
+		// Past either end, the highlight stays put unless `loop` is set, as cmdk.
+		if (props.loop === true) {
+			highlight(list[(next + list.length) % list.length]);
+			return;
+		}
+		highlight(list[next]);
 	}
 
 	provide<CommandApi>(CommandContext, {
@@ -253,16 +281,27 @@ export const Command = component<CommandProps>((props) => {
 			explicitActive(undefined);
 		},
 		onKeyDown(event) {
+			// A key that is composing a character (an IME) is not a command.
+			if (event.isComposing || event.keyCode === 229) return;
 			if (event.key === "ArrowDown") {
 				event.preventDefault();
 				move(1);
 			} else if (event.key === "ArrowUp") {
 				event.preventDefault();
 				move(-1);
+			} else if (event.key === "Home") {
+				event.preventDefault();
+				highlight(reachable()[0]);
+			} else if (event.key === "End") {
+				event.preventDefault();
+				highlight(reachable().at(-1));
 			} else if (event.key === "Enter") {
 				event.preventDefault();
 				const current = active();
-				if (current !== undefined && matches().some((i) => i.value === current))
+				if (
+					current !== undefined &&
+					reachable().some((i) => i.value === current)
+				)
 					run(current);
 			}
 		},
@@ -291,6 +330,9 @@ export const CommandInput = component<CommandInputProps>((props) => {
 			type="text"
 			role="combobox"
 			autocomplete="off"
+			autocorrect="off"
+			spellcheck="false"
+			aria-autocomplete="list"
 			aria-expanded="true"
 			aria-controls="${command.listId}"
 			aria-activedescendant="${() => {

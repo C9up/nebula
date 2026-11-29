@@ -61,7 +61,7 @@ import {
 	SidebarRail,
 	SidebarTrigger,
 } from "../../src/organisms/Sidebar.js";
-import { Toaster, toast } from "../../src/organisms/Toaster.js";
+import { Toaster, toast } from "../../src/organisms/Toast.js";
 import { SettingsLayout } from "../../src/templates/SettingsLayout.js";
 import { type Mounted, mount, portalContent } from "./helpers.js";
 
@@ -381,14 +381,18 @@ describe("nebula > the remaining labels", () => {
 		).toBe("Les flèches lisent chaque catégorie.");
 	});
 
-	it("Toaster names the dismiss cross", () => {
+	it("Toaster names the region and each close button", () => {
 		const host = show(
-			Toaster({ closeButtonAriaLabel: "Fermer la notification" }),
+			Toaster({
+				label: "Notifications",
+				closeLabel: "Fermer la notification",
+			}),
 		);
-		const id = toast.success("Enregistré");
-		expect(label(host, "[data-slot=toast] button")).toBe(
+		const id = toast.add({ type: "success", description: "Enregistré" });
+		expect(label(host, "[data-slot=toast-viewport]")).toBe("Notifications");
+		expect(label(host, "[data-slot=toast-close]")).toBe(
 			"Fermer la notification",
 		);
-		toast.dismiss(id);
+		toast.close(id);
 	});
 });

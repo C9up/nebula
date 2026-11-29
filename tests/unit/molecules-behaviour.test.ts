@@ -192,12 +192,23 @@ describe("Accordion", () => {
 		view.dispose();
 	});
 
-	it("lets a single accordion close entirely by default", () => {
-		const view = mount(accordion({}));
+	it("lets a single accordion close entirely when collapsible", () => {
+		const view = mount(accordion({ collapsible: true }));
 		const trigger = all("[data-slot='accordion-trigger']")[0];
 		trigger?.click();
 		trigger?.click();
 		expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+		view.dispose();
+	});
+
+	it("keeps the open section of a single accordion open by default, as Radix", () => {
+		const view = mount(accordion({}));
+		const trigger = all("[data-slot='accordion-trigger']")[0];
+		trigger?.click();
+		trigger?.click();
+		expect(trigger?.getAttribute("aria-expanded")).toBe("true");
+		// Radix marks the header that cannot close.
+		expect(trigger?.getAttribute("aria-disabled")).toBe("true");
 		view.dispose();
 	});
 
@@ -616,9 +627,10 @@ describe("Avatar parts", () => {
 		view.dispose();
 	});
 
-	it("holds the fallback back while the image is still loading", () => {
-		// The flicker this component exists to avoid: initials in, then a photo
-		// over them a moment later.
+	it("shows the fallback while the image is still loading, as Radix does", () => {
+		// An empty circle until the photo arrives would be worse than initials;
+		// `delayMs` is how a fast picture avoids flashing them
+		// (avatar-image-loading).
 		const view = mount(
 			Avatar({
 				children: () =>
@@ -627,9 +639,11 @@ describe("Avatar parts", () => {
 					})}`,
 			}),
 		);
-		// Nor the picture: it is rendered once loaded (avatar-image-loading).
+		// Not the picture: it is rendered once loaded.
 		expect(document.querySelector("[data-slot='avatar-image']")).toBeNull();
-		expect(document.querySelector("[data-slot='avatar-fallback']")).toBeNull();
+		expect(
+			document.querySelector("[data-slot='avatar-fallback']")?.textContent,
+		).toBe("AB");
 		view.dispose();
 	});
 

@@ -1,11 +1,14 @@
 /**
  * ScrollArea — a scroll container with a restrained scrollbar.
  *
- * A deliberate departure from Radix, which hides the native scrollbar and
- * draws its own out of divs, driven by scroll and resize listeners. That buys
+ * NAMED DEVIATION (no JavaScript, native scrolling): Radix hides the native
+ * scrollbar and draws its own out of divs, driven by scroll and resize
+ * listeners. That buys
  * pixel-identical scrollbars across platforms; it costs a virtualised
  * scrollbar that has to re-derive thumb size and position on every frame, and
- * that drops momentum scrolling on touch.
+ * that drops momentum scrolling on touch. Its default `type="hover"` also
+ * shows the bar only while the pointer is over the area; here the platform
+ * decides, as for any scrolling box.
  *
  * The trade is not worth it here. `scrollbar-width` and `scrollbar-color` are
  * supported everywhere nebula targets, the WebKit pseudo-elements cover the

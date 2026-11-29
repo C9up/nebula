@@ -405,7 +405,7 @@ export function wireMenu(
 	panel: HTMLElement,
 	options: WireMenuOptions,
 ): () => void {
-	const open: Array<{ close(): void }> = [];
+	const open: Array<{ readonly trigger: HTMLElement; close(): void }> = [];
 
 	function closeSubmenusFrom(depth: number): void {
 		while (open.length > depth) open.pop()?.close();
@@ -457,6 +457,7 @@ export function wireMenu(
 		// Submenus sit beside their parent, overlapping it slightly, which is what
 		// lets the pointer travel diagonally into them without crossing a gap.
 		const position = autoPosition(trigger, element, {
+			wrapper: mount.host,
 			placement: "right-start",
 			offset: -4,
 		});
@@ -480,6 +481,7 @@ export function wireMenu(
 		if (firstItem instanceof HTMLElement) focusSilently(firstItem);
 
 		open.push({
+			trigger,
 			close(): void {
 				inner();
 				layer.remove();
@@ -535,12 +537,29 @@ export function wireMenu(
 		if (inside) seek.handleKey(event);
 	}
 
+	/**
+	 * Radix's `onItemLeave`: the pointer leaving a row, or resting on a
+	 * disabled one, hands focus back to the panel, so no row stays lit under
+	 * a pointer that is no longer on it. Keyboard focus is untouched: this only
+	 * runs when focus is already on one of this panel's rows.
+	 */
+	function leaveItem(): void {
+		const active = document.activeElement;
+		if (active === panel || !(active instanceof Node)) return;
+		if (!panel.contains(active)) return;
+		focusSilently(panel);
+	}
+
 	function onPointerOver(event: Event): void {
+		if (!fromMouse(event)) return;
 		const target = event.target;
 		if (!(target instanceof Element)) return;
 		const item = target.closest("[data-nebula-item]");
 		if (!(item instanceof HTMLElement)) return;
-		if (item.hasAttribute("data-disabled")) return;
+		if (item.hasAttribute("data-disabled")) {
+			leaveItem();
+			return;
+		}
 
 		focusSilently(item);
 		// Hover focuses the row directly rather than going through rovingFocus,
@@ -550,8 +569,45 @@ export function wireMenu(
 		else closeSubmenusFrom(0);
 	}
 
+	/**
+	 * A click on a submenu's row opens it, as Radix's `onClick` does. Hover
+	 * opens it for a mouse first; a tap has no hover, so without this a touch
+	 * screen could never reach a submenu.
+	 */
+	function onClick(event: Event): void {
+		const target = event.target;
+		if (!(target instanceof Element)) return;
+		const item = target.closest("[data-submenu]");
+		if (!(item instanceof HTMLElement) || !panel.contains(item)) return;
+		if (item.hasAttribute("data-disabled")) return;
+		focusSilently(item);
+		if (open[0]?.trigger === item) return;
+		openSubmenu(item);
+	}
+
+	function onPointerOut(event: Event): void {
+		if (!fromMouse(event) || !(event instanceof MouseEvent)) return;
+		const target = event.target;
+		if (!(target instanceof Element)) return;
+		const item = target.closest("[data-nebula-item]");
+		if (!(item instanceof HTMLElement) || !panel.contains(item)) return;
+		const next = event.relatedTarget;
+		// Still on the same row, or already on another one, which focuses itself.
+		if (next instanceof Node && item.contains(next)) return;
+		if (next instanceof Element) {
+			const other = next.closest("[data-nebula-item]");
+			if (other !== null && panel.contains(other)) return;
+		}
+		// Off a submenu's row into its open submenu: that row stays lit, as
+		// Radix's grace area keeps it.
+		if (item.getAttribute("data-submenu") !== null && open.length > 0) return;
+		leaveItem();
+	}
+
 	panel.addEventListener("keydown", onKeyDown);
 	panel.addEventListener("pointerover", onPointerOver);
+	panel.addEventListener("pointerout", onPointerOut);
+	panel.addEventListener("click", onClick);
 
 	if (options.autoFocusFirst === true) {
 		const first = group.items()[0];
@@ -562,9 +618,23 @@ export function wireMenu(
 		closeSubmenusFrom(0);
 		panel.removeEventListener("keydown", onKeyDown);
 		panel.removeEventListener("pointerover", onPointerOver);
+		panel.removeEventListener("pointerout", onPointerOut);
+		panel.removeEventListener("click", onClick);
 		seek.reset();
 		group.destroy();
 	};
+}
+
+/**
+ * Radix's `whenMouse`: hover moves focus for a mouse only. A touch or pen
+ * "hover" is the start of a tap, and focusing on it fights the tap. An event
+ * with no `pointerType` (a plain `MouseEvent`) counts as a mouse.
+ */
+function fromMouse(event: Event): boolean {
+	if (typeof PointerEvent === "function" && event instanceof PointerEvent) {
+		return event.pointerType === "mouse" || event.pointerType === "";
+	}
+	return true;
 }
 
 /**

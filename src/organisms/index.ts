@@ -90,8 +90,36 @@ export {
 } from "./Chart.js";
 export {
 	Combobox,
+	ComboboxChip,
+	type ComboboxChipProps,
+	ComboboxChips,
+	ComboboxChipsInput,
+	type ComboboxChipsInputProps,
+	type ComboboxChipsProps,
+	ComboboxContent,
+	type ComboboxContentProps,
+	ComboboxEmpty,
+	type ComboboxEmptyProps,
+	ComboboxGroup,
+	type ComboboxGroupProps,
+	ComboboxInput,
+	type ComboboxInputProps,
+	ComboboxItem,
+	type ComboboxItemProps,
+	ComboboxLabel,
+	type ComboboxLabelProps,
+	ComboboxList,
+	type ComboboxListProps,
+	type ComboboxMultipleProps,
 	type ComboboxOption,
 	type ComboboxProps,
+	ComboboxSeparator,
+	type ComboboxSeparatorProps,
+	type ComboboxSingleProps,
+	ComboboxTrigger,
+	type ComboboxTriggerProps,
+	ComboboxValue,
+	type ComboboxValueProps,
 } from "./Combobox.js";
 export {
 	Command,
@@ -287,9 +315,27 @@ export {
 } from "./Menubar.js";
 export {
 	MessageScroller,
+	MessageScrollerButton,
+	type MessageScrollerButtonDirection,
+	type MessageScrollerButtonProps,
+	type MessageScrollerCommands,
+	MessageScrollerContent,
+	type MessageScrollerContentProps,
+	type MessageScrollerDefaultScrollPosition,
 	MessageScrollerItem,
 	type MessageScrollerItemProps,
 	type MessageScrollerProps,
+	MessageScrollerProvider,
+	type MessageScrollerProviderProps,
+	type MessageScrollerScrollAlign,
+	type MessageScrollerScrollable,
+	type MessageScrollerScrollOptions,
+	MessageScrollerViewport,
+	type MessageScrollerViewportProps,
+	type MessageScrollerVisibilityState,
+	useMessageScroller,
+	useMessageScrollerScrollable,
+	useMessageScrollerVisibility,
 } from "./MessageScroller.js";
 export {
 	NavigationMenu,
@@ -308,6 +354,7 @@ export {
 	type NavigationMenuTriggerProps,
 	NavigationMenuViewport,
 	type NavigationMenuViewportProps,
+	navigationMenuTriggerStyle,
 	triggerClasses,
 } from "./NavigationMenu.js";
 export {
@@ -347,6 +394,7 @@ export {
 	type SelectItemProps,
 	SelectLabel,
 	type SelectLabelProps,
+	type SelectPosition,
 	type SelectProps,
 	type SelectScrollButtonProps,
 	SelectScrollDownButton,
@@ -423,8 +471,8 @@ export {
 } from "./Sidebar.js";
 /**
  * shadcn's `sonner`. Its file exports `Toaster` and `toast`, as upstream; the
- * barrel renames them because the deprecated `Toaster` below still owns those
- * names until apps have moved — `nebula add sonner` gives the file itself.
+ * barrel renames them because shadcn's `toast` (Toast.ts, below) owns those
+ * names — `nebula add sonner` gives the file itself.
  */
 export {
 	type Action as SonnerAction,
@@ -445,14 +493,42 @@ export {
 	toast as sonnerToast,
 } from "./Sonner.js";
 export {
+	createToastManager,
+	Toast,
+	ToastAction,
+	type ToastActionOptions,
+	type ToastActionProps,
+	ToastClose,
+	type ToastCloseProps,
+	ToastContent,
+	type ToastContentProps,
+	ToastDescription,
+	type ToastDescriptionProps,
 	Toaster,
 	type ToasterProps,
-	type ToastId,
-	type ToastMessage,
-	type ToastOptions,
-	type ToastVariant,
+	ToastIcon,
+	type ToastIconProps,
+	type ToastManager,
+	type ToastManagerAddOptions,
+	type ToastManagerPromiseOptions,
+	type ToastManagerUpdateOptions,
+	type ToastObject,
+	ToastPortal,
+	type ToastPortalProps,
+	type ToastPriority,
+	type ToastProps,
+	ToastProvider,
+	type ToastProviderProps,
+	type ToastSwipeDirection,
+	ToastTitle,
+	type ToastTitleProps,
+	type ToastUpdate,
+	ToastViewport,
+	type ToastViewportProps,
 	toast,
-} from "./Toaster.js";
+	type UseToastManagerReturnValue,
+	useToastManager,
+} from "./Toast.js";
 export {
 	Tooltip,
 	TooltipContent,

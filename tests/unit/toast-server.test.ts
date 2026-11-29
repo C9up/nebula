@@ -13,9 +13,9 @@ import { html, renderToString, resetIds } from "@c9up/aurora";
 import { describe, expect, it } from "vitest";
 import { Toaster, toast } from "../../src/organisms/Sonner.js";
 import {
-	Toaster as LegacyToaster,
-	toast as legacyToast,
-} from "../../src/organisms/Toaster.js";
+	Toaster as ToastToaster,
+	toast as toastManager,
+} from "../../src/organisms/Toast.js";
 
 function page(flash: string | undefined) {
 	return () => {
@@ -24,10 +24,12 @@ function page(flash: string | undefined) {
 	};
 }
 
-function legacyPage(flash: string | undefined) {
+function toastPage(flash: string | undefined) {
 	return () => {
-		if (flash !== undefined) legacyToast.success(flash);
-		return html`<main>${LegacyToaster({})}</main>`;
+		if (flash !== undefined) {
+			toastManager.add({ type: "success", description: flash });
+		}
+		return html`<main>${ToastToaster({})}</main>`;
 	};
 }
 
@@ -63,19 +65,31 @@ describe("Sonner > on the server", () => {
 	});
 });
 
-describe("deprecated Toaster > on the server", () => {
+describe("Toast > on the server", () => {
 	it("keeps one request's toast out of the next request's markup", () => {
 		resetIds();
-		renderToString(legacyPage("Secret for carol")());
+		renderToString(toastPage("Secret for carol")());
 		resetIds();
-		const dave = renderToString(legacyPage(undefined)());
+		const dave = renderToString(toastPage(undefined)());
 		expect(dave).not.toContain("Secret for carol");
 	});
 
-	it("keeps a loading toast, which has no timer, out of the next request", () => {
-		legacyToast.loading("Uploading carol's file");
+	it("keeps a loading toast, which has no timer, out of the next request", async () => {
+		const settled = toastManager.promise(Promise.resolve(1), {
+			loading: "Uploading carol's file",
+			success: "Done",
+			error: "Failed",
+		});
 		resetIds();
-		const next = renderToString(legacyPage(undefined)());
+		const next = renderToString(toastPage(undefined)());
 		expect(next).not.toContain("carol");
+		await expect(settled).resolves.toBe(1);
+	});
+
+	it("still returns an id, so a caller that keeps it does not break", () => {
+		expect(toastManager.add({ id: "greeting", title: "hello" })).toBe(
+			"greeting",
+		);
+		expect(toastManager.add({ title: "minted" })).toMatch(/^toast-/);
 	});
 });

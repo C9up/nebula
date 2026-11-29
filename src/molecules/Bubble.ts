@@ -16,6 +16,10 @@
  * Reactions are a `<ul>`, and each one is a toggle button with
  * `aria-pressed` — not a decorative span. A reaction the user can add is a
  * control, and a count nobody can operate belongs in the message text.
+ *
+ * `composed: true` takes the parts as shadcn writes them instead: the
+ * children are a `BubbleContent` and, if any, a `BubbleReactions`, and the
+ * root adds no content box of its own.
  */
 
 import { component, html, signal } from "@c9up/aurora";
@@ -93,6 +97,11 @@ export const BubbleContent = styledDiv("bubble-content", bubbleContentClasses);
 
 export interface BubbleReactionsProps {
 	children?: Slot;
+	/**
+	 * Names a pill that only shows reactions, as one image
+	 * (`role="img"`): "Reactions: thumbs up, fire".
+	 */
+	label?: string;
 	side?: "top" | "bottom";
 	align?: "start" | "end";
 	class?: Reactive<string>;
@@ -104,6 +113,8 @@ export const BubbleReactions = component<BubbleReactionsProps>((props) => {
 	const align = props.align ?? "end";
 	return html`<div
 		data-slot="bubble-reactions"
+		role="${props.label === undefined ? undefined : "img"}"
+		aria-label="${props.label}"
 		data-side="${side}"
 		data-align="${align}"
 		class="${() => bubbleReactionsVariants({ side, align, class: read(props.class) })}"
@@ -127,6 +138,12 @@ export interface BubbleProps {
 	reactionsSide?: "top" | "bottom";
 	/** Which corner the reaction pill sits in. Default `"end"`. */
 	reactionsAlign?: "start" | "end";
+	/**
+	 * The children are the bubble's parts — `BubbleContent`, `BubbleReactions`
+	 * — as in shadcn, and no content box is added. `reactions` and
+	 * `collapsible` then do nothing.
+	 */
+	composed?: boolean;
 	/** Clamp long content behind a toggle. */
 	collapsible?: boolean;
 	/** Lines shown while collapsed, from 1 to 12. Default `6`. */
@@ -170,17 +187,27 @@ export const Bubble = component<BubbleProps>((props) => {
 			bubbleContentClasses,
 			props.collapsible === true && !expanded() ? clamp : undefined,
 		);
+	const rootClass = (): string =>
+		bubbleVariants({
+			variant: read(props.variant),
+			align: read(props.align),
+			class: read(props.class),
+		});
+
+	if (props.composed === true) {
+		return html`<div
+			data-slot="bubble"
+			data-variant="${() => readOr(props.variant, "default")}"
+			data-align="${() => readOr(props.align, "start")}"
+			class="${rootClass}"
+		>${slot(props.children)}</div>`;
+	}
 
 	return html`<div
 		data-slot="bubble"
 		data-variant="${() => readOr(props.variant, "default")}"
 		data-align="${() => readOr(props.align, "start")}"
-		class="${() =>
-			bubbleVariants({
-				variant: read(props.variant),
-				align: read(props.align),
-				class: read(props.class),
-			})}"
+		class="${rootClass}"
 	>
 		<div data-slot="bubble-content" class="${contentClass}">${slot(props.children)}</div>
 		${

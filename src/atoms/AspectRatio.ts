@@ -11,6 +11,11 @@
  * viewBox says, and a `viewBox` is an attribute the policy does not touch. The
  * content sits over it, absolutely positioned — Radix's own structure, with the
  * SVG in place of its padding trick.
+ *
+ * As in Radix, `class` and `data-slot` go on that content box, not on the
+ * wrapper: `class: "flex items-center justify-center"` centres the children,
+ * and a background or a radius covers exactly the ratio's box. The wrapper
+ * always takes the full width of its parent; size it from the parent.
  */
 
 import { component, html } from "@c9up/aurora";
@@ -32,12 +37,15 @@ export const AspectRatio = component<AspectRatioProps>((props) => {
 		return Number.isFinite(given) && given > 0 ? given : 1;
 	};
 	return html`<div
-		data-slot="aspect-ratio"
-		class="${() => cn("relative w-full", read(props.class))}"
+		data-slot="aspect-ratio-wrapper"
+		class="relative w-full"
 	><svg
 			aria-hidden="true"
 			focusable="false"
 			viewBox="${() => `0 0 ${ratio()} 1`}"
 			class="block h-auto w-full"
-		></svg><div class="absolute inset-0">${slot(props.children)}</div></div>`;
+		></svg><div
+			data-slot="aspect-ratio"
+			class="${() => cn("absolute inset-0", read(props.class))}"
+		>${slot(props.children)}</div></div>`;
 });

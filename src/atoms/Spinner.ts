@@ -1,17 +1,21 @@
 /**
  * Spinner — an indeterminate activity indicator.
  *
- * `role="status"` with a visually hidden label, so a screen reader announces
- * that something is loading. A bare spinning glyph is invisible to a reader
- * and the user is left with silence where a sighted user sees motion.
+ * The `<svg>` itself is the part, as shadcn's: it carries `data-slot`,
+ * `role="status"` and the label, and `class` sizes it. A parent that sizes
+ * its spinner through the slot (`*:data-[slot=spinner]:size-6`) reaches the
+ * glyph, not a wrapper around it. A bare spinning glyph is invisible to a
+ * reader; the label is what a screen reader announces.
  *
  * `motion-reduce:animate-none` stops the rotation for users who asked the
  * system to reduce motion. The glyph stays, so the indicator does not vanish.
+ *
+ * The glyph is Lucide's `loader-circle`, written here rather than taken from
+ * the icon set, which marks every icon `aria-hidden` or `role="img"`.
  */
 
 import { component, html } from "@c9up/aurora";
 import { cn } from "../lib/cn.js";
-import { LoaderIcon } from "../lib/icons.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
 
 export interface SpinnerProps {
@@ -20,9 +24,18 @@ export interface SpinnerProps {
 	class?: Reactive<string>;
 }
 
-export const Spinner = component<SpinnerProps>((props) => {
-	return html`<span data-slot="spinner" role="status" class="inline-flex">
-		${LoaderIcon({ class: cn("size-4 animate-spin motion-reduce:animate-none", read(props.class)) })}
-		<span class="sr-only">${() => readOr(props.label, "Loading")}</span>
-	</span>`;
-});
+export const Spinner = component<SpinnerProps>(
+	(props) => html`<svg
+		xmlns="http://www.w3.org/2000/svg"
+		viewBox="0 0 24 24"
+		fill="none"
+		stroke="currentColor"
+		stroke-width="2"
+		stroke-linecap="round"
+		stroke-linejoin="round"
+		data-slot="spinner"
+		role="status"
+		aria-label="${() => readOr(props.label, "Loading")}"
+		class="${() => cn("size-4 animate-spin motion-reduce:animate-none", read(props.class))}"
+	><path d="M21 12a9 9 0 1 1-6.219-8.56" /></svg>`,
+);

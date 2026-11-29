@@ -31,8 +31,27 @@ import { type Portal, portal } from "./portal.js";
 import { onExitFinished } from "./presence.js";
 
 export interface FloatingSurfaceOptions {
-	/** What the surface is positioned against — usually the trigger. */
+	/**
+	 * The trigger: what focus returns to, what an outside click ignores, and
+	 * what decides whether an open surface is reused or rebuilt.
+	 */
 	anchor: () => HTMLElement | null;
+	/**
+	 * What the surface is positioned against, when it is not the trigger.
+	 * NavigationMenu's panels sit under the whole bar, as Radix's viewport does.
+	 */
+	positionAnchor?: () => HTMLElement | null;
+	/**
+	 * Place the surface yourself instead of against a side of the anchor.
+	 * Select's item-aligned position lays the chosen option over its trigger,
+	 * which no side/align pair expresses. `wrapper` is the bare portal host;
+	 * the returned handle is updated and stopped like `autoPosition`'s.
+	 */
+	position?: (
+		anchor: HTMLElement,
+		content: HTMLElement,
+		wrapper: HTMLElement,
+	) => AutoPosition;
 	/** Should the surface be showing? Read reactively. */
 	open: () => boolean;
 	/** The surface wants to close. Flip whatever drives `open`. */
@@ -42,6 +61,8 @@ export interface FloatingSurfaceOptions {
 
 	placement?: Placement;
 	offset?: number;
+	/** Slide along the cross axis, away from the aligned edge. Radix's `alignOffset`. */
+	alignOffset?: number;
 	/** Size the surface to the anchor. Select and Combobox want this. */
 	matchWidth?: boolean;
 	/**
@@ -115,21 +136,33 @@ export function floatingSurface(options: FloatingSurfaceOptions): void {
 	/**
 	 * Position, dismissal and focus, in that order: the layer registers once
 	 * the content exists, the trap focuses a surface already positioned.
+	 *
+	 * The portal's host is the bare wrapper that carries the position, as
+	 * Radix's popper wrapper does: the content's `duration-100` would otherwise
+	 * transition the `left`/`top` written on it.
 	 */
-	function arm(anchor: HTMLElement, element: HTMLElement): Armed {
-		const position = autoPosition(anchor, element, {
-			placement: options.placement,
-			offset: options.offset,
-			matchWidth: options.matchWidth,
-			arrowSize: options.arrowSize,
-			arrow: () => {
-				// Narrowed rather than asserted: `querySelector` answers `Element`,
-				// and an arrow that turned out to be an SVG node has no `style` to
-				// position.
-				const found = options.arrow?.(element) ?? null;
-				return found instanceof HTMLElement ? found : null;
-			},
-		});
+	function arm(
+		anchor: HTMLElement,
+		element: HTMLElement,
+		host: HTMLElement,
+	): Armed {
+		const position =
+			options.position?.(anchor, element, host) ??
+			autoPosition(options.positionAnchor?.() ?? anchor, element, {
+				wrapper: host,
+				placement: options.placement,
+				offset: options.offset,
+				alignOffset: options.alignOffset,
+				matchWidth: options.matchWidth,
+				arrowSize: options.arrowSize,
+				arrow: () => {
+					// Narrowed rather than asserted: `querySelector` answers `Element`,
+					// and an arrow that turned out to be an SVG node has no `style` to
+					// position.
+					const found = options.arrow?.(element) ?? null;
+					return found instanceof HTMLElement ? found : null;
+				},
+			});
 
 		const layer = dismissable({
 			element: () => element,
@@ -175,7 +208,7 @@ export function floatingSurface(options: FloatingSurfaceOptions): void {
 				live.cancelExit = null;
 				live.element.setAttribute("data-state", "open");
 				if (live.armed === null) {
-					live.armed = arm(anchor, live.element);
+					live.armed = arm(anchor, live.element, live.mount.host);
 					// `onClosed` ran when it started closing, so the component
 					// unwired its items; it is open again and rewires them.
 					options.onOpened?.(live.element);
@@ -203,7 +236,7 @@ export function floatingSurface(options: FloatingSurfaceOptions): void {
 			mount,
 			anchor,
 			element,
-			armed: arm(anchor, element),
+			armed: arm(anchor, element, mount.host),
 			cancelExit: null,
 		};
 		options.onOpened?.(element);

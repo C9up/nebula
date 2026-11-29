@@ -40,7 +40,8 @@ function clickHeader(host: HTMLElement, label: string): void {
 	const header = [...host.querySelectorAll("th")].find(
 		(cell) => cell.textContent?.trim() === label,
 	);
-	header?.click();
+	// The sort is the header's button, so the keyboard reaches it too.
+	header?.querySelector("button")?.click();
 }
 
 function filterBox(host: HTMLElement): HTMLInputElement | null {

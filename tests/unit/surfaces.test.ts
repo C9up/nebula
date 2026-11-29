@@ -93,11 +93,53 @@ describe("floatingSurface", () => {
 		const { open, view } = harness();
 		open(true);
 		const surface = portalContent();
-		expect(surface?.style.position).toBe("fixed");
+		const wrapper = portals()[0];
+		// The bare portal host carries the position, as Radix's popper wrapper
+		// does; the content keeps the side its classes read.
+		expect(wrapper?.style.position).toBe("fixed");
+		expect(wrapper?.style.minWidth).toBe("max-content");
 		expect(surface?.getAttribute("data-side")).not.toBeNull();
 		expect(
-			surface?.style.getPropertyValue("--nebula-available-height"),
+			wrapper?.style.getPropertyValue("--nebula-available-height"),
 		).not.toBe("");
+		view.dispose();
+	});
+
+	it("writes no position on the classed content, so its transition cannot glide it", () => {
+		const { open, view } = harness();
+		open(true);
+		const surface = portalContent();
+		const wrapper = portals()[0];
+		// `duration-100` on a surface's classes transitions every property it
+		// owns: `left`/`top` written there made a context menu slide in from
+		// the screen edge. The wrapper has no class to carry a transition.
+		expect(surface?.style.position).toBe("");
+		expect(surface?.style.left).toBe("");
+		expect(surface?.style.top).toBe("");
+		expect(wrapper?.getAttribute("class")).toBeNull();
+		expect(wrapper?.style.left).toMatch(/^-?\d+px$/);
+		view.dispose();
+	});
+
+	it("is fixed before it is first measured, so the first frame is at the anchor", () => {
+		const positions: string[] = [];
+		const original = window.getComputedStyle.bind(window);
+		const measure = vi
+			.spyOn(window, "getComputedStyle")
+			.mockImplementation((element, pseudo) => {
+				if (
+					element instanceof HTMLElement &&
+					element.hasAttribute("data-nebula-portal")
+				)
+					positions.push(element.style.position);
+				return original(element, pseudo);
+			});
+		const { open, view } = harness();
+		open(true);
+		measure.mockRestore();
+		// Measured while still in the flow, a block spans the page and `shift`
+		// pinned it to the left padding on the first frame.
+		expect(positions[0]).toBe("fixed");
 		view.dispose();
 	});
 

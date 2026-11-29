@@ -81,6 +81,14 @@ export interface ChartProps {
 	/** Draw a horizontal gridline at each value tick. Default `true`. */
 	grid?: boolean;
 	/**
+	 * Write the value ticks in a gutter left of the plot. Default `true`.
+	 * `false` is a Recharts chart without a `<YAxis>`, as shadcn's bar chart
+	 * demo: the gridlines stay, the plot takes the whole width.
+	 */
+	valueAxis?: boolean;
+	/** The series names under the plot. Default `true`. */
+	legend?: boolean;
+	/**
 	 * The value axis' range, `[min, max]`. Each end is a number, or `"auto"` to
 	 * fit the data and round outwards to a tick. Default `["auto", "auto"]`.
 	 */
@@ -455,23 +463,7 @@ export const Chart = component<ChartProps>((props) => {
 		class="${() => cn("w-full", read(props.class))}"
 	>
 		<div class="flex w-full">
-			<svg
-				data-slot="chart-value-axis"
-				aria-hidden="true"
-				focusable="false"
-				width="${gutter}"
-				height="${height}"
-				class="shrink-0 overflow-visible"
-			>${axis.ticks.map(
-				(tick, index) => html`<g><text
-					x="${gutter - 6}"
-					y="${y(tick)}"
-					text-anchor="end"
-					dominant-baseline="middle"
-					font-size="${FONT_SIZE}"
-					fill="var(--muted-foreground)"
-				>${tickLabels[index]}</text></g>`,
-			)}</svg>
+			${props.valueAxis === false ? null : renderValueAxis()}
 			<div
 				id="${plotId}"
 				data-slot="chart-plot"
@@ -495,6 +487,7 @@ export const Chart = component<ChartProps>((props) => {
 					class="block overflow-visible"
 				>
 					${props.grid === false ? null : axis.ticks.map(renderGridline)}
+					${() => (type === "bar" ? renderBand(active()) : null)}
 					<svg
 						x="0"
 						y="${top - 4}"
@@ -534,7 +527,31 @@ export const Chart = component<ChartProps>((props) => {
 			return index === undefined ? "" : describe(index);
 		}}</div>
 		<figcaption class="sr-only">${renderDataTable()}</figcaption>
-		<div data-slot="chart-legend" class="flex items-center justify-center gap-4 pt-3 text-xs">
+		${props.legend === false ? null : renderLegend()}
+	</figure>`;
+
+	function renderValueAxis(): TemplateResult {
+		return html`<svg
+			data-slot="chart-value-axis"
+			aria-hidden="true"
+			focusable="false"
+			width="${gutter}"
+			height="${height}"
+			class="shrink-0 overflow-visible"
+		>${axis.ticks.map(
+			(tick, index) => html`<g><text
+				x="${gutter - 6}"
+				y="${y(tick)}"
+				text-anchor="end"
+				dominant-baseline="middle"
+				font-size="${FONT_SIZE}"
+				fill="var(--muted-foreground)"
+			>${tickLabels[index]}</text></g>`,
+		)}</svg>`;
+	}
+
+	function renderLegend(): TemplateResult {
+		return html`<div data-slot="chart-legend" class="flex items-center justify-center gap-4 pt-3 text-xs">
 			${series.map(
 				(
 					entry,
@@ -544,8 +561,8 @@ export const Chart = component<ChartProps>((props) => {
 					${entry.label}
 				</div>`,
 			)}
-		</div>
-	</figure>`;
+		</div>`;
+	}
 
 	/**
 	 * A colour square. The colour is an SVG `fill`, not an inline style, so a
@@ -677,10 +694,27 @@ export const Chart = component<ChartProps>((props) => {
 		</g>`;
 	}
 
+	/**
+	 * A bar chart's pointer: the whole category's slot, filled in muted under
+	 * the bars, as Recharts' rectangle tooltip cursor that shadcn paints
+	 * `fill-muted`.
+	 */
+	function renderBand(index: number | undefined): TemplateResult | null {
+		if (index === undefined || data[index] === undefined) return null;
+		return html`<g data-slot="chart-marker"><rect
+			x="${percent(index / count)}"
+			y="${top}"
+			width="${percent(1 / count)}"
+			height="${plotHeight}"
+			fill="var(--muted)"
+		/></g>`;
+	}
+
 	/** The guide under the pointer, and a dot on each value it crosses. */
 	function renderMarker(index: number | undefined): TemplateResult | null {
 		const datum = index === undefined ? undefined : data[index];
-		if (index === undefined || datum === undefined) return null;
+		if (index === undefined || datum === undefined || type === "bar")
+			return null;
 		const x = percent(centre(index));
 		return html`<g data-slot="chart-marker">
 			<line
@@ -691,22 +725,18 @@ export const Chart = component<ChartProps>((props) => {
 				stroke="var(--border)"
 				stroke-width="1"
 			/>
-			${
-				type === "bar"
-					? null
-					: series.map((entry, seriesIndex) => {
-							const value = numberAt(datum, entry.key);
-							if (value === null) return null;
-							return html`<circle
-								cx="${x}"
-								cy="${y(value)}"
-								r="4"
-								fill="${colorFor(entry, seriesIndex)}"
-								stroke="var(--background)"
-								stroke-width="2"
-							/>`;
-						})
-			}
+			${series.map((entry, seriesIndex) => {
+				const value = numberAt(datum, entry.key);
+				if (value === null) return null;
+				return html`<circle
+					cx="${x}"
+					cy="${y(value)}"
+					r="4"
+					fill="${colorFor(entry, seriesIndex)}"
+					stroke="var(--background)"
+					stroke-width="2"
+				/>`;
+			})}
 		</g>`;
 	}
 
