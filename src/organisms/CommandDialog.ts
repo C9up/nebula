@@ -25,7 +25,7 @@ import { component, html, onMount, onUnmount } from "@c9up/aurora";
 import type { Child } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
-import { fadeInOut, zoomInOut } from "../lib/motion.js";
+import { zoomInOut } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import { modalSurface } from "../primitives/modalSurface.js";
@@ -102,7 +102,7 @@ export const CommandDialog = component<CommandDialogProps>((props) => {
 		content: () =>
 			html`<div
 				data-slot="command-dialog-overlay"
-				class="${cn("fixed inset-0 z-50", fadeInOut)}"
+				class="fixed inset-0 z-50"
 			>
 				<div class="${dialogBackdropClasses}"></div>
 				<div

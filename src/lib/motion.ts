@@ -50,15 +50,40 @@ export const fadeInOut =
 	"data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 motion-reduce:animate-none";
 
 /**
- * Panels that slide in from an edge — Sheet, Drawer.
+ * The slide of each edge, written out: Tailwind reads the source as text, and
+ * a class assembled at runtime (`slide-in-from-${side}`) is a class it never
+ * sees. That is how every Sheet and Drawer lost its slide, in the prebuilt
+ * stylesheet and in an app's own build alike.
+ */
+const SLIDES: Record<Side, string> = {
+	top: "data-[state=open]:slide-in-from-top data-[state=closed]:slide-out-to-top",
+	right:
+		"data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right",
+	bottom:
+		"data-[state=open]:slide-in-from-bottom data-[state=closed]:slide-out-to-bottom",
+	left: "data-[state=open]:slide-in-from-left data-[state=closed]:slide-out-to-left",
+};
+
+/**
+ * Sheet — a panel sliding in from an edge.
  *
- * The transform is a utility pair rather than a keyframe, because the distance
- * depends on the panel's own size and only `translate-x-full` knows that.
+ * shadcn's sheet: `tw-animate-css`'s slide by the panel's own size, entering
+ * in 500ms and leaving in 300 — a surface appearing wants to be noticed, one
+ * dismissed wants to be out of the way.
  */
 export function slideFrom(side: Side): string {
-	// shadcn's sheet: a slide utility per side, and its asymmetric durations —
-	// entering is slower than leaving, because a surface appearing wants to be
-	// noticed while one dismissed wants to be out of the way.
-	const slide = `data-[state=open]:slide-in-from-${side} data-[state=closed]:slide-out-to-${side}`;
-	return `data-[state=open]:animate-in data-[state=closed]:animate-out ${slide} data-[state=open]:duration-500 data-[state=closed]:duration-300 motion-reduce:animate-none`;
+	return `data-[state=open]:animate-in data-[state=closed]:animate-out ${SLIDES[side]} data-[state=open]:duration-500 data-[state=closed]:duration-300 motion-reduce:animate-none`;
+}
+
+/**
+ * Drawer — the same slide on vaul's timing: half a second each way, on the
+ * curve iOS sheets use. The backdrop takes the same timing, so the two move
+ * as one.
+ */
+export const drawerTiming =
+	"duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:animate-none";
+
+/** Drawer's panel: its slide and timing, entering and leaving alike. */
+export function drawerSlide(side: Side): string {
+	return `data-[state=open]:animate-in data-[state=closed]:animate-out ${SLIDES[side]} ${drawerTiming}`;
 }

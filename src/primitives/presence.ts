@@ -293,6 +293,8 @@ function declaredDuration(element: HTMLElement): number {
 		);
 	}
 
+	if (exitIsAnimation(element, style)) return Math.min(longest, 5000);
+
 	// A property named twice in `transition-property` is ONE transition — the
 	// last entry is the one that runs (CSS Transitions Level 1) — so its
 	// duration and delay are read from that index.
@@ -439,6 +441,29 @@ function splitNames(animationName: string): string[] {
 		.filter((part) => part !== "" && part !== "none");
 }
 
+/**
+ * Whether the exit is an animation, in which case transitions are not awaited.
+ *
+ * Radix's Presence waits on `animationend` alone. A transition declared beside
+ * an exit animation is for something else, a hover or a drag (shadcn's sheet
+ * carries `transition`, nebula's drawer springs back with one), and closing
+ * does not start it, so it never reports. Waiting on it ran every such close
+ * to the deadline, and in the meantime the exit animation, which does not fill
+ * forwards, had ended: the surface came back at full strength until then.
+ */
+function exitIsAnimation(
+	element: HTMLElement,
+	style: CSSStyleDeclaration,
+): boolean {
+	const declared = style.animationName;
+	if (typeof declared !== "string") return false;
+	const names = splitNames(declared);
+	return (
+		names.length > 0 &&
+		undefinedKeyframes(element.ownerDocument, declared).length < names.length
+	);
+}
+
 /** Which of the declared animations have no `@keyframes` anywhere. */
 function undefinedKeyframes(doc: Document, animationName: string): string[] {
 	return splitNames(animationName).filter((name) => !keyframesExist(doc, name));
@@ -556,7 +581,10 @@ function declaredNames(element: HTMLElement): Outstanding {
 	// wins (CSS Transitions Level 1) — so it reports once. Counting the
 	// duplicate made every such exit run to the deadline instead of ending
 	// when the browser said it had.
-	if (parseDuration(style.transitionDuration) > 0) {
+	if (
+		!exitIsAnimation(element, style) &&
+		parseDuration(style.transitionDuration) > 0
+	) {
 		const seen = new Set<string>();
 		for (const property of splitList(style.transitionProperty)) {
 			if (property === "" || property === "none" || property === "all") {

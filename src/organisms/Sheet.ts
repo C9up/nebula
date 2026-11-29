@@ -3,9 +3,8 @@
  *
  * Structurally a Dialog whose panel is pinned to a side rather than centred,
  * so it shares `modalSurface` and everything that comes with it. What differs
- * is the motion: it translates rather than scaling, and the distance depends
- * on the panel's own size, which only `translate-x-full` knows. That is why
- * `slideFrom` produces a transition and not a keyframe animation.
+ * is the motion: it slides by its own size rather than scaling, entering in
+ * 500ms and leaving in 300, while the backdrop fades on its own clock.
  *
  *   Sheet({ children: () => html`
  *     ${SheetTrigger({ children: "Filters" })}
@@ -34,7 +33,7 @@ import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { XIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
-import { fadeInOut, slideFrom } from "../lib/motion.js";
+import { slideFrom } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import type { Side } from "../primitives/floating.js";
@@ -295,7 +294,7 @@ function renderSurface(
 				@click="${() => ids.close()}"
 			>${XIcon({ class: "size-4" })}<span class="sr-only">${registered.closeLabel}</span></button>`
 		: null;
-	return html`<div data-slot="sheet-portal" class="${cn("fixed inset-0 z-50", fadeInOut)}">
+	return html`<div data-slot="sheet-portal" class="fixed inset-0 z-50">
 		<div data-slot="sheet-overlay" class="${dialogBackdropClasses}"></div>
 		<div
 			data-slot="sheet-content"

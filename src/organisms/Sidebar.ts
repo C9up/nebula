@@ -188,7 +188,14 @@ export const SidebarProvider = component<SidebarProviderProps>((props) => {
 
 	return html`<div
 		data-slot="sidebar-wrapper"
-		class="${() => cn("flex min-h-svh w-full", read(props.class))}"
+		class="${() =>
+			cn(
+				// shadcn sets the two widths in a style attribute; a class
+				// keeps a strict `style-src` policy possible, and an app's own
+				// class still overrides them through `cn`.
+				"group/sidebar-wrapper has-data-[variant=inset]:bg-sidebar flex min-h-svh w-full [--sidebar-width-icon:3rem] [--sidebar-width:16rem]",
+				read(props.class),
+			)}"
 	>${props.children?.()}</div>`;
 });
 
@@ -198,6 +205,11 @@ export interface SidebarProps {
 	side?: "left" | "right";
 	/** What collapsing does: shrink to icons, or disappear. Default `"icon"`. */
 	collapsible?: "icon" | "offcanvas" | "none";
+	/**
+	 * `sidebar` against the edge, `floating` as a card, `inset` with the page
+	 * as a card beside it. Default `"sidebar"`.
+	 */
+	variant?: "sidebar" | "floating" | "inset";
 	/** Announced as the navigation landmark's name. */
 	label?: string;
 	/** The close cross of the sheet it turns into on mobile. Default `"Close"`. */
@@ -209,6 +221,7 @@ export const Sidebar = component<SidebarProps>((props) => {
 	const sidebar = useSidebar();
 	const side = props.side ?? "left";
 	const collapsible = props.collapsible ?? "icon";
+	const variant = props.variant ?? "sidebar";
 	const body = props.children?.();
 
 	return html`<div data-slot="sidebar-root">${() =>
@@ -220,7 +233,8 @@ export const Sidebar = component<SidebarProps>((props) => {
 						SheetContent({
 							side,
 							closeLabel: props.closeLabel,
-							class: "bg-sidebar text-sidebar-foreground w-[18rem] p-0",
+							class:
+								"bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0 [--sidebar-width:18rem]",
 							children: () =>
 								html`${SheetHeader({
 									class: "p-0",
@@ -234,33 +248,66 @@ export const Sidebar = component<SidebarProps>((props) => {
 								})}${body}`,
 						}),
 				})
-			: html`<nav
-					data-slot="sidebar"
-					data-state="${() => sidebar.state()}"
-					data-side="${side}"
-					data-collapsible="${() =>
-						// The mode only once collapsed, as upstream: every
-						// `group-data-[collapsible=icon]:` class keys off it, and set
-						// while expanded it squeezed the full-width bar to icons.
-						sidebar.state() === "collapsed" ? collapsible : ""}"
-					aria-label="${props.label ?? "Sidebar"}"
-					class="${() =>
-						cn(
-							"group bg-sidebar text-sidebar-foreground h-svh shrink-0 overflow-hidden transition-[width] duration-200 ease-linear motion-reduce:transition-none",
-							side === "left" ? "border-r" : "border-l",
-							sidebar.open()
-								? "w-(--sidebar-width,16rem)"
-								: collapsible === "icon"
-									? "w-(--sidebar-width-icon,3rem)"
-									: collapsible === "none"
-										? "w-(--sidebar-width,16rem)"
-										: "w-0 border-0",
-							read(props.class),
-						)}"
-				><div
-						data-slot="sidebar-inner"
-						class="flex h-full w-full flex-col"
-					>${body}</div></nav>`}</div>`;
+			: collapsible === "none"
+				? html`<nav
+						data-slot="sidebar"
+						aria-label="${props.label ?? "Sidebar"}"
+						class="${() =>
+							cn(
+								"bg-sidebar text-sidebar-foreground flex h-full w-(--sidebar-width) flex-col",
+								read(props.class),
+							)}"
+					>${body}</nav>`
+				: desktop()}</div>`;
+
+	/**
+	 * shadcn's two boxes: a gap in the layout that narrows, and the column
+	 * itself, fixed to the viewport, that slides off its edge or narrows to
+	 * icons beside it. The column keeps its width while it slides, so its
+	 * content moves out whole instead of being squeezed and re-wrapped, and it
+	 * stays in place while the page scrolls.
+	 *
+	 * NAMED DEVIATION — the outer box is a `<nav>`, shadcn's a `<div>`: it is
+	 * the navigation landmark a reader jumps to.
+	 */
+	function desktop() {
+		const spaced = variant === "floating" || variant === "inset";
+		return html`<nav
+			data-slot="sidebar"
+			data-state="${() => sidebar.state()}"
+			data-collapsible="${() =>
+				// The mode only once collapsed, as upstream: every
+				// `group-data-[collapsible=icon]:` class keys off it, and set
+				// while expanded it squeezed the full-width bar to icons.
+				sidebar.state() === "collapsed" ? collapsible : ""}"
+			data-variant="${variant}"
+			data-side="${side}"
+			aria-label="${props.label ?? "Sidebar"}"
+			class="group peer text-sidebar-foreground hidden md:block"
+		><div
+				data-slot="sidebar-gap"
+				class="${cn(
+					"relative w-(--sidebar-width) bg-transparent transition-[width] duration-200 ease-linear group-data-[collapsible=offcanvas]:w-0 group-data-[side=right]:rotate-180 motion-reduce:transition-none",
+					spaced
+						? "group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4)))]"
+						: "group-data-[collapsible=icon]:w-(--sidebar-width-icon)",
+				)}"
+			></div><div
+				data-slot="sidebar-container"
+				data-side="${side}"
+				class="${() =>
+					cn(
+						"fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear data-[side=left]:left-0 data-[side=left]:group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)] data-[side=right]:right-0 data-[side=right]:group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)] md:flex motion-reduce:transition-none",
+						spaced
+							? "p-2 group-data-[collapsible=icon]:w-[calc(var(--sidebar-width-icon)+(--spacing(4))+2px)]"
+							: "group-data-[collapsible=icon]:w-(--sidebar-width-icon) group-data-[side=left]:border-r group-data-[side=right]:border-l",
+						read(props.class),
+					)}"
+			><div
+					data-slot="sidebar-inner"
+					class="bg-sidebar flex size-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
+				>${body}</div></div></nav>`;
+	}
 });
 
 export interface SidebarTriggerProps {
@@ -324,6 +371,8 @@ export const SidebarRail = component<SidebarRailProps>((props) => {
 		class="${() =>
 			cn(
 				"hover:after:bg-sidebar-border absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] sm:flex",
+				"in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize [[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize",
+				"group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full hover:group-data-[collapsible=offcanvas]:bg-sidebar [[data-side=left][data-collapsible=offcanvas]_&]:-right-2 [[data-side=right][data-collapsible=offcanvas]_&]:-left-2",
 				read(props.class),
 			)}"
 		@click="${toggle}"
@@ -341,7 +390,7 @@ export const SidebarInset = component<SidebarInsetProps>(
 		data-slot="sidebar-inset"
 		class="${() =>
 			cn(
-				"bg-background relative flex w-full flex-1 flex-col",
+				"bg-background relative flex w-full flex-1 flex-col md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</main>`,

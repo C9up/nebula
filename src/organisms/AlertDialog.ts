@@ -41,7 +41,7 @@ import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
-import { fadeInOut, zoomInOut } from "../lib/motion.js";
+import { zoomInOut } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import { modalSurface } from "../primitives/modalSurface.js";
@@ -351,7 +351,7 @@ function renderSurface(
 	registered: RegisteredContent,
 	ids: SurfaceIds,
 ): TemplateResult {
-	return html`<div data-slot="alert-dialog-portal" class="${cn("fixed inset-0 z-50", fadeInOut)}">
+	return html`<div data-slot="alert-dialog-portal" class="fixed inset-0 z-50">
 		<div data-slot="alert-dialog-overlay" class="${dialogBackdropClasses}"></div>
 		<div
 			data-slot="alert-dialog-content"

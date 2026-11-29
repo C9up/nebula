@@ -18,6 +18,14 @@
  * does nothing for a reader navigating by heading or landmark — it will read
  * straight through the page behind the overlay. `aria-hidden` on the siblings
  * of the portal is what actually makes the dialog modal.
+ *
+ * Each direct child of the content's root, the backdrop and the panel, gets
+ * its own `data-state` and its own exit, as Radix gives the Overlay and the
+ * Content a Presence each. shadcn's classes sit on those two parts, not on the
+ * portal: with the state on the root alone, a Sheet never slid and a Dialog
+ * never zoomed, the whole surface only faded. A part whose exit is over is
+ * hidden at once, while a longer one finishes: the sheet's backdrop fades in
+ * 150ms, its panel slides for 300.
  */
 
 import { effect, onMount, type TemplateResult } from "@c9up/aurora";
@@ -59,6 +67,7 @@ export interface ModalSurfaceOptions {
 	dismissOnEscape?: boolean;
 	/** Hold page scroll. Default `true`. */
 	lockScroll?: boolean;
+	/** Opened, or reopened while its exit was still playing. */
 	onOpened?: (content: HTMLElement) => void;
 	onClosed?: () => void;
 }
@@ -71,8 +80,10 @@ interface Armed {
 
 interface Live {
 	readonly mount: Portal;
-	/** Carries `data-state`; the exit animation is watched here. */
+	/** The content's root. */
 	readonly element: HTMLElement;
+	/** Each carries `data-state` and runs its own exit: backdrop and panel. */
+	readonly parts: readonly HTMLElement[];
 	readonly panel: HTMLElement;
 	readonly unlock: () => void;
 	/** What makes it modal: `null` once closed, through its exit. */
@@ -116,8 +127,9 @@ export function modalSurface(options: ModalSurfaceOptions): void {
 			// back, and it is a modal again, not a panel the page reads through.
 			live.cancelExit?.();
 			live.cancelExit = null;
-			live.element.setAttribute("data-state", "open");
+			setState(live, "open");
 			if (live.armed === null) live.armed = arm(live.mount.host, live.panel);
+			options.onOpened?.(live.panel);
 			return;
 		}
 
@@ -127,19 +139,19 @@ export function modalSurface(options: ModalSurfaceOptions): void {
 			mount.close();
 			return;
 		}
-		element.setAttribute("data-state", "open");
-
 		const panel = options.panel?.(element) ?? element;
 		const unlock = options.lockScroll === false ? () => {} : lockScroll();
 
 		live = {
 			mount,
 			element,
+			parts: partsOf(element),
 			panel,
 			unlock,
 			armed: arm(mount.host, panel),
 			cancelExit: null,
 		};
+		setState(live, "open");
 		options.onOpened?.(panel);
 	}
 
@@ -148,12 +160,12 @@ export function modalSurface(options: ModalSurfaceOptions): void {
 		if (current === null || current.armed === null) return;
 
 		disarm(current);
-		current.element.setAttribute("data-state", "closed");
+		setState(current, "closed");
 		options.onClosed?.();
 
 		// Scroll stays locked through the exit animation. Releasing it first
 		// lets the page jump back under a panel that is still sliding away.
-		current.cancelExit = onExitFinished(current.element, () => {
+		current.cancelExit = afterExits(current.parts, () => {
 			current.unlock();
 			current.mount.close();
 			if (live === current) live = null;
@@ -181,6 +193,49 @@ export function modalSurface(options: ModalSurfaceOptions): void {
 			teardown();
 		};
 	});
+}
+
+/**
+ * The parts that animate: each direct child of the root, or the root itself
+ * when the content is a lone panel.
+ */
+function partsOf(root: HTMLElement): readonly HTMLElement[] {
+	const children = Array.from(root.children).filter(
+		(child): child is HTMLElement => child instanceof HTMLElement,
+	);
+	return children.length === 0 ? [root] : children;
+}
+
+function setState(live: Live, state: "open" | "closed"): void {
+	live.element.setAttribute("data-state", state);
+	for (const part of live.parts) {
+		part.setAttribute("data-state", state);
+		if (state === "open") part.style.removeProperty("visibility");
+	}
+}
+
+/**
+ * Run `done` once every part's exit is over, hiding each part as its own ends.
+ *
+ * Hidden, not left alone: an exit animation does not fill forwards, so a
+ * backdrop whose fade ended before the panel's slide would be back at full
+ * strength for the rest of it. Reopening shows the parts again (`setState`).
+ */
+function afterExits(
+	parts: readonly HTMLElement[],
+	done: () => void,
+): () => void {
+	let left = parts.length;
+	const cancels = parts.map((part) =>
+		onExitFinished(part, () => {
+			part.style.visibility = "hidden";
+			left -= 1;
+			if (left === 0) done();
+		}),
+	);
+	return (): void => {
+		for (const cancel of cancels) cancel();
+	};
 }
 
 /** How many open modals hide each node; it is shown again at zero. */

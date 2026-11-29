@@ -1,24 +1,23 @@
 /**
- * Drawer — a bottom sheet you can swipe away.
+ * Drawer — a panel from an edge that you can swipe away.
  *
- * A Sheet from the bottom edge, plus the one gesture that makes it feel native
- * on a phone: drag the panel down to dismiss it.
+ * shadcn's drawer is vaul's, and this follows vaul's behaviour, read from its
+ * source (1.1.2):
  *
- * The drag rules are what separate this from a panel that merely follows the
- * finger:
+ * - Half a second each way on the curve iOS sheets use, for the panel and the
+ *   backdrop alike (`drawerTiming`).
+ * - Drag the panel toward its edge and it follows the finger while the
+ *   backdrop fades with it. Dragged the other way, it resists: the distance
+ *   is damped, and a strip of the panel's colour past its edge keeps a gap
+ *   from showing.
+ * - Released fast (0.4 px/ms) or past a quarter of its size, it closes from
+ *   where it is; short of that, it springs back.
+ * - A drag never starts from a field, from a `[data-drawer-no-drag]` part,
+ *   over selected text, from a list scrolled away from its top, nor while the
+ *   entrance still plays: those presses belong to the content.
  *
- * - Downward only. Dragging up would peel the panel off its edge and leave a
- *   gap under it.
- * - Released past a threshold, it closes; short of it, it springs back. A
- *   distance threshold alone punishes a fast flick, so velocity counts too —
- *   a quick short drag dismisses, which is what the gesture means.
- * - The transition is disabled during the drag and restored on release.
- *   Leaving it on makes the panel lag the finger by its own duration, which
- *   reads as a broken gesture rather than a smooth one.
- *
- * The grab handle is decorative. Everything the drag does, the close button,
- * Escape and the backdrop already do — a gesture must never be the only way
- * out of a modal surface.
+ * Everything the drag does, the close button, Escape and the backdrop already
+ * do: a gesture must never be the only way out of a modal surface.
  */
 
 import {
@@ -33,17 +32,46 @@ import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
-import { fadeInOut, slideFrom } from "../lib/motion.js";
+import { drawerSlide, drawerTiming } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import { modalSurface } from "../primitives/modalSurface.js";
 import { dialogBackdropClasses } from "./Dialog.js";
 
-const DISMISS_DISTANCE = 120;
-const DISMISS_VELOCITY = 0.5;
+export type DrawerDirection = "top" | "right" | "bottom" | "left";
 
-const panelClasses =
-	"bg-background fixed inset-x-0 bottom-0 z-50 mt-24 flex max-h-[80vh] touch-none flex-col gap-4 rounded-t-lg border-t shadow-lg outline-none";
+/** vaul's: a release this fast closes, however short the drag (px/ms). */
+const VELOCITY_THRESHOLD = 0.4;
+/** vaul's: dragged past this share of its size, the panel closes. */
+const CLOSE_THRESHOLD = 0.25;
+/** vaul's: while the entrance plays, a vertical press scrolls, never drags. */
+const ENTRANCE_MS = 500;
+
+const panelBaseClasses =
+	"group/drawer-content bg-background fixed z-50 flex h-auto touch-none flex-col outline-none transition-transform after:absolute after:bg-inherit";
+
+/** shadcn's placement per edge, and vaul's strip past the edge. */
+const PANEL_CLASSES: Record<DrawerDirection, string> = {
+	top: "inset-x-0 top-0 mb-24 max-h-[80vh] rounded-b-lg border-b after:inset-x-0 after:bottom-full after:h-[200%]",
+	bottom:
+		"inset-x-0 bottom-0 mt-24 max-h-[80vh] rounded-t-lg border-t after:inset-x-0 after:top-full after:h-[200%]",
+	right:
+		"inset-y-0 right-0 w-3/4 border-l sm:max-w-sm after:inset-y-0 after:left-full after:w-[200%]",
+	left: "inset-y-0 left-0 w-3/4 border-r sm:max-w-sm after:inset-y-0 after:right-full after:w-[200%]",
+};
+
+/** vaul's damping for a drag away from the edge. */
+function dampen(distance: number): number {
+	return 8 * (Math.log(distance + 1) - 2);
+}
+
+function isField(element: Element): boolean {
+	return (
+		element.closest(
+			"input, textarea, select, [contenteditable]:not([contenteditable='false'])",
+		) !== null
+	);
+}
 
 interface RegisteredContent {
 	readonly body: Child;
@@ -70,6 +98,8 @@ export interface DrawerProps {
 	open?: Reactive<boolean>;
 	defaultOpen?: boolean;
 	onOpenChange?: (open: boolean) => void;
+	/** The edge it comes from, and swipes back to. Default `"bottom"`. */
+	direction?: DrawerDirection;
 	children?: Parts;
 }
 
@@ -78,9 +108,14 @@ export const Drawer = component<DrawerProps>((props) => {
 	const panelId = uid("drawer-panel");
 	const titleId = uid("drawer-title");
 	const descriptionId = uid("drawer-description");
+	const direction = props.direction ?? "bottom";
+	const vertical = direction === "top" || direction === "bottom";
+	// +1 when closing moves the panel toward larger coordinates.
+	const sign = direction === "bottom" || direction === "right" ? 1 : -1;
 	let hasTitle = false;
 	let hasDescription = false;
 	let content: RegisteredContent | undefined;
+	let openedAt = 0;
 
 	const state = controllable<boolean>({
 		value: props.open,
@@ -88,42 +123,102 @@ export const Drawer = component<DrawerProps>((props) => {
 		onChange: props.onOpenChange,
 	});
 
-	/**
-	 * Drag to dismiss.
-	 *
-	 * Distance OR velocity: a slow long drag and a quick flick both mean the
-	 * same thing, and requiring distance alone makes a flick feel ignored.
-	 * Everything it does, Escape and the backdrop already do — a gesture must
-	 * never be the only way out of a modal surface.
-	 */
-	function onPointerDown(event: PointerEvent): void {
-		const panel = document.getElementById(panelId);
-		if (panel === null) return;
+	function overlayOf(panel: HTMLElement): HTMLElement | null {
+		const overlay = panel.parentElement?.querySelector(
+			":scope > [data-slot='drawer-overlay']",
+		);
+		return overlay instanceof HTMLElement ? overlay : null;
+	}
 
-		const startY = event.clientY;
+	/** Whether this press, moving this way, may drag the panel (vaul's rules). */
+	function mayDrag(
+		target: Element,
+		panel: HTMLElement,
+		closing: boolean,
+	): boolean {
+		if (target.closest("[data-drawer-no-drag]") !== null) return false;
+		// NAMED DEVIATION — vaul only spares a `<select>`. A press in any field
+		// is the start of a text selection or a caret move, never a swipe.
+		if (isField(target)) return false;
+		if (!vertical) return true;
+		if (performance.now() - openedAt < ENTRANCE_MS) return false;
+		const selected = window.getSelection()?.toString() ?? "";
+		if (selected.length > 0) return false;
+		// Away from the edge, the press scrolls the content.
+		if (!closing) return false;
+		let element: Element | null = target;
+		while (element !== null && element !== panel.parentElement) {
+			if (
+				element.scrollHeight > element.clientHeight &&
+				element.scrollTop !== 0
+			) {
+				return false;
+			}
+			element = element.parentElement;
+		}
+		return true;
+	}
+
+	function onPointerDown(event: PointerEvent): void {
+		if (!event.isPrimary || event.button !== 0) return;
+		const panel = document.getElementById(panelId);
+		const target = event.target;
+		if (panel === null || !(target instanceof Element)) return;
+		const overlay = overlayOf(panel);
+		const box = panel.getBoundingClientRect();
+		const size = vertical ? box.height : box.width;
+		const start = vertical ? event.clientY : event.clientX;
 		const startedAt = performance.now();
+		let dragging = false;
 		let offset = 0;
-		panel.setPointerCapture(event.pointerId);
-		panel.style.transition = "none";
+		// On the pressed element, as vaul: the drag goes on outside the panel,
+		// and a click still lands where it was pressed.
+		target.setPointerCapture(event.pointerId);
 
 		const onMove = (move: PointerEvent): void => {
-			offset = Math.max(0, move.clientY - startY);
-			panel.style.transform = `translateY(${offset}px)`;
+			const position = vertical ? move.clientY : move.clientX;
+			const toward = (position - start) * sign;
+			if (!dragging) {
+				if (toward === 0 || !mayDrag(target, panel, toward > 0)) return;
+				dragging = true;
+				panel.style.transition = "none";
+				if (overlay !== null) overlay.style.transition = "none";
+			}
+			offset = toward > 0 ? toward : -Math.max(0, dampen(-toward));
+			const shift = offset * sign;
+			panel.style.transform = vertical
+				? `translate3d(0, ${shift}px, 0)`
+				: `translate3d(${shift}px, 0, 0)`;
+			if (overlay !== null && size > 0) {
+				overlay.style.opacity = String(1 - Math.max(0, offset) / size);
+			}
 		};
 
-		const onUp = (): void => {
-			panel.releasePointerCapture(event.pointerId);
+		const onUp = (up: PointerEvent): void => {
+			if (target.hasPointerCapture(event.pointerId)) {
+				target.releasePointerCapture(event.pointerId);
+			}
 			panel.removeEventListener("pointermove", onMove);
 			panel.removeEventListener("pointerup", onUp);
 			panel.removeEventListener("pointercancel", onUp);
+			if (!dragging) return;
 
-			// Restore the transition before deciding, so both outcomes animate.
+			// The classes' transition again, so either outcome moves.
 			panel.style.transition = "";
-			panel.style.transform = "";
-			const velocity = offset / Math.max(1, performance.now() - startedAt);
-			if (offset > DISMISS_DISTANCE || velocity > DISMISS_VELOCITY) {
+			if (overlay !== null) overlay.style.transition = "";
+			const moved = Math.abs((vertical ? up.clientY : up.clientX) - start);
+			const velocity = moved / Math.max(1, performance.now() - startedAt);
+			const closes =
+				offset > 0 &&
+				(velocity > VELOCITY_THRESHOLD || offset >= size * CLOSE_THRESHOLD);
+			if (closes) {
+				// The inline offset stays: the exit keyframes have only an end,
+				// so the slide out starts where the finger let go.
 				state.set(false);
+				return;
 			}
+			panel.style.transform = "";
+			if (overlay !== null) overlay.style.opacity = "";
 		};
 
 		panel.addEventListener("pointermove", onMove);
@@ -163,9 +258,17 @@ export const Drawer = component<DrawerProps>((props) => {
 			onClose: () => state.set(false),
 			panel: (root) => root.querySelector(`#${CSS.escape(panelId)}`),
 			returnFocus: () => document.getElementById(triggerId),
+			onOpened: (panel) => {
+				openedAt = performance.now();
+				// Reopened mid-exit after a swipe: the offset it left goes.
+				panel.style.removeProperty("transform");
+				panel.style.removeProperty("transition");
+				overlayOf(panel)?.style.removeProperty("opacity");
+			},
 			content: () =>
 				renderSurface(registered, {
 					panelId,
+					direction,
 					titleId: hasTitle ? titleId : undefined,
 					descriptionId: hasDescription ? descriptionId : undefined,
 					onPointerDown: registered.disableDrag ? undefined : onPointerDown,
@@ -217,13 +320,13 @@ export interface DrawerOverlayProps {
 export const DrawerOverlay = component<DrawerOverlayProps>(
 	(props) => html`<div
 		data-slot="drawer-overlay"
-		class="${() => cn(dialogBackdropClasses, read(props.class))}"
+		class="${() => cn(dialogBackdropClasses, "transition-opacity", drawerTiming, read(props.class))}"
 	></div>`,
 );
 
 export interface DrawerContentProps {
 	children?: Parts;
-	/** The grab bar. Decorative — see `onPointerDown`. */
+	/** The grab bar, on a bottom drawer. Decorative: see the Drawer's notes. */
 	showHandle?: boolean;
 	/** Turn off drag-to-dismiss — for a drawer holding a scrollable list. */
 	disableDrag?: boolean;
@@ -249,7 +352,11 @@ export interface DrawerSectionProps {
 export const DrawerHeader = component<DrawerSectionProps>(
 	(props) => html`<div
 		data-slot="drawer-header"
-		class="${() => cn("flex flex-col gap-1.5 p-4", read(props.class))}"
+		class="${() =>
+			cn(
+				"flex flex-col gap-0.5 p-4 group-data-[direction=bottom]/drawer-content:text-center group-data-[direction=top]/drawer-content:text-center md:gap-1.5 md:text-left",
+				read(props.class),
+			)}"
 	>${slot(props.children)}</div>`,
 );
 
@@ -282,6 +389,7 @@ export const DrawerDescription = component<DrawerSectionProps>((props) => {
 
 interface SurfaceIds {
 	readonly panelId: string;
+	readonly direction: DrawerDirection;
 	readonly titleId: string | undefined;
 	readonly descriptionId: string | undefined;
 	readonly onPointerDown: ((event: PointerEvent) => void) | undefined;
@@ -291,24 +399,34 @@ function renderSurface(
 	registered: RegisteredContent,
 	ids: SurfaceIds,
 ): TemplateResult {
-	const handle = registered.showHandle
-		? html`<div
-				data-slot="drawer-handle"
-				aria-hidden="true"
-				class="bg-muted mx-auto mt-4 h-1.5 w-12 shrink-0 rounded-full"
-			></div>`
-		: null;
-	return html`<div data-slot="drawer-portal" class="${cn("fixed inset-0 z-50", fadeInOut)}">
-		<div data-slot="drawer-overlay" class="${dialogBackdropClasses}"></div>
+	const handle =
+		registered.showHandle && ids.direction === "bottom"
+			? html`<div
+					data-slot="drawer-handle"
+					aria-hidden="true"
+					class="bg-muted mx-auto mt-4 h-2 w-[100px] shrink-0 rounded-full"
+				></div>`
+			: null;
+	return html`<div data-slot="drawer-portal" class="fixed inset-0 z-50">
+		<div
+			data-slot="drawer-overlay"
+			class="${cn(dialogBackdropClasses, "transition-opacity", drawerTiming)}"
+		></div>
 		<div
 			data-slot="drawer-content"
+			data-direction="${ids.direction}"
 			id="${ids.panelId}"
 			role="dialog"
 			aria-modal="true"
 			aria-labelledby="${ids.titleId}"
 			aria-describedby="${ids.descriptionId}"
 			tabindex="-1"
-			class="${cn(panelClasses, slideFrom("bottom"), read(registered.class))}"
+			class="${cn(
+				panelBaseClasses,
+				PANEL_CLASSES[ids.direction],
+				drawerSlide(ids.direction),
+				read(registered.class),
+			)}"
 			@pointerdown="${ids.onPointerDown}"
 		>${handle}${registered.body}</div>
 	</div>`;
