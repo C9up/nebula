@@ -26,11 +26,13 @@ describe("Checkpoint", () => {
 				})}`,
 			}),
 		);
-		const marker = one("[data-slot='marker']");
+		const marker = one("[data-slot='checkpoint']");
 		expect(marker?.dataset.variant).toBe("separator");
 		expect(marker?.getAttribute("role")).toBe("status");
-		expect(one("[data-slot='checkpoint-content']")?.className).toBe(
-			"inline-flex items-center gap-2",
+		const content = one("[data-slot='checkpoint-content']");
+		expect(content?.classList.contains("inline-flex")).toBe(true);
+		expect(content?.className).toContain(
+			"group-data-[variant=separator]/marker:text-center",
 		);
 		expect(
 			one("[data-slot='checkpoint-icon']")?.getAttribute("aria-hidden"),

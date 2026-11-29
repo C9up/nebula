@@ -39,3 +39,13 @@ export const E_NEBULA_UNKNOWN_ADAPTER = createError<[string]>(
 	'[nebula] unknown adapter "%s" — one of tailwind, unocss, css',
 	"E_NEBULA_UNKNOWN_ADAPTER",
 );
+
+/**
+ * A `tokens` / `darkTokens` entry that cannot be written as one CSS
+ * declaration: a name that is not a custom property, or a value that could
+ * close the declaration or the rule around it.
+ */
+export const E_NEBULA_INVALID_TOKEN = createError<[string, string]>(
+	"[nebula] %s in config/nebula.ts: %s",
+	"E_NEBULA_INVALID_TOKEN",
+);

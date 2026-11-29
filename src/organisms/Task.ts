@@ -54,6 +54,7 @@ export const Task = component<TaskProps>((props) => {
 		onChange: props.onOpenChange,
 	});
 	return Trace({
+		dataSlot: "task",
 		class: props.class,
 		children: TraceCollapsible({
 			open: state.current,

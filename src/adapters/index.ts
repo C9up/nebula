@@ -3,7 +3,7 @@
  *
  * All three consume the same utility class names, which is what lets one set
  * of components serve all of them. Switching is a one-word change in
- * `config/nebula.ts` followed by `ream nebula:init`.
+ * `config/nebula.ts` followed by `ream configure @c9up/nebula`.
  */
 
 import type { AdapterName } from "../config.js";

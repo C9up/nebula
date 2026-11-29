@@ -31,6 +31,7 @@
 
 import type { ResolvedNebulaConfig } from "../config.js";
 import { tailwindStateVariants, tailwindThemeLines } from "./shadcnTheme.js";
+import { TOKENS_FILE, tokensFile } from "./tokens.js";
 import type { GeneratedFile, StyleAdapter } from "./types.js";
 
 function stylesheet(config: ResolvedNebulaConfig): string {
@@ -38,6 +39,11 @@ function stylesheet(config: ResolvedNebulaConfig): string {
 @import "tw-animate-css";
 @import "@c9up/nebula/shadcn.css";
 @import "@c9up/nebula/theme.css";
+/*
+ * Your token overrides, \`tokens\` and \`darkTokens\` in config/nebula.ts.
+ * After the theme, so they win. nebula rewrites that file; this one is yours.
+ */
+@import "./${TOKENS_FILE}";
 
 /* Scan the component tree so the utilities they use are emitted. */
 @source "${relativeFromCss(config)}";
@@ -158,6 +164,7 @@ export const tailwindAdapter: StyleAdapter = {
 				contents: stylesheet(config),
 				skipIfExists: true,
 			},
+			tokensFile(config),
 		];
 	},
 

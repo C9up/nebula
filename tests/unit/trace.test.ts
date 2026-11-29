@@ -62,6 +62,27 @@ describe("Trace", () => {
 		view.dispose();
 	});
 
+	it("takes a renamed slot and a live aria-busy", () => {
+		const busy = signal(true);
+		const view = mount(
+			Trace({
+				dataSlot: "plan",
+				busy,
+				children: TraceCollapsible({
+					dataSlot: "plan-collapsible",
+					children: () => step(),
+				}),
+			}),
+		);
+		const root = one("[data-slot='plan']");
+		expect(one("[data-slot='trace']")).toBeNull();
+		expect(root?.getAttribute("aria-busy")).toBe("true");
+		expect(one("[data-slot='plan-collapsible']")).not.toBeNull();
+		busy(false);
+		expect(root?.hasAttribute("aria-busy")).toBe(false);
+		view.dispose();
+	});
+
 	it("gives a line wrapped in a link the root's focus rules", () => {
 		const view = mount(
 			Trace({ children: html`<a href="#source">${step()}</a>` }),

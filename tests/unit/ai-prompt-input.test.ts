@@ -240,14 +240,41 @@ describe("PromptInputSubmit", () => {
 	it("becomes the stop button while a reply streams", async () => {
 		const onStop = vi.fn();
 		const { view, onSubmit } = mountInput({}, { status: "streaming", onStop });
-		const button = submitButton();
-		expect(button.getAttribute("aria-label")).toBe("Stop");
-		expect(button.dataset.status).toBe("streaming");
+		const button = document.querySelector<HTMLButtonElement>(
+			"button[aria-label='Stop']",
+		);
+		if (button === null) throw new Error("no stop button");
+		// A stop button is not a submit button, as Vercel's.
+		expect(button.type).toBe("button");
+		expect(document.querySelector("button[type=submit]")).toBeNull();
 		expect(button.disabled).toBe(false);
 		button.click();
 		await tick();
 		expect(onStop).toHaveBeenCalledTimes(1);
 		expect(onSubmit).not.toHaveBeenCalled();
+		view.dispose();
+	});
+
+	it("does not send on Enter while the stop button is shown", async () => {
+		const { view, onSubmit } = mountInput(
+			{},
+			{ status: "streaming", onStop: () => {} },
+		);
+		type("Another");
+		field().dispatchEvent(press("Enter", { cancelable: true }));
+		await tick();
+		expect(onSubmit).not.toHaveBeenCalled();
+		view.dispose();
+	});
+
+	it("does not grey the field for a disabled send button", () => {
+		const { view } = mountInput();
+		expect(submitButton().disabled).toBe(true);
+		const group = document.querySelector("[data-slot=input-group]");
+		expect(group?.className).toContain(
+			"has-[[data-slot=input-group-control]:disabled]:opacity-50",
+		);
+		expect(group?.className).not.toContain("has-disabled:");
 		view.dispose();
 	});
 

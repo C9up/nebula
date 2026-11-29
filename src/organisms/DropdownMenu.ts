@@ -150,6 +150,11 @@ export const DropdownMenu = component<DropdownMenuProps>((props) => {
 
 export interface DropdownMenuTriggerProps {
 	children?: Slot;
+	/**
+	 * Sets `aria-label`, the button's whole name: required for an icon-only
+	 * trigger. It replaces the visible text for a screen reader.
+	 */
+	label?: Reactive<string | undefined>;
 	class?: Reactive<string>;
 }
 
@@ -175,6 +180,7 @@ export const DropdownMenuTrigger = component<DropdownMenuTriggerProps>(
 			aria-expanded="${() => (menu.open() ? "true" : "false")}"
 			aria-controls="${() => (menu.open() ? menu.contentId : undefined)}"
 			data-state="${() => (menu.open() ? "open" : "closed")}"
+			aria-label="${() => read(props.label)}"
 			class="${() => cn(read(props.class))}"
 			@click="${() => menu.setOpen(!menu.open())}"
 			@keydown="${onKeyDown}"

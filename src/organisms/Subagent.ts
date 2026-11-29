@@ -65,6 +65,7 @@ export const Subagent = component<SubagentProps>((props) => {
 		onChange: props.onOpenChange,
 	});
 	return Trace({
+		dataSlot: "subagent",
 		class: props.class,
 		children: TraceCollapsible({
 			open: state.current,
@@ -165,7 +166,11 @@ export interface SubagentToolsProps {
 
 /** The tool calls the subagent made, in a Trace of their own. */
 export const SubagentTools = component<SubagentToolsProps>((props) =>
-	Trace({ class: props.class, children: props.children }),
+	Trace({
+		dataSlot: "subagent-tools",
+		class: props.class,
+		children: props.children,
+	}),
 );
 
 export interface SubagentToolProps {

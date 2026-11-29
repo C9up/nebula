@@ -23,6 +23,7 @@ import type { Parts, Slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { ArrowUpRightIcon, GlobeIcon } from "../lib/icons.js";
 import { type Reactive, read } from "../lib/props.js";
+import { webHost, webHref } from "../lib/url.js";
 import {
 	Trace,
 	TraceCollapsible,
@@ -34,24 +35,7 @@ import {
 } from "../molecules/Trace.js";
 import { controllable } from "../primitives/controllable.js";
 
-/** The URL as a link target, or `undefined` when it is not a web page. */
-export function webHref(url: string | undefined): string | undefined {
-	if (url === undefined) return undefined;
-	try {
-		const parsed = new URL(url);
-		return parsed.protocol === "https:" || parsed.protocol === "http:"
-			? parsed.href
-			: undefined;
-	} catch {
-		return undefined;
-	}
-}
-
-/** The host of a web URL, or `undefined` when it is not one. */
-export function webHost(url: string | undefined): string | undefined {
-	const href = webHref(url);
-	return href === undefined ? undefined : new URL(href).hostname;
-}
+export { webHost, webHref };
 
 interface SourcesBase {
 	defaultOpen?: boolean;

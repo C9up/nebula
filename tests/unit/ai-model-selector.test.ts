@@ -25,7 +25,7 @@ function selector() {
 	const view = mount(
 		ModelSelector({
 			children: () => html`
-				${ModelSelectorTrigger({ label: "Model:", children: () => names[model()] })}
+				${ModelSelectorTrigger({ label: () => `Model: ${names[model()]}`, children: () => names[model()] })}
 				${ModelSelectorContent({
 					children: () =>
 						ModelSelectorList({
@@ -50,11 +50,12 @@ function selector() {
 
 describe("ModelSelector", () => {
 	it("names the trigger with its label and the current model", () => {
-		const { view, trigger } = selector();
-		expect(trigger.textContent?.replace(/\s+/g, " ").trim()).toBe(
-			"Model: GPT-5",
-		);
-		expect(trigger.querySelector(".sr-only")?.textContent).toContain("Model:");
+		const { view, trigger, model } = selector();
+		expect(trigger.textContent?.replace(/\s+/g, " ").trim()).toBe("GPT-5");
+		expect(trigger.getAttribute("aria-label")).toBe("Model: GPT-5");
+		expect(trigger.querySelector(".sr-only")).toBeNull();
+		model("gpt-5-mini");
+		expect(trigger.getAttribute("aria-label")).toBe("Model: GPT-5 mini");
 		expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
 		expect(trigger.getAttribute("aria-expanded")).toBe("false");
 		view.dispose();

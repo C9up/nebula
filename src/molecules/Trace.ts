@@ -28,17 +28,36 @@ import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { ChevronRightIcon } from "../lib/icons.js";
 import { type Reactive, read } from "../lib/props.js";
-import { styledDiv, styledSpan } from "../lib/styled.js";
+import { styledSpan } from "../lib/styled.js";
 import {
 	Collapsible,
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "./Collapsible.js";
 
+export interface TraceProps {
+	children?: Slot;
+	class?: Reactive<string>;
+	id?: string;
+	/** `data-slot`, `trace` by default. A component built on it renames it. */
+	dataSlot?: string;
+	/** Sets `aria-busy` while steps are still coming in. */
+	busy?: Reactive<boolean>;
+}
+
 /** The column of lines. */
-export const Trace = styledDiv(
-	"trace",
-	"flex w-full min-w-0 flex-col gap-2 *:has-[>[data-slot=trace-line]]:flex *:has-[>[data-slot=trace-line]]:w-fit *:has-[>[data-slot=trace-line]]:max-w-full *:has-[>[data-slot=trace-line]]:min-w-0 *:has-[>[data-slot=trace-line]]:rounded-md *:has-[>[data-slot=trace-line]]:text-left *:has-[>[data-slot=trace-line]]:outline-none *:has-[>[data-slot=trace-line]]:focus-visible:ring-3 *:has-[>[data-slot=trace-line]]:focus-visible:ring-ring/50",
+export const Trace = component<TraceProps>(
+	(props) =>
+		html`<div
+			data-slot="${props.dataSlot ?? "trace"}"
+			id="${props.id}"
+			aria-busy="${() => (read(props.busy) === true ? "true" : undefined)}"
+			class="${() =>
+				cn(
+					"flex w-full min-w-0 flex-col gap-2 *:has-[>[data-slot=trace-line]]:flex *:has-[>[data-slot=trace-line]]:w-fit *:has-[>[data-slot=trace-line]]:max-w-full *:has-[>[data-slot=trace-line]]:min-w-0 *:has-[>[data-slot=trace-line]]:rounded-md *:has-[>[data-slot=trace-line]]:text-left *:has-[>[data-slot=trace-line]]:outline-none *:has-[>[data-slot=trace-line]]:focus-visible:ring-3 *:has-[>[data-slot=trace-line]]:focus-visible:ring-ring/50",
+					read(props.class),
+				)}"
+		>${slot(props.children)}</div>`,
 );
 
 export type TraceStatus = "running" | "error" | "pending";
@@ -102,6 +121,8 @@ interface TraceCollapsibleBase {
 	defaultOpen?: boolean;
 	disabled?: Reactive<boolean>;
 	class?: Reactive<string>;
+	/** `data-slot`, `trace-collapsible` by default. */
+	dataSlot?: string;
 	children?: Parts;
 }
 
@@ -117,7 +138,7 @@ export type TraceCollapsibleProps = TraceCollapsibleBase &
 
 export const TraceCollapsible = component<TraceCollapsibleProps>((props) =>
 	Collapsible({
-		dataSlot: "trace-collapsible",
+		dataSlot: props.dataSlot ?? "trace-collapsible",
 		open: props.open,
 		defaultOpen: props.defaultOpen,
 		disabled: props.disabled,

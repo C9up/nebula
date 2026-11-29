@@ -122,7 +122,8 @@ export const TestResults = component<TestResultsProps>((props) => {
 	});
 	provide<TestResultsApi>(TestResultsContext, { summary });
 	return Trace({
-		class: () => cn(read(props.class)),
+		dataSlot: "test-results",
+		class: props.class,
 		children: TraceCollapsible({
 			open: () => state.current(),
 			onOpenChange: (open) => state.set(open),

@@ -59,6 +59,10 @@
     "./commands/diff": {
       "types": "./src/console/DiffCommand.ts",
       "import": "./src/console/DiffCommand.ts"
+    },
+    "./commands/tokens": {
+      "types": "./src/console/TokensCommand.ts",
+      "import": "./src/console/TokensCommand.ts"
     }
   },
   "scripts": {
@@ -162,6 +166,10 @@
       "./commands/diff": {
         "types": "./dist/console/DiffCommand.d.ts",
         "import": "./dist/console/DiffCommand.js"
+      },
+      "./commands/tokens": {
+        "types": "./dist/console/TokensCommand.d.ts",
+        "import": "./dist/console/TokensCommand.js"
       }
     },
     "access": "public"

@@ -234,6 +234,16 @@ export {
 	itemVariants,
 } from "./Item.js";
 export {
+	Markdown,
+	type MarkdownAlign,
+	type MarkdownBlock,
+	type MarkdownInline,
+	type MarkdownListItem,
+	type MarkdownProps,
+	parseMarkdown,
+	parseMarkdownInline,
+} from "./Markdown.js";
+export {
 	Message,
 	MessageAvatar,
 	MessageContent,
@@ -338,6 +348,7 @@ export {
 	type TraceIconProps,
 	TraceLine,
 	type TraceLineProps,
+	type TraceProps,
 	type TraceStatus,
 	TraceTitle,
 } from "./Trace.js";

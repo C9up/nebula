@@ -59,6 +59,7 @@ export const ChainOfThought = component<ChainOfThoughtProps>((props) => {
 		onChange: props.onOpenChange,
 	});
 	return Trace({
+		dataSlot: "chain-of-thought",
 		class: props.class,
 		children: TraceCollapsible({
 			open: state.current,

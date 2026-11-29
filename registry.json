@@ -808,12 +808,13 @@
         "lib/icons.ts",
         "lib/props.ts",
         "lib/styled.ts",
-        "organisms/InlineCitation.ts"
+        "lib/url.ts",
+        "organisms/InlineCitation.ts",
+        "primitives/focusable.ts"
       ],
       "dependencies": [
         "button",
-        "hover-card",
-        "sources"
+        "hover-card"
       ]
     },
     {
@@ -895,6 +896,21 @@
         "lib/props.ts"
       ],
       "dependencies": []
+    },
+    {
+      "name": "markdown",
+      "title": "Markdown",
+      "layer": "molecules",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/props.ts",
+        "lib/url.ts",
+        "molecules/Markdown.ts"
+      ],
+      "dependencies": [
+        "code-block"
+      ]
     },
     {
       "name": "marker",
@@ -1155,7 +1171,6 @@
         "button",
         "dropdown-menu",
         "input-group",
-        "textarea",
         "tooltip"
       ]
     },
@@ -1222,6 +1237,7 @@
         "primitives/controllable.ts"
       ],
       "dependencies": [
+        "markdown",
         "trace"
       ]
     },
@@ -1391,6 +1407,7 @@
         "lib/cn.ts",
         "lib/icons.ts",
         "lib/props.ts",
+        "lib/url.ts",
         "organisms/Sources.ts",
         "primitives/controllable.ts"
       ],
@@ -1422,7 +1439,7 @@
         "primitives/controllable.ts"
       ],
       "dependencies": [
-        "button",
+        "code-block",
         "trace"
       ]
     },

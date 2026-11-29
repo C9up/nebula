@@ -26,12 +26,23 @@ export interface TextareaProps {
 	required?: Reactive<boolean>;
 	invalid?: Reactive<boolean>;
 	describedBy?: Reactive<string | undefined>;
+	/**
+	 * The field's accessible name (`aria-label`), for a field no `<label>`
+	 * names. A placeholder is not one: it disappears as soon as the user types.
+	 */
+	label?: Reactive<string | undefined>;
 	class?: Reactive<string>;
 	/** `data-slot`, `textarea` by default; see Input's. */
 	dataSlot?: string;
 	onInput?: (value: string, event: Event) => void;
 	onChange?: (value: string, event: Event) => void;
 	onBlur?: (event: FocusEvent) => void;
+	onKeyDown?: (event: KeyboardEvent) => void;
+	onPaste?: (event: ClipboardEvent) => void;
+	/** An input method (Japanese, Chinese…) started composing. */
+	onCompositionStart?: (event: CompositionEvent) => void;
+	/** The composition ended: the text is committed. */
+	onCompositionEnd?: (event: CompositionEvent) => void;
 }
 
 function inputValue(event: Event): string {
@@ -48,6 +59,7 @@ export const Textarea = component<TextareaProps>((props) => {
 		rows="${accessor(props.rows, undefined)}"
 		aria-invalid="${() => (read(props.invalid) === true ? "true" : undefined)}"
 		aria-describedby="${accessor(props.describedBy, undefined)}"
+		aria-label="${accessor(props.label, undefined)}"
 		?disabled="${accessor(props.disabled, false)}"
 		?readonly="${accessor(props.readonly, false)}"
 		?required="${accessor(props.required, false)}"
@@ -56,5 +68,9 @@ export const Textarea = component<TextareaProps>((props) => {
 		@input="${(event: Event) => props.onInput?.(inputValue(event), event)}"
 		@change="${(event: Event) => props.onChange?.(inputValue(event), event)}"
 		@blur="${props.onBlur}"
+		@keydown="${props.onKeyDown}"
+		@paste="${props.onPaste}"
+		@compositionstart="${props.onCompositionStart}"
+		@compositionend="${props.onCompositionEnd}"
 	></textarea>`;
 });

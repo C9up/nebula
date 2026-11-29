@@ -11,7 +11,8 @@
  * `preflights` since UnoCSS has no `@import` of its own.
  *
  * The tokens still come from `theme.css`. One file remains the source of truth
- * for the palette; only the plumbing around it changes.
+ * for the palette; only the plumbing around it changes. The app's overrides
+ * come from `nebula.tokens.css` (see `tokens.ts`), in a second preflight.
  *
  * One gap, named: shadcn's own utilities (`shadcn.css`: `no-scrollbar`,
  * `scroll-fade-*`, `shimmer`, the accordion keyframes) are Tailwind `@utility`
@@ -22,6 +23,7 @@
 
 import type { ResolvedNebulaConfig } from "../config.js";
 import { HEADING_FONT, RADIUS_SCALE, STATE_VARIANTS } from "./shadcnTheme.js";
+import { tokensFile, tokensPath } from "./tokens.js";
 import type { GeneratedFile, StyleAdapter } from "./types.js";
 
 /** `{ open: '[data-state="open"], …' }`, for the generated config. */
@@ -60,6 +62,13 @@ const require = createRequire(import.meta.url)
  */
 const tokens = readFileSync(require.resolve('@c9up/nebula/theme.css'), 'utf8')
 
+/*
+ * Your token overrides, \`tokens\` and \`darkTokens\` in config/nebula.ts,
+ * which \`ream nebula:tokens\` writes to this file. Injected after nebula's
+ * tokens, so they win.
+ */
+const overrides = readFileSync(new URL(${JSON.stringify(`./${tokensPath(config)}`)}, import.meta.url), 'utf8')
+
 /**
  * Map a token to a colour the utilities can reach.
  *
@@ -94,6 +103,7 @@ export default defineConfig({
   },
   preflights: [
     { getCSS: () => tokens },
+    { getCSS: () => overrides },
     /*
      * Give \`border\` a colour.
      *
@@ -186,6 +196,7 @@ export const unocssAdapter: StyleAdapter = {
 	files(config: ResolvedNebulaConfig): readonly GeneratedFile[] {
 		return [
 			{ path: CONFIG_PATH, contents: unoConfig(config), skipIfExists: true },
+			tokensFile(config),
 		];
 	},
 

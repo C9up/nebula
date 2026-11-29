@@ -90,7 +90,7 @@ describe("configure", () => {
 		expect(config?.content).toContain("adapter: 'tailwind'");
 	});
 
-	it("writes the config and the adapter's stub, and nothing else", async () => {
+	it("writes the config, the adapter's stub and the tokens file, and nothing else", async () => {
 		silenceStderr();
 		const { files, codemods } = recorder();
 		await configure(codemods, { adapter: ["tailwind"] });
@@ -98,6 +98,7 @@ describe("configure", () => {
 		expect(files.map((file) => file.path)).toEqual([
 			"config/nebula.ts",
 			"resources/css/app.css",
+			"resources/css/nebula.tokens.css",
 		]);
 	});
 
@@ -171,6 +172,7 @@ describe("configure", () => {
 			"@c9up/nebula/commands/add",
 			"@c9up/nebula/commands/list",
 			"@c9up/nebula/commands/diff",
+			"@c9up/nebula/commands/tokens",
 		]);
 	});
 });

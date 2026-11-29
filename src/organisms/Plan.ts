@@ -70,6 +70,8 @@ export const Plan = component<PlanProps>((props) => {
 		isStreaming: () => readOr(props.isStreaming, false),
 	});
 	return Trace({
+		dataSlot: "plan",
+		busy: () => readOr(props.isStreaming, false),
 		class: props.class,
 		children: TraceCollapsible({
 			open: state.current,

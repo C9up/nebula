@@ -26,16 +26,14 @@ import {
 	html,
 	inject,
 	memo,
-	onUnmount,
 	provide,
-	signal,
 } from "@c9up/aurora";
-import { Button } from "../atoms/Button.js";
 import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
-import { CheckIcon, CircleXIcon, CopyIcon } from "../lib/icons.js";
+import { CircleXIcon } from "../lib/icons.js";
 import { type Reactive, read } from "../lib/props.js";
+import { CodeBlockCopyButton } from "../molecules/CodeBlock.js";
 import {
 	Trace,
 	TraceCollapsible,
@@ -192,7 +190,8 @@ export const StackTrace = component<StackTraceProps>((props) => {
 		onFilePathClick: props.onFilePathClick,
 	});
 	return Trace({
-		class: () => cn(read(props.class)),
+		dataSlot: "stack-trace",
+		class: props.class,
 		children: TraceCollapsible({
 			open: () => state.current(),
 			onOpenChange: (open) => state.set(open),
@@ -300,47 +299,21 @@ export interface StackTraceCopyButtonProps {
 	class?: Reactive<string>;
 }
 
-/** Copies the whole stack, as written. */
+/** Copies the whole stack, as written: a CodeBlockCopyButton over it. */
 export const StackTraceCopyButton = component<StackTraceCopyButtonProps>(
 	(props) => {
 		const stack = inject(StackTraceContext);
-		const copied = signal(false);
-		const copiedLabel = props.copiedLabel ?? "Copied";
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		onUnmount(() => clearTimeout(timer));
-
-		async function copy(): Promise<void> {
-			const clipboard =
-				typeof navigator === "undefined" ? undefined : navigator.clipboard;
-			if (clipboard === undefined) {
-				props.onError?.(new Error("Clipboard API not available"));
-				return;
-			}
-			try {
-				await clipboard.writeText(stack.trace().raw);
-			} catch (error) {
-				props.onError?.(
-					error instanceof Error ? error : new Error(String(error)),
-				);
-				return;
-			}
-			copied(true);
-			props.onCopy?.();
-			clearTimeout(timer);
-			timer = setTimeout(() => copied(false), props.timeout ?? 2000);
-		}
-
-		return html`${Button({
-			variant: "ghost",
-			size: "icon-xs",
-			label: () =>
-				copied() ? copiedLabel : (props.label ?? "Copy stack trace"),
+		return CodeBlockCopyButton({
+			dataSlot: "stack-trace-copy-button",
+			value: () => stack.trace().raw,
+			onCopy: props.onCopy,
+			onError: props.onError,
+			timeout: props.timeout,
+			label: props.label ?? "Copy stack trace",
+			copiedLabel: props.copiedLabel,
 			class: props.class,
-			onClick: () => {
-				void copy();
-			},
-			children: props.children ?? (() => (copied() ? CheckIcon() : CopyIcon())),
-		})}<span aria-live="polite" class="sr-only">${() => (copied() ? copiedLabel : "")}</span>`;
+			children: props.children,
+		});
 	},
 );
 

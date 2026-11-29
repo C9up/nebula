@@ -31,6 +31,7 @@
  */
 
 import type { ResolvedNebulaConfig } from "../config.js";
+import { TOKENS_FILE, tokensFile } from "./tokens.js";
 import type { GeneratedFile, StyleAdapter } from "./types.js";
 
 function stylesheet(): string {
@@ -45,6 +46,12 @@ function stylesheet(): string {
  * adapter in \`config/nebula.ts\` to \`tailwind\` or \`unocss\`.
  */
 @import "@c9up/nebula/nebula.css";
+/*
+ * Your token overrides, \`tokens\` and \`darkTokens\` in config/nebula.ts.
+ * After nebula's stylesheet, so they win. nebula rewrites that file; this one
+ * is yours.
+ */
+@import "./${TOKENS_FILE}";
 
 /* Your own styles go here. */
 `;
@@ -59,6 +66,7 @@ export const cssAdapter: StyleAdapter = {
 	files(config: ResolvedNebulaConfig): readonly GeneratedFile[] {
 		return [
 			{ path: config.paths.css, contents: stylesheet(), skipIfExists: true },
+			tokensFile(config),
 		];
 	},
 

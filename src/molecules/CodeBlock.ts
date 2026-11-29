@@ -30,7 +30,7 @@ import { type Child, type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { cva, type VariantProps } from "../lib/cva.js";
 import { CheckIcon, CopyIcon } from "../lib/icons.js";
-import { type Reactive, read, readOr } from "../lib/props.js";
+import { accessor, type Reactive, read, readOr } from "../lib/props.js";
 import { styledDiv } from "../lib/styled.js";
 
 export const codeBlockVariants = cva(
@@ -100,7 +100,7 @@ export const CodeBlockFooter = styledDiv(
 	"flex min-w-0 shrink-0 items-center gap-2 px-3 pb-3 text-muted-foreground group-data-[size=sm]/code-block:px-2.5 group-data-[size=sm]/code-block:pb-2.5",
 );
 
-/** How long the button shows "copied", as shadcn's. */
+/** How long the button shows "copied" by default, as shadcn's. */
 const COPIED_FOR_MS = 2000;
 
 export interface CodeBlockCopyButtonProps {
@@ -114,7 +114,19 @@ export interface CodeBlockCopyButtonProps {
 	label?: string;
 	/** Its name once copied, also announced. Default `"Copied"`. */
 	copiedLabel?: string;
+	/** Called once the text is on the clipboard. */
+	onCopy?: () => void;
+	/** Called when the clipboard is missing or refuses. */
+	onError?: (error: Error) => void;
+	/** How long the button shows "copied", in ms. Default `2000`. */
+	timeout?: number;
 	onClick?: (event: MouseEvent) => void;
+	/** In place of the copy and check glyphs. */
+	children?: Slot;
+	/** `data-slot`, `code-block-copy-button` by default. A part built on it renames it. */
+	dataSlot?: string;
+	/** While true, the button is disabled: a code still streaming is not copied. */
+	disabled?: Reactive<boolean>;
 	class?: Reactive<string>;
 }
 
@@ -131,16 +143,29 @@ export const CodeBlockCopyButton = component<CodeBlockCopyButtonProps>(
 
 		function onClick(event: MouseEvent): void {
 			props.onClick?.(event);
-			navigator.clipboard
+			const clipboard = globalThis.navigator?.clipboard;
+			if (clipboard === undefined) {
+				props.onError?.(new Error("Clipboard API not available"));
+				return;
+			}
+			clipboard
 				.writeText(read(props.value))
 				.then(() => {
 					copied(true);
+					props.onCopy?.();
 					if (timer !== undefined) clearTimeout(timer);
-					timer = setTimeout(() => copied(false), COPIED_FOR_MS);
+					timer = setTimeout(
+						() => copied(false),
+						props.timeout ?? COPIED_FOR_MS,
+					);
 				})
 				// Refused (no permission, no secure context): nothing was copied, so
 				// nothing is claimed.
-				.catch(() => {});
+				.catch((reason: unknown) => {
+					props.onError?.(
+						reason instanceof Error ? reason : new Error(String(reason)),
+					);
+				});
 		}
 		onUnmount(() => {
 			if (timer !== undefined) clearTimeout(timer);
@@ -150,14 +175,15 @@ export const CodeBlockCopyButton = component<CodeBlockCopyButtonProps>(
 		const size = props.size ?? "icon-xs";
 		return html`<button
 			type="button"
-			data-slot="code-block-copy-button"
+			data-slot="${props.dataSlot ?? "code-block-copy-button"}"
 			data-variant="${variant}"
 			data-size="${size}"
 			data-copied="${() => (copied() ? "" : undefined)}"
 			aria-label="${() => (copied() ? copiedLabel : (props.label ?? "Copy"))}"
+			?disabled="${accessor(props.disabled, false)}"
 			class="${() => buttonVariants({ variant, size, class: read(props.class) })}"
 			@click="${onClick}"
-		>${() => (copied() ? CheckIcon() : CopyIcon())}</button><span
+		>${props.children === undefined ? () => (copied() ? CheckIcon() : CopyIcon()) : slot(props.children)}</button><span
 			aria-live="polite"
 			class="sr-only"
 		>${() => (copied() ? copiedLabel : "")}</span>`;

@@ -86,8 +86,8 @@ describe("style adapters", () => {
 
 	it("never overwrites a stylesheet the user already owns", () => {
 		const config = resolveConfig({ adapter: "tailwind" });
-		for (const file of adapterFor("tailwind").files(config)) {
-			expect(file.skipIfExists).toBe(true);
-		}
+		const [stylesheet] = adapterFor("tailwind").files(config);
+		expect(stylesheet?.path).toBe("resources/css/app.css");
+		expect(stylesheet?.skipIfExists).toBe(true);
 	});
 });

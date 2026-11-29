@@ -66,6 +66,7 @@ export {
 } from "./Calendar.js";
 export {
 	Carousel,
+	type CarouselApi,
 	type CarouselButtonProps,
 	CarouselContent,
 	type CarouselContentProps,
@@ -74,6 +75,7 @@ export {
 	CarouselNext,
 	CarouselPrevious,
 	type CarouselProps,
+	useCarousel,
 } from "./Carousel.js";
 export {
 	ChainOfThought,
@@ -584,6 +586,7 @@ export {
 	type QueueItemTextProps,
 	QueueList,
 	type QueueListProps,
+	type QueueProps,
 	QueueSection,
 	QueueSectionContent,
 	type QueueSectionContentProps,

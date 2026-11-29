@@ -69,6 +69,9 @@ export {
 export { Label, type LabelProps, labelClasses } from "./Label.js";
 export {
 	Marker,
+	MarkerContent,
+	MarkerIcon,
+	type MarkerPartProps,
 	type MarkerProps,
 	type MarkerVariants,
 	markerVariants,

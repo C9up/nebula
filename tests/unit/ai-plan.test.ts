@@ -37,10 +37,13 @@ describe("Plan", () => {
 		const line = trigger?.querySelector<HTMLElement>(
 			"[data-slot='trace-line']",
 		);
+		const root = document.querySelector("[data-slot='plan']");
 		expect(line?.dataset.status).toBe("running");
+		expect(root?.getAttribute("aria-busy")).toBe("true");
 		expect(line?.textContent).toBe("Plan: migrate1 of 2 done");
 		streaming(false);
 		expect(line?.hasAttribute("data-status")).toBe(false);
+		expect(root?.hasAttribute("aria-busy")).toBe(false);
 
 		// The action sits beside the button, never inside it.
 		const action = document.querySelector("[data-slot='plan-action']");

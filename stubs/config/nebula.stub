@@ -18,4 +18,9 @@ export default defineConfig({
     css: 'resources/css/app.css',
     output: 'public/app.css',
   },
+  // Retune a design token without restating the palette. nebula writes them
+  // to nebula.tokens.css, loaded after its theme: run `ream nebula:tokens`
+  // after a change.
+  // tokens: { primary: 'oklch(0.55 0.2 260)' },
+  // darkTokens: { primary: 'oklch(0.7 0.15 260)' },
 })

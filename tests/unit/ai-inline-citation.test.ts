@@ -119,4 +119,32 @@ describe("InlineCitationCarousel", () => {
 		expect(next?.hasAttribute("disabled")).toBe(true);
 		view.dispose();
 	});
+
+	it("moves focus off a button its own step disabled, so the card keeps it", () => {
+		const view = mount(pager());
+		const [prev, next] = [...view.host.querySelectorAll("button")];
+		next?.focus();
+		next?.click();
+		expect(document.activeElement).toBe(next);
+		next?.click();
+		expect(next?.hasAttribute("disabled")).toBe(true);
+		expect(document.activeElement).toBe(prev);
+		view.dispose();
+	});
+});
+
+describe("InlineCitation > keyboard", () => {
+	it("Tab from the focused button enters the card and reaches the source's link", () => {
+		vi.useFakeTimers();
+		const view = mount(citation(["https://react.dev/reference"]));
+		view.host.querySelector("button")?.focus();
+		vi.advanceTimersByTime(10);
+		const event = press("Tab", { cancelable: true });
+		document.activeElement?.dispatchEvent(event);
+		expect(event.defaultPrevented).toBe(true);
+		expect(document.activeElement?.getAttribute("href")).toBe(
+			"https://react.dev/reference",
+		);
+		view.dispose();
+	});
 });

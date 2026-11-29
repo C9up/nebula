@@ -43,12 +43,12 @@ import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { type Reactive, read } from "../lib/props.js";
 import {
+	Item,
 	ItemActions,
 	ItemContent,
 	ItemDescription,
 	ItemMedia,
 	ItemTitle,
-	itemVariants,
 } from "../molecules/Item.js";
 import type { ToolApproval, ToolState } from "./Tool.js";
 
@@ -82,19 +82,14 @@ export const Confirmation = component<ConfirmationProps>((props) => {
 	});
 	return html`${() =>
 		shown()
-			? html`<div
-					data-slot="confirmation"
-					data-variant="outline"
-					data-size="sm"
-					data-state="${state}"
-					role="alert"
-					class="${() =>
-						itemVariants({
-							variant: "outline",
-							size: "sm",
-							class: read(props.class),
-						})}"
-				>${props.children?.()}</div>`
+			? Item({
+					dataSlot: "confirmation",
+					variant: "outline",
+					size: "sm",
+					role: "alert",
+					class: props.class,
+					children: props.children?.(),
+				})
 			: null}`;
 });
 

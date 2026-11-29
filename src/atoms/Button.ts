@@ -78,6 +78,18 @@ export interface ButtonProps {
 	id?: string;
 	/** Sets `aria-label`. Required in practice for the `icon*` sizes. */
 	label?: Reactive<string | undefined>;
+	/**
+	 * Makes it a toggle button: `aria-pressed="true"` or `"false"`. Left out,
+	 * the button is not a toggle and carries no `aria-pressed`.
+	 */
+	pressed?: Reactive<boolean | undefined>;
+	/** `data-slot`, `button` by default. A part built on it renames it. */
+	dataSlot?: string;
+	/**
+	 * `data-size`, the `size` by default. A part that sizes the button through
+	 * its own classes names that size here, as InputGroupButton does.
+	 */
+	dataSize?: Reactive<string | undefined>;
 	onClick?: (event: MouseEvent) => void;
 }
 
@@ -92,13 +104,17 @@ export const Button = component<ButtonProps>((props) => {
 		});
 
 	return html`<button
-		data-slot="button"
+		data-slot="${props.dataSlot ?? "button"}"
 		data-variant="${() => read(props.variant) ?? "default"}"
-		data-size="${() => read(props.size) ?? "default"}"
+		data-size="${() => read(props.dataSize) ?? read(props.size) ?? "default"}"
 		id="${props.id}"
 		type="${accessor(props.type, "button")}"
 		class="${classes}"
 		aria-label="${accessor(props.label, undefined)}"
+		aria-pressed="${() => {
+			const pressed = read(props.pressed);
+			return pressed === undefined ? undefined : pressed ? "true" : "false";
+		}}"
 		?disabled="${accessor(props.disabled, false)}"
 		@click="${props.onClick}"
 	>${slot(props.children)}</button>`;

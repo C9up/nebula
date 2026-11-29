@@ -11,12 +11,22 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Language, NebulaPaths } from "../config.js";
+import { isAdapterName } from "../adapters/index.js";
+import {
+	type AdapterName,
+	type Language,
+	type NebulaPaths,
+	type ResolvedNebulaConfig,
+	resolveConfig,
+} from "../config.js";
 import { E_NEBULA_INVALID_CONFIG } from "../errors.js";
 
 export interface ProjectConfig {
+	adapter?: AdapterName;
 	paths?: Partial<NebulaPaths>;
 	language?: Language;
+	tokens?: Readonly<Record<string, string>>;
+	darkTokens?: Readonly<Record<string, string>>;
 }
 
 /** Tried in order; the first that exists is the config. */
@@ -58,6 +68,55 @@ function languageOf(value: unknown, file: string): Language | undefined {
 	]);
 }
 
+function adapterOf(value: unknown, file: string): AdapterName | undefined {
+	if (value === undefined) return undefined;
+	if (typeof value === "string" && isAdapterName(value)) return value;
+	throw new E_NEBULA_INVALID_CONFIG([
+		`${file}: \`adapter\` must be "tailwind", "unocss" or "css".`,
+	]);
+}
+
+/**
+ * The shape of `tokens` / `darkTokens`: an object of strings. What the names
+ * and values may hold is checked where the file is written (`tokens.ts`).
+ */
+function tokensOf(
+	value: unknown,
+	option: "tokens" | "darkTokens",
+	file: string,
+): Record<string, string> | undefined {
+	if (value === undefined) return undefined;
+	if (!isRecord(value)) {
+		throw new E_NEBULA_INVALID_CONFIG([
+			`${file}: \`${option}\` must be an object of strings.`,
+		]);
+	}
+	const tokens: Record<string, string> = {};
+	for (const [key, entry] of Object.entries(value)) {
+		if (typeof entry !== "string") {
+			throw new E_NEBULA_INVALID_CONFIG([
+				`${file}: \`${option}[${JSON.stringify(key)}]\` must be a string.`,
+			]);
+		}
+		tokens[key] = entry;
+	}
+	return tokens;
+}
+
+/** The project's config with nebula's defaults filled in, for `adapter`. */
+export function resolveProjectConfig(
+	project: ProjectConfig,
+	adapter: AdapterName,
+): ResolvedNebulaConfig {
+	return resolveConfig({
+		adapter,
+		language: project.language,
+		paths: project.paths,
+		tokens: project.tokens,
+		darkTokens: project.darkTokens,
+	});
+}
+
 /** The config under `<cwd>/config`, or nothing when the app has none. */
 export async function loadProjectConfig(cwd: string): Promise<ProjectConfig> {
 	for (const name of CANDIDATES) {
@@ -72,8 +131,11 @@ export async function loadProjectConfig(cwd: string): Promise<ProjectConfig> {
 			]);
 		}
 		return {
+			adapter: adapterOf(config.adapter, label),
 			paths: pathsOf(config.paths, label),
 			language: languageOf(config.language, label),
+			tokens: tokensOf(config.tokens, "tokens", label),
+			darkTokens: tokensOf(config.darkTokens, "darkTokens", label),
 		};
 	}
 	return {};

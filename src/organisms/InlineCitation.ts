@@ -19,8 +19,15 @@
  *
  * Vercel's carousel parts wrap embla. Here they are a small pager of their
  * own: one source shown at a time, the others `hidden`, with previous and next
- * buttons and an "n/m" index. nebula's Carousel scrolls a strip and does not
- * say which slide is current, which the index needs.
+ * buttons and an "n/m" index. nebula's Carousel would fit the index now that
+ * it exposes one, but it reads its selection from a live scroll position, and
+ * a HoverCard builds its body once and renders it again on every open: a
+ * reopened card would scroll back to the start while still saying "2/3".
+ * `hidden` also keeps the sources out of view out of the tab order, so Tab
+ * through the card meets only the source on show.
+ *
+ * The card can be entered from the keyboard: Tab from the focused button
+ * moves into it (see HoverCard).
  *
  * As with Sources, only an `http:` or `https:` URL becomes a link.
  */
@@ -40,8 +47,9 @@ import { cn } from "../lib/cn.js";
 import { ArrowLeftIcon, ArrowRightIcon } from "../lib/icons.js";
 import { type Reactive, read } from "../lib/props.js";
 import { styledDiv, styledSpan } from "../lib/styled.js";
+import { webHost, webHref } from "../lib/url.js";
+import { firstFocusable, focusSilently } from "../primitives/focusable.js";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "./HoverCard.js";
-import { webHost, webHref } from "./Sources.js";
 
 /** The sentence and its citation, which highlights the text on hover. */
 export const InlineCitation = styledSpan(
@@ -296,6 +304,23 @@ export interface InlineCitationCarouselButtonProps {
 	class?: Reactive<string>;
 }
 
+/**
+ * A step that reaches either end disables the button that took it. Focus on
+ * a disabled button falls to the page, and the card would close as focus
+ * left it, so it moves to the pager's first usable control instead.
+ */
+function keepFocusInPager(event: MouseEvent): void {
+	const button = event.currentTarget;
+	if (!(button instanceof HTMLButtonElement) || !button.disabled) return;
+	if (
+		document.activeElement !== button &&
+		document.activeElement !== document.body
+	)
+		return;
+	const pager = button.closest("[data-slot='inline-citation-carousel']");
+	focusSilently(pager === null ? null : firstFocusable(pager));
+}
+
 export const InlineCitationCarouselPrev =
 	component<InlineCitationCarouselButtonProps>((props) => {
 		const pager = inject(CitationPagerContext);
@@ -305,7 +330,10 @@ export const InlineCitationCarouselPrev =
 			label: props.label ?? "Previous",
 			class: props.class,
 			disabled: () => pager.index() === 0,
-			onClick: () => pager.go(-1),
+			onClick: (event) => {
+				pager.go(-1);
+				keepFocusInPager(event);
+			},
 			children: ArrowLeftIcon({ class: "rtl:rotate-180" }),
 		});
 	});
@@ -319,7 +347,10 @@ export const InlineCitationCarouselNext =
 			label: props.label ?? "Next",
 			class: props.class,
 			disabled: () => pager.index() >= pager.count() - 1,
-			onClick: () => pager.go(1),
+			onClick: (event) => {
+				pager.go(1);
+				keepFocusInPager(event);
+			},
 			children: ArrowRightIcon({ class: "rtl:rotate-180" }),
 		});
 	});

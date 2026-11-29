@@ -453,6 +453,12 @@ describe("Questionnaire", () => {
 		buttons[0]?.click();
 	};
 
+	/** The text field of the question shown, not the hidden answer fields. */
+	const textField = (): HTMLInputElement | null =>
+		document.querySelector<HTMLInputElement>(
+			"[data-slot='questionnaire-item'] input",
+		);
+
 	it("shows one question at a time, with a counter", () => {
 		const view = mount(Questionnaire({ questions, onComplete: () => {} }));
 		expect(all("h2")).toHaveLength(1);
@@ -479,8 +485,7 @@ describe("Questionnaire", () => {
 
 	it("advances once answered, and keeps the answer on the way back", () => {
 		const view = mount(Questionnaire({ questions, onComplete: () => {} }));
-		const input =
-			document.querySelector<HTMLInputElement>("input[name='name']");
+		const input = textField();
 		if (input !== null) {
 			input.value = "Ada";
 			input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -491,9 +496,7 @@ describe("Questionnaire", () => {
 		all("button")
 			.find((b) => b.textContent?.trim() === "Back")
 			?.click();
-		expect(
-			document.querySelector<HTMLInputElement>("input[name='name']")?.value,
-		).toBe("Ada");
+		expect(textField()?.value).toBe("Ada");
 		view.dispose();
 	});
 
@@ -501,8 +504,7 @@ describe("Questionnaire", () => {
 		const onComplete =
 			vi.fn<(answers: Readonly<Record<string, unknown>>) => void>();
 		const view = mount(Questionnaire({ questions, onComplete }));
-		const input =
-			document.querySelector<HTMLInputElement>("input[name='name']");
+		const input = textField();
 		if (input !== null) {
 			input.value = "Ada";
 			input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -554,6 +556,41 @@ describe("Questionnaire", () => {
 		expect(ids.every((id) => !/\s/.test(id))).toBe(true);
 		const input = document.querySelector<HTMLInputElement>("input");
 		expect(input?.getAttribute("aria-describedby")).toBe(ids[0]);
+		view.dispose();
+	});
+
+	it("keeps two questionnaires' radios apart, and posts answers under the question ids", () => {
+		const choice = [
+			{
+				id: "colour",
+				type: "single" as const,
+				prompt: "Favourite colour?",
+				options: [
+					{ value: "red", label: "Red" },
+					{ value: "blue", label: "Blue" },
+				],
+			},
+		];
+		const view = mount(
+			html`${Questionnaire({ questions: choice, onComplete: () => {} })}${Questionnaire(
+				{ questions: choice, onComplete: () => {} },
+			)}`,
+		);
+		const inputs = (selector: string): HTMLInputElement[] =>
+			all(selector).filter(
+				(element): element is HTMLInputElement =>
+					element instanceof HTMLInputElement,
+			);
+		const radios = inputs("input[type='radio']");
+		expect(radios).toHaveLength(4);
+		const [firstRed, , secondRed] = radios;
+		expect(firstRed?.name).not.toBe(secondRed?.name);
+		firstRed?.click();
+		secondRed?.click();
+		expect(firstRed?.checked).toBe(true);
+		expect(secondRed?.checked).toBe(true);
+		const posted = inputs("input[type='hidden'][name='colour']");
+		expect(posted.map((field) => field.value)).toEqual(["red", "red"]);
 		view.dispose();
 	});
 

@@ -51,12 +51,33 @@ export interface ItemProps {
 	 * row is rendered as that `<a>`, and `[a]:hover:bg-muted` lights it.
 	 */
 	href?: string;
+	id?: string;
+	/**
+	 * The row's role, when it is more than a box: `"alert"` for a question
+	 * that interrupts, `"listitem"` inside a `role="list"`.
+	 */
+	role?: string;
+	/** Sets `aria-label`. */
+	label?: Reactive<string | undefined>;
+	/** Sets `aria-labelledby`: the id of the element that names the row. */
+	labelledBy?: Reactive<string | undefined>;
+	/** Sets `aria-describedby`. */
+	describedBy?: Reactive<string | undefined>;
+	/** Sets `aria-live`, for a row whose content changes as it is read. */
+	live?: Reactive<"polite" | "assertive" | "off" | undefined>;
+	/** `data-slot`, `item` by default. A component built on it renames it. */
+	dataSlot?: string;
 	class?: Reactive<string>;
 }
 
 export const Item = component<ItemProps>((props) => {
 	const variant = () => readOr(props.variant, "default");
 	const size = () => readOr(props.size, "default");
+	const slotName = props.dataSlot ?? "item";
+	const label = () => read(props.label);
+	const labelledBy = () => read(props.labelledBy);
+	const describedBy = () => read(props.describedBy);
+	const live = () => read(props.live);
 	const classes = (): string =>
 		itemVariants({
 			variant: read(props.variant),
@@ -65,17 +86,29 @@ export const Item = component<ItemProps>((props) => {
 		});
 	if (props.href !== undefined) {
 		return html`<a
-			data-slot="item"
+			data-slot="${slotName}"
 			data-variant="${variant}"
 			data-size="${size}"
+			id="${props.id}"
 			href="${props.href}"
+			role="${props.role}"
+			aria-label="${label}"
+			aria-labelledby="${labelledBy}"
+			aria-describedby="${describedBy}"
+			aria-live="${live}"
 			class="${classes}"
 		>${slot(props.children)}</a>`;
 	}
 	return html`<div
-		data-slot="item"
+		data-slot="${slotName}"
 		data-variant="${variant}"
 		data-size="${size}"
+		id="${props.id}"
+		role="${props.role}"
+		aria-label="${label}"
+		aria-labelledby="${labelledBy}"
+		aria-describedby="${describedBy}"
+		aria-live="${live}"
 		class="${classes}"
 	>${slot(props.children)}</div>`;
 });

@@ -16,13 +16,12 @@
  *
  * The part names and props follow Vercel's AI Elements
  * (https://github.com/vercel/ai-elements, Copyright 2023 Vercel, Inc.,
- * Apache License 2.0). Changed: the parts render nebula's Trace, a toggle by
- * the reader stops the automatic opening and closing, and the text is shown as
- * written.
+ * Apache License 2.0). Changed: the parts render nebula's Trace, and a toggle
+ * by the reader stops the automatic opening and closing.
  *
- * NAMED DEVIATION — plain text, not Markdown. Vercel renders the reasoning
- * with Streamdown, a React Markdown renderer; nebula adds no dependency, so the
- * text keeps its line breaks (`whitespace-pre-wrap`), as shadcn's recipe does.
+ * The text is Markdown, as Vercel's (Streamdown there, nebula's Markdown
+ * here). `plain: true` shows it as written instead, line breaks kept, as
+ * shadcn's recipe does.
  */
 
 import {
@@ -42,6 +41,7 @@ import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
+import { Markdown } from "../molecules/Markdown.js";
 import {
 	Trace,
 	TraceCollapsible,
@@ -217,23 +217,27 @@ export const ReasoningTrigger = component<ReasoningTriggerProps>((props) => {
 });
 
 export interface ReasoningContentProps {
-	/** The reasoning, as it streams. */
+	/** The reasoning, as it streams. Markdown, unless `plain`. */
 	children: Reactive<string>;
+	/** Shows the text as written, line breaks kept, instead of as Markdown. */
+	plain?: boolean;
 	/** On the indented box. */
 	class?: Reactive<string>;
 }
 
-/** The text, kept as written, under the line. Nothing while it is empty. */
+/** The text under the line. Nothing while it is empty. */
 export const ReasoningContent = component<ReasoningContentProps>((props) => {
 	const api = inject(ReasoningContext);
 	const text = (): string => read(props.children);
 	api.setText(text);
 	const empty = memo(() => api.empty());
+	const plain = props.plain === true;
 	return html`${() =>
 		empty()
 			? null
 			: TraceCollapsibleContent({
-					class: () => cn("whitespace-pre-wrap", read(props.class)),
-					children: slot(text),
+					class: () =>
+						cn(plain ? "whitespace-pre-wrap" : undefined, read(props.class)),
+					children: plain ? slot(text) : Markdown({ children: text }),
 				})}`;
 });

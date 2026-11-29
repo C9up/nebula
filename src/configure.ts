@@ -11,6 +11,10 @@
  *
  *     ream add @c9up/nebula --adapter unocss
  *
+ * Run again, it reads the existing `config/nebula.ts`: its adapter (unless
+ * `--adapter` says otherwise), its paths, and its token overrides, which it
+ * writes to `nebula.tokens.css`.
+ *
  * There is no provider to register. A provider binds runtime services into the
  * container, and nebula has none: its components are client-side templates and
  * its adapters run at build time. An empty provider would be ceremony.
@@ -19,8 +23,14 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { adapterFor, isAdapterName } from "./adapters/index.js";
+import { tokenOverrides, tokensHint, tokensPath } from "./adapters/tokens.js";
 import type { GeneratedFile } from "./adapters/types.js";
-import { type AdapterName, resolveConfig } from "./config.js";
+import {
+	loadProjectConfig,
+	resolveProjectConfig,
+} from "./cli/projectConfig.js";
+import { unreferencedBy } from "./cli/tokens.js";
+import type { AdapterName } from "./config.js";
 import { E_NEBULA_UNKNOWN_ADAPTER } from "./errors.js";
 import { stubsRoot } from "./stubs.js";
 
@@ -58,9 +68,9 @@ type Flags = Record<string, string[] | undefined>;
  * `--adapter tailwnid` would otherwise write a Tailwind setup and leave the
  * user hunting for why their UnoCSS config never appeared.
  */
-function adapterFrom(flags: Flags): AdapterName {
+function adapterFrom(flags: Flags): AdapterName | undefined {
 	const requested = flags.adapter?.[0];
-	if (requested === undefined) return "tailwind";
+	if (requested === undefined) return undefined;
 	if (!isAdapterName(requested)) {
 		throw new E_NEBULA_UNKNOWN_ADAPTER([requested]);
 	}
@@ -71,9 +81,18 @@ export async function configure(
 	codemods: Codemods,
 	flags: Flags = {},
 ): Promise<void> {
-	const name = adapterFrom(flags);
+	const requested = adapterFrom(flags);
+	// The app's config when it has one: `ream configure` after editing
+	// `config/nebula.ts` follows it. The flag still wins for the adapter.
+	const project = await loadProjectConfig(process.cwd());
+	const name = requested ?? project.adapter ?? "tailwind";
 	const adapter = adapterFor(name);
-	const config = resolveConfig({ adapter: name });
+	const config = resolveProjectConfig(project, name);
+
+	// Before anything is written: an invalid token throws here, and a half
+	// configured project is worse than an error.
+	const generated = adapter.files(config);
+	const overrides = tokenOverrides(config);
 
 	await codemods.makeUsingStub(stubsRoot, "config/nebula.stub", {
 		adapter: name,
@@ -86,8 +105,8 @@ export async function configure(
 	await codemods.registerCommand("@c9up/nebula/commands/add");
 	await codemods.registerCommand("@c9up/nebula/commands/list");
 	await codemods.registerCommand("@c9up/nebula/commands/diff");
+	await codemods.registerCommand("@c9up/nebula/commands/tokens");
 
-	const generated = adapter.files(config);
 	for (const file of generated) {
 		// `skipIfExists` is the adapter saying the app owns this file. Pass it
 		// through rather than relying on the codemod's default, so the contract
@@ -131,7 +150,32 @@ export async function configure(
 	lines.push(
 		"  Then add components with `ream nebula:add button card` — they are copied",
 		"  into your project and are yours to edit.",
+		`  Token overrides (\`tokens\`, \`darkTokens\` in config/nebula.ts) are written`,
+		`  to ${tokensPath(config)}; after changing them, run \`ream nebula:tokens\`.`,
 	);
+
+	if (
+		requested !== undefined &&
+		project.adapter !== undefined &&
+		project.adapter !== requested
+	) {
+		lines.push(
+			"",
+			`  config/nebula.ts still names the ${project.adapter} adapter. Change it to`,
+			`  '${requested}', or the next \`ream configure\` goes back to ${project.adapter}.`,
+		);
+	}
+
+	if (overrides.light.length + overrides.dark.length > 0) {
+		for (const path of unreferencedBy(process.cwd(), config)) {
+			lines.push(
+				"",
+				`  ${path} does not load ${tokensPath(config)}, so the token overrides`,
+				"  in config/nebula.ts do not reach the page.",
+				...tokensHint(name, config).map((line) => `  ${line}`),
+			);
+		}
+	}
 
 	for (const gap of gaps) {
 		lines.push(

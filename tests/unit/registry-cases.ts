@@ -326,6 +326,15 @@ export const cases: readonly Case[] = [
 		build: () => molecules.Item({ children: "Row" }),
 	},
 	{
+		name: "markdown",
+		slot: "markdown",
+		build: () =>
+			molecules.Markdown({
+				children:
+					"## Title\n\n**Bold**, [a link](https://example.com) and `code`.\n\n```ts\nconst a = 1\n```",
+			}),
+	},
+	{
 		name: "message",
 		slot: "message",
 		build: () => molecules.Message({ children: "Hi", author: "Ada" }),
@@ -753,7 +762,7 @@ export const cases: readonly Case[] = [
 	// ─── AI elements ───────────────────────────────────────────────────
 	{
 		name: "chain-of-thought",
-		slot: "trace",
+		slot: "chain-of-thought",
 		build: () =>
 			organisms.ChainOfThought({
 				children: () =>
@@ -768,7 +777,7 @@ export const cases: readonly Case[] = [
 	},
 	{
 		name: "checkpoint",
-		slot: "marker",
+		slot: "checkpoint",
 		build: () =>
 			organisms.Checkpoint({
 				children: html`${organisms.CheckpointIcon({})}Button renamed${organisms.CheckpointTrigger(
@@ -875,7 +884,7 @@ export const cases: readonly Case[] = [
 			organisms.ModelSelector({
 				children: () =>
 					html`${organisms.ModelSelectorTrigger({
-						label: "Model:",
+						label: "Model: GPT-5",
 						children: "GPT-5",
 					})}${organisms.ModelSelectorContent({
 						children: () =>
@@ -892,7 +901,7 @@ export const cases: readonly Case[] = [
 	},
 	{
 		name: "plan",
-		slot: "trace",
+		slot: "plan",
 		build: () =>
 			organisms.Plan({
 				children: () =>
@@ -917,7 +926,7 @@ export const cases: readonly Case[] = [
 	},
 	{
 		name: "queue",
-		slot: "trace",
+		slot: "queue",
 		build: () =>
 			organisms.Queue({
 				children: organisms.QueueSection({
@@ -969,7 +978,7 @@ export const cases: readonly Case[] = [
 	},
 	{
 		name: "stack-trace",
-		slot: "trace",
+		slot: "stack-trace",
 		build: () =>
 			organisms.StackTrace({
 				trace: "TypeError: x is undefined\n    at load (/app/src/load.ts:4:10)",
@@ -983,7 +992,7 @@ export const cases: readonly Case[] = [
 	},
 	{
 		name: "subagent",
-		slot: "trace",
+		slot: "subagent",
 		build: () =>
 			organisms.Subagent({
 				children: () =>
@@ -1010,7 +1019,7 @@ export const cases: readonly Case[] = [
 	},
 	{
 		name: "task",
-		slot: "trace",
+		slot: "task",
 		build: () =>
 			organisms.Task({
 				children: () =>
@@ -1032,7 +1041,7 @@ export const cases: readonly Case[] = [
 	},
 	{
 		name: "test-results",
-		slot: "trace",
+		slot: "test-results",
 		build: () =>
 			organisms.TestResults({
 				summary: { passed: 1, failed: 0, skipped: 0, total: 1, duration: 45 },

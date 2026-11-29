@@ -18,8 +18,8 @@
 
 import { component, html } from "@c9up/aurora";
 import { Button, type ButtonVariants } from "../atoms/Button.js";
-import { Marker } from "../atoms/Marker.js";
-import { type Child, type Slot, slot } from "../lib/children.js";
+import { Marker, MarkerContent, MarkerIcon } from "../atoms/Marker.js";
+import type { Child, Slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { BookmarkIcon } from "../lib/icons.js";
 import { type Reactive, read } from "../lib/props.js";
@@ -34,12 +34,14 @@ export interface CheckpointProps {
 /** The line across the conversation, its content centred between two rules. */
 export const Checkpoint = component<CheckpointProps>((props) =>
 	Marker({
+		dataSlot: "checkpoint",
 		variant: "separator",
 		class: props.class,
-		label: html`<span
-			data-slot="checkpoint-content"
-			class="inline-flex items-center gap-2"
-		>${slot(props.children)}</span>`,
+		children: MarkerContent({
+			dataSlot: "checkpoint-content",
+			class: "inline-flex items-center gap-2",
+			children: props.children,
+		}),
 	}),
 );
 
@@ -50,16 +52,12 @@ export interface CheckpointIconProps {
 }
 
 /** The glyph before the label. Decorative: the label says what it is. */
-export const CheckpointIcon = component<CheckpointIconProps>(
-	(props) => html`<span
-		data-slot="checkpoint-icon"
-		aria-hidden="true"
-		class="${() =>
-			cn(
-				"flex size-4 shrink-0 items-center justify-center [&_svg:not([class*='size-'])]:size-4",
-				read(props.class),
-			)}"
-	>${props.children ?? BookmarkIcon()}</span>`,
+export const CheckpointIcon = component<CheckpointIconProps>((props) =>
+	MarkerIcon({
+		dataSlot: "checkpoint-icon",
+		class: () => cn("flex items-center justify-center", read(props.class)),
+		children: props.children ?? BookmarkIcon(),
+	}),
 );
 
 export interface CheckpointTriggerProps {

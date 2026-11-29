@@ -2,7 +2,7 @@
  * ModelSelector — a menu that picks the model the agent runs.
  *
  *   ModelSelector({ children: () => html`
- *     ${ModelSelectorTrigger({ label: "Model:", children: () => current().name })}
+ *     ${ModelSelectorTrigger({ label: () => `Model: ${current().name}`, children: () => current().name })}
  *     ${ModelSelectorContent({ children: () => ModelSelectorList({
  *       value: model,
  *       onValueChange: model,
@@ -70,8 +70,9 @@ export interface ModelSelectorTriggerProps {
 	/** What the button shows: the current model's name. */
 	children?: Slot;
 	/**
-	 * Read before the visible text, and hidden: `"Model:"` makes the button's
-	 * name "Model: GPT-5" while it shows "GPT-5".
+	 * The button's name (`aria-label`), which replaces the visible text for a
+	 * screen reader: write all of it, `() => \`Model: ${current().name}\``,
+	 * as shadcn's demo does, so the name says what the menu picks.
 	 */
 	label?: Reactive<string | undefined>;
 	/** Default `"outline"`. */
@@ -105,12 +106,8 @@ export const ModelSelectorTrigger = component<ModelSelectorTriggerProps>(
 							inputGroupButtonVariants({ size: groupSize }),
 							read(props.class),
 						),
-			children: html`${() => {
-				const label = read(props.label);
-				return label === undefined
-					? null
-					: html`<span class="sr-only">${label} </span>`;
-			}}${slot(props.children)}${props.hideChevron === true ? null : ChevronDownIcon()}`,
+			label: props.label,
+			children: html`${slot(props.children)}${props.hideChevron === true ? null : ChevronDownIcon()}`,
 		});
 	},
 );

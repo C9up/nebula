@@ -39,6 +39,12 @@ export interface InputGroupProps {
  * `inputGroupControlClasses` — and the group's
  * `has-[[data-slot=input-group-control]:focus-visible]:` classes draw the ring
  * on the group instead.
+ *
+ * NAMED DEVIATION — nova greys the group `has-disabled:`, so any disabled
+ * element inside it greys the whole field: a send button disabled while the
+ * field is empty made the field look disabled too. Here the look keys on a
+ * disabled control (`has-[[data-slot=input-group-control]:disabled]:`), and
+ * the `disabled` prop still greys the group through `data-disabled`.
  */
 export const InputGroup = component<InputGroupProps>(
 	(props) => html`<div
@@ -48,7 +54,7 @@ export const InputGroup = component<InputGroupProps>(
 		aria-invalid="${() => (read(props.invalid) === true ? "true" : undefined)}"
 		class="${() =>
 			cn(
-				"group/input-group relative flex h-8 w-full min-w-0 items-center rounded-lg border border-input transition-colors outline-none in-data-[slot=combobox-content]:focus-within:border-inherit in-data-[slot=combobox-content]:focus-within:ring-0 has-disabled:bg-input/50 has-disabled:opacity-50 has-[[data-slot=input-group-control]:focus-visible]:border-ring has-[[data-slot=input-group-control]:focus-visible]:ring-3 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/50 has-[[data-slot][aria-invalid=true]]:border-destructive has-[[data-slot][aria-invalid=true]]:ring-3 has-[[data-slot][aria-invalid=true]]:ring-destructive/20 has-[>[data-align=block-end]]:h-auto has-[>[data-align=block-end]]:flex-col has-[>[data-align=block-start]]:h-auto has-[>[data-align=block-start]]:flex-col has-[>textarea]:h-auto dark:bg-input/30 dark:has-disabled:bg-input/80 dark:has-[[data-slot][aria-invalid=true]]:ring-destructive/40 has-[>[data-align=block-end]]:[&>input]:pt-3 has-[>[data-align=block-start]]:[&>input]:pb-3 has-[>[data-align=inline-end]]:[&>input]:pr-1.5 has-[>[data-align=inline-start]]:[&>input]:pl-1.5",
+				"group/input-group relative flex h-8 w-full min-w-0 items-center rounded-lg border border-input transition-colors outline-none in-data-[slot=combobox-content]:focus-within:border-inherit in-data-[slot=combobox-content]:focus-within:ring-0 has-[[data-slot=input-group-control]:disabled]:bg-input/50 has-[[data-slot=input-group-control]:disabled]:opacity-50 has-[[data-slot=input-group-control]:focus-visible]:border-ring has-[[data-slot=input-group-control]:focus-visible]:ring-3 has-[[data-slot=input-group-control]:focus-visible]:ring-ring/50 has-[[data-slot][aria-invalid=true]]:border-destructive has-[[data-slot][aria-invalid=true]]:ring-3 has-[[data-slot][aria-invalid=true]]:ring-destructive/20 has-[>[data-align=block-end]]:h-auto has-[>[data-align=block-end]]:flex-col has-[>[data-align=block-start]]:h-auto has-[>[data-align=block-start]]:flex-col has-[>textarea]:h-auto dark:bg-input/30 dark:has-[[data-slot=input-group-control]:disabled]:bg-input/80 dark:has-[[data-slot][aria-invalid=true]]:ring-destructive/40 has-[>[data-align=block-end]]:[&>input]:pt-3 has-[>[data-align=block-start]]:[&>input]:pb-3 has-[>[data-align=inline-end]]:[&>input]:pr-1.5 has-[>[data-align=inline-start]]:[&>input]:pl-1.5",
 				// The `invalid` and `disabled` props mark the group itself, which
 				// the `has-[…]` rules above cannot see: they only look inside.
 				"aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 data-disabled:pointer-events-none data-disabled:bg-input/50 data-disabled:opacity-50 dark:data-disabled:bg-input/80",
@@ -162,7 +168,8 @@ function isGroupButtonSize(size: string): size is GroupButtonSize {
 
 export interface InputGroupButtonProps {
 	children?: Slot;
-	type?: "button" | "submit" | "reset";
+	/** Default `"button"`. May change: a send button turns into a stop button. */
+	type?: Reactive<"button" | "submit" | "reset">;
 	variant?: ButtonVariants["variant"];
 	/**
 	 * `xs`, `sm`, `icon-xs` and `icon-sm` are sized for the group. Any other
@@ -172,6 +179,8 @@ export interface InputGroupButtonProps {
 	disabled?: Reactive<boolean>;
 	/** Sets `aria-label`. Required in practice for the `icon-*` sizes. */
 	label?: Reactive<string | undefined>;
+	/** Makes it a toggle button, as Button's `pressed`. */
+	pressed?: Reactive<boolean | undefined>;
 	onClick?: (event: MouseEvent) => void;
 	class?: Reactive<string>;
 }
@@ -190,8 +199,12 @@ export const InputGroupButton = component<InputGroupButtonProps>((props) => {
 		type: props.type ?? "button",
 		variant: props.variant ?? "ghost",
 		size: groupSize === undefined ? size : undefined,
+		// As nova: the Button keeps its default size classes under the group's,
+		// and `data-size` names the group size.
+		dataSize: groupSize,
 		disabled: props.disabled,
 		label: props.label,
+		pressed: props.pressed,
 		onClick: props.onClick,
 		class: () =>
 			groupSize === undefined

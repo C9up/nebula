@@ -53,7 +53,6 @@ import {
 	signal,
 } from "@c9up/aurora";
 import { type ButtonVariants, buttonVariants } from "../atoms/Button.js";
-import { textareaClasses } from "../atoms/Textarea.js";
 import { type Child, type Parts, type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import {
@@ -79,8 +78,8 @@ import {
 	InputGroup,
 	InputGroupAddon,
 	InputGroupButton,
+	InputGroupTextarea,
 	inputGroupButtonVariants,
-	inputGroupControlClasses,
 } from "../molecules/InputGroup.js";
 import { controllable } from "../primitives/controllable.js";
 import {
@@ -138,6 +137,10 @@ export interface PromptInputController {
 
 interface PromptInputApi extends PromptInputController {
 	readonly disabled: () => boolean;
+	/** Whether the send button says a reply is generating. */
+	readonly generating: () => boolean;
+	/** The send button hands over its state; `undefined` when it goes away. */
+	setGenerating(generating: (() => boolean) | undefined): void;
 }
 
 const PromptInputContext = createContext<PromptInputApi | undefined>(
@@ -306,8 +309,14 @@ export const PromptInput = component<PromptInputProps>((props) => {
 		files([]);
 	}
 
+	// Not a signal: read only when Enter is pressed, never bound.
+	let generating: (() => boolean) | undefined;
 	const api: PromptInputApi = {
 		disabled: () => read(props.disabled) === true,
+		generating: () => generating?.() === true,
+		setGenerating: (next) => {
+			generating = next;
+		},
 		textInput: {
 			value: text.current,
 			setInput: (value) => text.set(value),
@@ -392,15 +401,7 @@ export const PromptInput = component<PromptInputProps>((props) => {
 		/>
 		${InputGroup({
 			disabled: props.disabled,
-			// NAMED DEVIATION — nova's group dims itself `has-disabled:`, so any
-			// disabled button in it — the send button, while the field is
-			// empty — greyed the whole field. Here only a disabled field dims
-			// it; the `disabled` prop still dims it through `data-disabled`.
-			class: () =>
-				cn(
-					"has-disabled:bg-transparent has-disabled:opacity-100 dark:has-disabled:bg-input/30 has-[[data-slot=input-group-control]:disabled]:bg-input/50 has-[[data-slot=input-group-control]:disabled]:opacity-50 dark:has-[[data-slot=input-group-control]:disabled]:bg-input/80",
-					read(props.groupClass),
-				),
+			class: props.groupClass,
 			children: props.children?.(),
 		})}
 	</form>`;
@@ -438,11 +439,8 @@ export interface PromptInputTextareaProps {
 }
 
 /**
- * The field. It grows with its text up to `max-h-48`, then scrolls.
- *
- * Its own `<textarea>`, with InputGroupTextarea's classes and slot: nebula's
- * Textarea takes no keyboard, paste or composition handler, and the field
- * needs all three.
+ * The field: an InputGroupTextarea. It grows with its text up to `max-h-48`,
+ * then scrolls.
  */
 export const PromptInputTextarea = component<PromptInputTextareaProps>(
 	(props) => {
@@ -457,15 +455,14 @@ export const PromptInputTextarea = component<PromptInputTextareaProps>(
 			if (event.key === "Enter") {
 				if (composing || event.isComposing || event.shiftKey) return;
 				event.preventDefault();
+				// While a reply generates, Enter sends no second message; the send
+				// button says whether there is something to send.
+				if (api.generating()) return;
 				const form = field.form;
 				const submit = form?.querySelector<HTMLButtonElement>(
 					"button[type=submit]",
 				);
-				// The send button says whether there is something to send, and
-				// while a reply streams it is the stop button: Enter sends
-				// neither an empty message nor a second one.
 				if (submit?.disabled === true) return;
-				if (submit?.dataset.generating === "true") return;
 				form?.requestSubmit();
 				return;
 			}
@@ -491,36 +488,25 @@ export const PromptInputTextarea = component<PromptInputTextareaProps>(
 			api.attachments.add(pasted);
 		}
 
-		return html`<textarea
-			data-slot="input-group-control"
-			id="${props.id}"
-			name="${props.name ?? "message"}"
-			placeholder="${() => read(props.placeholder) ?? "What would you like to know?"}"
-			aria-label="${() => read(props.label)}"
-			?disabled="${() => read(props.disabled) === true || api.disabled()}"
-			.value="${() => api.textInput.value()}"
-			class="${() =>
-				cn(
-					textareaClasses,
-					inputGroupControlClasses,
-					"max-h-48 resize-none p-3",
-					read(props.class),
-				)}"
-			@input="${(event: Event) => {
-				const field = event.currentTarget;
-				if (field instanceof HTMLTextAreaElement) {
-					api.textInput.setInput(field.value);
-				}
-			}}"
-			@keydown="${onKeyDown}"
-			@paste="${onPaste}"
-			@compositionstart="${() => {
+		return InputGroupTextarea({
+			id: props.id,
+			name: props.name ?? "message",
+			placeholder: () =>
+				read(props.placeholder) ?? "What would you like to know?",
+			label: props.label,
+			disabled: () => read(props.disabled) === true || api.disabled(),
+			value: api.textInput.value,
+			class: () => cn("max-h-48 p-3", read(props.class)),
+			onInput: (value) => api.textInput.setInput(value),
+			onKeyDown,
+			onPaste,
+			onCompositionStart: () => {
 				composing = true;
-			}}"
-			@compositionend="${() => {
+			},
+			onCompositionEnd: () => {
 				composing = false;
-			}}"
-		></textarea>`;
+			},
+		});
 	},
 );
 
@@ -669,7 +655,7 @@ export const PromptInputActionMenu = component<DropdownMenuProps>((props) =>
 export interface PromptInputActionMenuTriggerProps {
 	/** Replaces the plus icon. */
 	children?: Slot;
-	/** The button's hidden name. Default `"Add context"`. */
+	/** The button's name (`aria-label`). Default `"Add context"`. */
 	label?: string;
 	/** Default `"outline"`. */
 	variant?: ButtonVariants["variant"];
@@ -683,6 +669,7 @@ export interface PromptInputActionMenuTriggerProps {
 export const PromptInputActionMenuTrigger =
 	component<PromptInputActionMenuTriggerProps>((props) =>
 		DropdownMenuTrigger({
+			label: props.label ?? "Add context",
 			class: () =>
 				cn(
 					buttonVariants({ variant: props.variant ?? "outline" }),
@@ -690,9 +677,7 @@ export const PromptInputActionMenuTrigger =
 					"rounded-full",
 					read(props.class),
 				),
-			children: html`${props.children === undefined ? PlusIcon() : slot(props.children)}<span
-				class="sr-only"
-			>${props.label ?? "Add context"}</span>`,
+			children: props.children ?? (() => PlusIcon()),
 		}),
 	);
 
@@ -759,21 +744,18 @@ export interface PromptInputSubmitProps {
 }
 
 /**
- * The send button. While a reply is generating and `onStop` is given, it is
- * the stop button: a click stops, and does not send.
- *
- * Its own `<button>` with InputGroupButton's classes: its job, and so its
- * name and its `data-status`, change with `status`, which InputGroupButton's
- * fixed props cannot follow.
+ * The send button, an InputGroupButton. While a reply is generating and
+ * `onStop` is given, it is the stop button: a `type="button"` whose click
+ * stops, and does not send.
  */
 export const PromptInputSubmit = component<PromptInputSubmitProps>((props) => {
 	const api = useApi("PromptInputSubmit");
-	const variant = props.variant ?? "default";
-	const size = props.size ?? "icon-sm";
 	const status = (): PromptInputStatus => read(props.status) ?? "ready";
 	const generating = (): boolean =>
 		status() === "submitted" || status() === "streaming";
 	const stops = (): boolean => generating() && props.onStop !== undefined;
+	api.setGenerating(generating);
+	onUnmount(() => api.setGenerating(undefined));
 	const disabled = (): boolean => {
 		if (api.disabled()) return true;
 		if (props.disabled !== undefined) return read(props.disabled) === true;
@@ -795,28 +777,18 @@ export const PromptInputSubmit = component<PromptInputSubmitProps>((props) => {
 				return ArrowUpIcon();
 		}
 	};
-	function onClick(event: MouseEvent): void {
-		if (!stops()) return;
-		// A submit button's click sends the form; cancelled, it only stops.
-		event.preventDefault();
-		props.onStop?.();
+	function onClick(): void {
+		if (stops()) props.onStop?.();
 	}
-	return html`<button
-		type="submit"
-		data-slot="button"
-		data-variant="${variant}"
-		data-size="${size}"
-		data-status="${status}"
-		data-generating="${() => (generating() ? "true" : "false")}"
-		aria-label="${() => (generating() ? (props.stopLabel ?? "Stop") : (props.label ?? "Send"))}"
-		?disabled="${disabled}"
-		class="${() =>
-			cn(
-				buttonVariants({ variant }),
-				inputGroupButtonVariants({ size }),
-				"rounded-full",
-				read(props.class),
-			)}"
-		@click="${onClick}"
-	>${props.children === undefined ? icon : slot(props.children)}</button>`;
+	return InputGroupButton({
+		type: () => (stops() ? "button" : "submit"),
+		variant: props.variant ?? "default",
+		size: props.size ?? "icon-sm",
+		label: () =>
+			generating() ? (props.stopLabel ?? "Stop") : (props.label ?? "Send"),
+		disabled,
+		onClick,
+		class: () => cn("rounded-full", read(props.class)),
+		children: props.children ?? icon,
+	});
 });

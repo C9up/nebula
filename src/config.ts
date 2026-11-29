@@ -65,6 +65,20 @@ export interface NebulaConfig {
 	/** Overridden per-run by `--ts` / `--js`, and by what the tree already holds. */
 	language?: Language;
 	paths?: Partial<NebulaPaths>;
+	/**
+	 * Override design tokens. Anything omitted keeps nebula's default, so a
+	 * project can retune `--primary` without restating the palette.
+	 *
+	 * Keys are custom property names, with or without the leading `--`
+	 * (`primary` and `--primary` are the same token). nebula writes them to
+	 * `nebula.tokens.css`, beside `paths.css`, which the generated stylesheet
+	 * (or `uno.config.ts`) loads after nebula's theme so they win. That file is
+	 * nebula's: `ream nebula:tokens` and `ream configure @c9up/nebula` rewrite
+	 * it, so change the values here.
+	 */
+	tokens?: Readonly<Record<string, string>>;
+	/** Same, for `.dark`. */
+	darkTokens?: Readonly<Record<string, string>>;
 }
 
 export interface ResolvedNebulaConfig extends NebulaConfig {

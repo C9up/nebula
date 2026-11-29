@@ -43,8 +43,16 @@ import {
 } from "../molecules/Trace.js";
 import { controllable } from "../primitives/controllable.js";
 
+export interface QueueProps {
+	/** The `QueueSection`s. */
+	children?: Slot;
+	class?: Reactive<string>;
+}
+
 /** The root: a Trace of sections. */
-export const Queue = Trace;
+export const Queue = component<QueueProps>((props) =>
+	Trace({ dataSlot: "queue", class: props.class, children: props.children }),
+);
 
 export interface QueueSectionProps {
 	/** Controlled state. Comes with `onOpenChange`. */

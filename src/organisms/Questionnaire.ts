@@ -148,6 +148,13 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 	 * is a valid, unique element id.
 	 */
 	const errorIds = props.questions.map(() => uid("questionnaire-error"));
+	/**
+	 * The visible controls' names, minted too. Radios that share a name and no
+	 * form are one group across the whole document: two questionnaires outside
+	 * a form, or a page that reuses a question id, would uncheck each other.
+	 * The answers are posted under the question ids by `answerFields`.
+	 */
+	const controlNames = props.questions.map(() => uid("questionnaire-control"));
 
 	const current = (): Question | undefined => props.questions[step()];
 
@@ -201,6 +208,22 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 
 	const isLast = (): boolean => step() === total - 1;
 
+	/**
+	 * Every answer as a hidden field named by its question id, so a form
+	 * around the questionnaire posts all of them, not only the step shown.
+	 */
+	function answerFields(): Child {
+		return props.questions.flatMap((question) => {
+			const answer = answerOf(question);
+			if (answer === undefined) return [];
+			const values = typeof answer === "string" ? [answer] : [...answer];
+			return values.map(
+				(value) =>
+					html`<input type="hidden" name="${question.id}" value="${value}" />`,
+			);
+		});
+	}
+
 	return html`<section
 		data-slot="questionnaire"
 		aria-describedby="${props.showProgress === false ? undefined : counterId}"
@@ -225,6 +248,7 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 		}
 
 		${() => renderQuestion()}
+		${answerFields}
 
 		<div
 			data-slot="questionnaire-actions"
@@ -284,6 +308,7 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 
 		const blocked = attempted() && !canAdvance();
 		const errorId = errorIds[step()] ?? uid("questionnaire-error");
+		const controlName = controlNames[step()] ?? uid("questionnaire-control");
 
 		return html`<fieldset
 			data-slot="questionnaire-item"
@@ -307,7 +332,7 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 							class="text-sm text-pretty text-muted-foreground"
 						>${question.description}</p>`
 			}
-			${renderControl(question, errorId, blocked)}
+			${renderControl(question, controlName, errorId, blocked)}
 			<p
 				id="${errorId}"
 				data-slot="questionnaire-error"
@@ -319,6 +344,7 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 
 	function renderControl(
 		question: Question,
+		controlName: string,
 		errorId: string,
 		blocked: boolean,
 	): Child {
@@ -328,12 +354,11 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 				data-slot="questionnaire-choices"
 				class="group/questionnaire-choices grid min-w-0 gap-2"
 			>${question.options.map((option) =>
-				renderChoice(question, option, type, errorId, blocked),
+				renderChoice(question, option, type, controlName, errorId, blocked),
 			)}</div>`;
 		}
 
 		const shared = {
-			name: question.id,
 			placeholder: question.placeholder,
 			invalid: blocked,
 			describedBy: errorId,
@@ -363,6 +388,7 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 		question: Question,
 		option: QuestionOption,
 		type: "radio" | "checkbox",
+		controlName: string,
 		errorId: string,
 		blocked: boolean,
 	): Child {
@@ -391,7 +417,7 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 			<input
 				data-slot="questionnaire-choice-input"
 				type="${type}"
-				name="${question.id}"
+				name="${controlName}"
 				value="${option.value}"
 				.checked="${checked}"
 				aria-invalid="${blocked ? "true" : undefined}"
@@ -420,7 +446,12 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 				data-slot="questionnaire-choice-label"
 				class="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug"
 			>
-				<span>${option.label}</span>
+				${
+					// Straight into the column, as shadcn's choice children: a label
+					// written as a title span and a detail span stacks, where a wrapper
+					// span ran the two together on one line.
+					option.label
+				}
 				${
 					option.description === undefined
 						? null

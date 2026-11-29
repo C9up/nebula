@@ -23,7 +23,8 @@
  */
 
 import { component, html } from "@c9up/aurora";
-import type { Child } from "../lib/children.js";
+import { type Child, type Slot, slot } from "../lib/children.js";
+import { cn } from "../lib/cn.js";
 import { cva, type VariantProps } from "../lib/cva.js";
 import { type Reactive, read } from "../lib/props.js";
 
@@ -57,6 +58,11 @@ export interface MarkerProps {
 	label?: Child;
 	icon?: Child;
 	/**
+	 * The parts, as shadcn writes them: a `MarkerIcon` and a `MarkerContent`.
+	 * In place of `label` and `icon`; the marker counts as labelled.
+	 */
+	children?: Slot;
+	/**
 	 * A colour (`muted`, `destructive`) or one of shadcn's layouts:
 	 * `separator` draws its rules as pseudo-elements, `border` underlines
 	 * the label. Both layouts bring their own lines, so `rules` is ignored.
@@ -70,10 +76,47 @@ export interface MarkerProps {
 	 */
 	rules?: boolean;
 	class?: Reactive<string>;
+	/** On the `MarkerContent` that holds `label`. */
+	contentClass?: Reactive<string>;
+	/** `data-slot`, `marker` by default. A component built on it renames it. */
+	dataSlot?: string;
 }
 
+const markerIconClasses =
+	"size-4 shrink-0 [&_svg:not([class*='size-'])]:size-4";
+
+const markerContentClasses =
+	"min-w-0 wrap-break-word group-data-[variant=separator]/marker:flex-none group-data-[variant=separator]/marker:text-center *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground";
+
+export interface MarkerPartProps {
+	children?: Slot;
+	class?: Reactive<string>;
+	/** `data-slot`; a component built on the part renames it. */
+	dataSlot?: string;
+}
+
+/** The glyph before the text. Decorative: the text says what it is. */
+export const MarkerIcon = component<MarkerPartProps>(
+	(props) =>
+		html`<span
+			data-slot="${props.dataSlot ?? "marker-icon"}"
+			aria-hidden="true"
+			class="${() => cn(markerIconClasses, read(props.class))}"
+		>${slot(props.children)}</span>`,
+);
+
+/** The text. Centred between the rules of a `separator` marker. */
+export const MarkerContent = component<MarkerPartProps>(
+	(props) =>
+		html`<span
+			data-slot="${props.dataSlot ?? "marker-content"}"
+			class="${() => cn(markerContentClasses, read(props.class))}"
+		>${slot(props.children)}</span>`,
+);
+
 export const Marker = component<MarkerProps>((props) => {
-	const hasLabel = props.label !== undefined;
+	const parts = props.children;
+	const hasLabel = props.label !== undefined || parts !== undefined;
 	const variant = (): MarkerVariant => read(props.variant) ?? "default";
 	// The span rules would double the pseudo-element ones of `separator`
 	// and cross the underline of `border`.
@@ -87,9 +130,20 @@ export const Marker = component<MarkerProps>((props) => {
 	};
 	const rule = () =>
 		html`<span aria-hidden="true" class="h-px flex-1 bg-border"></span>`;
+	const label = props.label;
+	const content =
+		parts !== undefined
+			? slot(parts)
+			: label === undefined
+				? null
+				: html`${
+						props.icon === undefined
+							? null
+							: MarkerIcon({ children: props.icon })
+					}${MarkerContent({ class: props.contentClass, children: label })}`;
 
 	return html`<div
-		data-slot="marker"
+		data-slot="${props.dataSlot ?? "marker"}"
 		data-variant="${variant}"
 		role="${hasLabel ? "status" : "separator"}"
 		class="${() =>
@@ -100,25 +154,7 @@ export const Marker = component<MarkerProps>((props) => {
 			})}"
 	>
 		${() => (withRules() ? rule() : null)}
-		${
-			hasLabel && props.icon !== undefined
-				? html`<span
-					data-slot="marker-icon"
-					aria-hidden="true"
-					class="size-4 shrink-0 [&_svg:not([class*='size-'])]:size-4"
-					>${props.icon}</span
-				>`
-				: null
-		}
-		${
-			hasLabel
-				? html`<span
-					data-slot="marker-content"
-					class="min-w-0 wrap-break-word group-data-[variant=separator]/marker:flex-none group-data-[variant=separator]/marker:text-center *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground"
-					>${props.label}</span
-				>`
-				: null
-		}
+		${content}
 		${() => (withRules() ? rule() : null)}
 	</div>`;
 });

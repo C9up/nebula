@@ -43,17 +43,20 @@ import {
 	html,
 	inject,
 	onMount,
-	onUnmount,
 	provide,
 	signal,
 } from "@c9up/aurora";
-import { type ButtonVariants, buttonVariants } from "../atoms/Button.js";
+import { Button, type ButtonVariants } from "../atoms/Button.js";
 import { type Parts, type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
-import { CheckIcon, CopyIcon, TerminalIcon, Trash2Icon } from "../lib/icons.js";
+import { TerminalIcon, Trash2Icon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
-import { CodeBlock, CodeBlockContent } from "../molecules/CodeBlock.js";
+import {
+	CodeBlock,
+	CodeBlockContent,
+	CodeBlockCopyButton,
+} from "../molecules/CodeBlock.js";
 import { Collapsible } from "../molecules/Collapsible.js";
 import {
 	TraceCollapsibleContent,
@@ -238,53 +241,23 @@ export interface TerminalCopyButtonProps {
 	class?: Reactive<string>;
 }
 
-/** Puts the output on the clipboard. */
+/** Puts the output on the clipboard: a CodeBlockCopyButton over the output. */
 export const TerminalCopyButton = component<TerminalCopyButtonProps>(
 	(props) => {
 		const terminal = inject(TerminalContext);
-		const copied = signal(false);
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const copiedLabel = props.copiedLabel ?? "Copied";
-
-		function onClick(): void {
-			const clipboard = globalThis.navigator?.clipboard;
-			if (clipboard === undefined) {
-				props.onError?.(new Error("Clipboard API not available"));
-				return;
-			}
-			clipboard
-				.writeText(terminal.output())
-				.then(() => {
-					copied(true);
-					props.onCopy?.();
-					if (timer !== undefined) clearTimeout(timer);
-					timer = setTimeout(() => copied(false), props.timeout ?? 2000);
-				})
-				.catch((reason: unknown) => {
-					props.onError?.(
-						reason instanceof Error ? reason : new Error(String(reason)),
-					);
-				});
-		}
-		onUnmount(() => {
-			if (timer !== undefined) clearTimeout(timer);
+		return CodeBlockCopyButton({
+			dataSlot: "terminal-copy-button",
+			value: terminal.output,
+			onCopy: props.onCopy,
+			onError: props.onError,
+			timeout: props.timeout,
+			label: props.label ?? "Copy output",
+			copiedLabel: props.copiedLabel,
+			variant: props.variant,
+			size: props.size,
+			class: props.class,
+			children: props.children,
 		});
-
-		const variant = props.variant ?? "ghost";
-		const size = props.size ?? "icon-xs";
-		return html`<button
-			type="button"
-			data-slot="terminal-copy-button"
-			data-variant="${variant}"
-			data-size="${size}"
-			data-copied="${() => (copied() ? "" : undefined)}"
-			aria-label="${() => (copied() ? copiedLabel : (props.label ?? "Copy output"))}"
-			class="${() => buttonVariants({ variant, size, class: read(props.class) })}"
-			@click="${onClick}"
-		>${props.children === undefined ? () => (copied() ? CheckIcon() : CopyIcon()) : slot(props.children)}</button><span
-			aria-live="polite"
-			class="sr-only"
-		>${() => (copied() ? copiedLabel : "")}</span>`;
 	},
 );
 
@@ -305,17 +278,15 @@ export const TerminalClearButton = component<TerminalClearButtonProps>(
 		const terminal = inject(TerminalContext);
 		const onClear = terminal.onClear;
 		if (onClear === undefined) return html``;
-		const variant = props.variant ?? "ghost";
-		const size = props.size ?? "icon-xs";
-		return html`<button
-			type="button"
-			data-slot="terminal-clear-button"
-			data-variant="${variant}"
-			data-size="${size}"
-			aria-label="${props.label ?? "Clear output"}"
-			class="${() => buttonVariants({ variant, size, class: read(props.class) })}"
-			@click="${() => onClear()}"
-		>${props.children === undefined ? Trash2Icon() : slot(props.children)}</button>`;
+		return Button({
+			dataSlot: "terminal-clear-button",
+			variant: props.variant ?? "ghost",
+			size: props.size ?? "icon-xs",
+			label: props.label ?? "Clear output",
+			class: props.class,
+			onClick: () => onClear(),
+			children: props.children ?? (() => Trash2Icon()),
+		});
 	},
 );
 

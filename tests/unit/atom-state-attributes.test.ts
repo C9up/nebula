@@ -1,7 +1,7 @@
-import { signal } from "@c9up/aurora";
+import { html, signal } from "@c9up/aurora";
 import { afterEach, describe, expect, it } from "vitest";
 import { Checkbox } from "../../src/atoms/Checkbox.js";
-import { Marker } from "../../src/atoms/Marker.js";
+import { Marker, MarkerContent, MarkerIcon } from "../../src/atoms/Marker.js";
 import { Switch } from "../../src/atoms/Switch.js";
 import { Toggle } from "../../src/atoms/Toggle.js";
 import { mount } from "./helpers.js";
@@ -114,6 +114,38 @@ describe("nebula > Marker layouts", () => {
 		expect(host.querySelectorAll("span.h-px")).toHaveLength(2);
 		const bare = show(Marker({}));
 		expect(bare.querySelectorAll("span.h-px")).toHaveLength(2);
+	});
+
+	it("takes shadcn's parts in place of label and icon", () => {
+		const host = show(
+			Marker({
+				dataSlot: "checkpoint",
+				children: html`${MarkerIcon({ children: "•" })}${MarkerContent({
+					class: "gap-2",
+					children: "Saved",
+				})}`,
+			}),
+		);
+		const marker = host.querySelector("[data-slot='checkpoint']");
+		expect(marker?.getAttribute("role")).toBe("status");
+		expect(
+			host
+				.querySelector("[data-slot='marker-icon']")
+				?.getAttribute("aria-hidden"),
+		).toBe("true");
+		const content = host.querySelector("[data-slot='marker-content']");
+		expect(content?.textContent).toBe("Saved");
+		expect(content?.classList.contains("gap-2")).toBe(true);
+		expect(host.querySelectorAll("span.h-px")).toHaveLength(0);
+	});
+
+	it("puts contentClass on the label's content", () => {
+		const host = show(Marker({ label: "Today", contentClass: "font-medium" }));
+		expect(
+			host
+				.querySelector("[data-slot='marker-content']")
+				?.classList.contains("font-medium"),
+		).toBe(true);
 	});
 
 	it("leaves the rules to the separator layout's pseudo-elements", () => {
