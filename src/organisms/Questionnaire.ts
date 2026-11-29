@@ -1,10 +1,10 @@
 /**
  * Questionnaire — a survey, one question per step.
  *
- * Composed rather than reimplemented: `RadioGroup`, `Checkbox`, `Input`,
- * `Textarea`, `Progress` and `Button` already exist, so this file is the state
- * machine over them — which question is showing, what has been answered, and
- * whether the reader may move on.
+ * Composed rather than reimplemented: `Input`, `Textarea` and `Progress`
+ * already exist, so this file is mostly the state machine over them — which
+ * question is showing, what has been answered, and whether the reader may move
+ * on. Choices are cards over native radios and checkboxes, as nova draws them.
  *
  * Three decisions worth stating, because each has an obvious wrong answer:
  *
@@ -24,16 +24,15 @@
  */
 
 import { component, html, signal } from "@c9up/aurora";
-import { Button } from "../atoms/Button.js";
-import { Checkbox } from "../atoms/Checkbox.js";
+import { buttonVariants } from "../atoms/Button.js";
 import { Input } from "../atoms/Input.js";
 import { Progress } from "../atoms/Progress.js";
 import { Textarea } from "../atoms/Textarea.js";
 import type { Child } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
+import { CheckIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
-import { RadioGroup, RadioGroupItem } from "../molecules/RadioGroup.js";
 
 export interface QuestionOption {
 	value: string;
@@ -191,7 +190,7 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 	return html`<section
 		data-slot="questionnaire"
 		aria-describedby="${counterId}"
-		class="${() => cn("flex w-full max-w-xl flex-col gap-6", read(props.class))}"
+		class="${() => cn("flex w-full min-w-0 flex-col gap-4", read(props.class))}"
 	>
 		${
 			props.showProgress === false
@@ -204,41 +203,67 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 					})}
 					<p
 						id="${counterId}"
+						data-slot="questionnaire-progress"
 						aria-live="polite"
-						class="text-muted-foreground text-xs tabular-nums"
+						class="min-h-[1lh] w-fit min-w-[14ch] text-xs font-medium text-muted-foreground tabular-nums"
 					>${() => (props.counterLabel ?? questionOf)(step() + 1, total)}</p>
 				</div>`
 		}
 
 		${() => renderQuestion()}
 
-		<div class="flex items-center justify-between gap-2">
-			${Button({
-				variant: "ghost",
-				disabled: () => step() === 0,
-				onClick: goBack,
-				children: props.backLabel ?? "Back",
-			})}
-			<div class="flex items-center gap-2">
-				${() =>
-					props.skippable === false || current()?.required === true
-						? null
-						: Button({
-								variant: "ghost",
-								onClick: skip,
-								children: props.skipLabel ?? "Skip",
-							})}
-				${Button({
-					onClick: advance,
-					children: () =>
-						isLast()
-							? (props.submitLabel ?? "Submit")
-							: (props.nextLabel ?? "Next"),
-				})}
-			</div>
+		<div
+			data-slot="questionnaire-actions"
+			class="grid min-h-11 w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 sm:min-h-8"
+		>
+			<button
+				type="button"
+				data-slot="questionnaire-previous"
+				data-size="default"
+				data-variant="outline"
+				?disabled="${() => step() === 0}"
+				class="${cn(
+					buttonVariants({ size: "default", variant: "outline" }),
+					"col-start-1 row-start-1 min-h-11 justify-self-start sm:min-h-0",
+				)}"
+				@click="${goBack}"
+			>${props.backLabel ?? "Back"}</button>
+			${() =>
+				props.skippable === false || current()?.required === true
+					? null
+					: html`<button
+							type="button"
+							data-slot="questionnaire-skip"
+							data-size="default"
+							data-variant="outline"
+							class="${cn(
+								buttonVariants({ size: "default", variant: "outline" }),
+								"col-start-2 row-start-1 min-h-11 justify-self-end sm:min-h-0",
+							)}"
+							@click="${skip}"
+						>${props.skipLabel ?? "Skip"}</button>`}
+			<button
+				type="button"
+				data-slot="${() => (isLast() ? "questionnaire-submit" : "questionnaire-next")}"
+				data-size="default"
+				data-variant="default"
+				class="${cn(
+					buttonVariants({ size: "default", variant: "default" }),
+					"col-start-3 row-start-1 min-h-11 justify-self-end sm:min-h-0",
+				)}"
+				@click="${advance}"
+			>${() =>
+				isLast()
+					? (props.submitLabel ?? "Submit")
+					: (props.nextLabel ?? "Next")}</button>
 		</div>
 	</section>`;
 
+	/**
+	 * One question as a `fieldset`: its `legend` names the choices as a group
+	 * for assistive technology. The prompt stays an `h2` inside the legend, so
+	 * heading navigation still lands on it.
+	 */
 	function renderQuestion(): Child {
 		const question = current();
 		if (question === undefined) return null;
@@ -246,28 +271,36 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 		const blocked = attempted() && !canAdvance();
 		const errorId = `${question.id}-required`;
 
-		return html`<div data-slot="questionnaire-question" class="flex flex-col gap-3">
-			<div class="flex flex-col gap-1">
-				<h2 class="text-lg font-medium">
-					${question.prompt}${
-						question.required === true
-							? html`<span aria-hidden="true" class="text-destructive"> *</span>`
-							: null
-					}
-				</h2>
-				${
-					question.description === undefined
-						? null
-						: html`<p class="text-muted-foreground text-sm">${question.description}</p>`
+		return html`<fieldset
+			data-slot="questionnaire-item"
+			class="flex min-w-0 flex-col gap-4 border-0 p-0 outline-none"
+		>
+			<legend
+				data-slot="questionnaire-title"
+				class="font-heading text-base leading-snug font-medium text-pretty [&:not(:has(~[data-slot=questionnaire-description]))]:mb-4"
+			><h2>
+				${question.prompt}${
+					question.required === true
+						? html`<span aria-hidden="true" class="text-destructive"> *</span>`
+						: null
 				}
-			</div>
+			</h2></legend>
+			${
+				question.description === undefined
+					? null
+					: html`<p
+							data-slot="questionnaire-description"
+							class="text-sm text-pretty text-muted-foreground"
+						>${question.description}</p>`
+			}
 			${renderControl(question, errorId, blocked)}
 			<p
 				id="${errorId}"
+				data-slot="questionnaire-error"
 				role="alert"
-				class="text-destructive text-sm empty:hidden"
+				class="mt-2 text-sm text-destructive empty:hidden"
 			>${blocked ? "This question needs an answer before you can continue." : ""}</p>
-		</div>`;
+		</fieldset>`;
 	}
 
 	function renderControl(
@@ -275,47 +308,14 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 		errorId: string,
 		blocked: boolean,
 	): Child {
-		if (isSingle(question)) {
-			return RadioGroup({
-				name: question.id,
-				value: () => asValue(answerOf(question)),
-				onValueChange: (value) => record(question, value),
-				children: () =>
-					question.options.map((option) =>
-						RadioGroupItem({
-							value: option.value,
-							children: option.label,
-							description: option.description,
-						}),
-					),
-			});
-		}
-
-		if (isMultiple(question)) {
-			return html`<div role="group" class="grid gap-3">
-				${question.options.map((option) => {
-					const id = uid("questionnaire-choice");
-					return html`<div class="flex items-start gap-3">
-						${Checkbox({
-							id,
-							name: question.id,
-							value: option.value,
-							checked: () => asSet(answerOf(question)).includes(option.value),
-							onCheckedChange: () => toggleChoice(question, option.value),
-						})}
-						<div class="grid gap-1 leading-none">
-							<label for="${id}" class="text-sm leading-none font-medium select-none"
-								>${option.label}</label
-							>
-							${
-								option.description === undefined
-									? null
-									: html`<p class="text-muted-foreground text-sm">${option.description}</p>`
-							}
-						</div>
-					</div>`;
-				})}
-			</div>`;
+		if (isSingle(question) || isMultiple(question)) {
+			const type = isSingle(question) ? "radio" : "checkbox";
+			return html`<div
+				data-slot="questionnaire-choices"
+				class="group/questionnaire-choices grid min-w-0 gap-2"
+			>${question.options.map((option) =>
+				renderChoice(question, option, type, errorId, blocked),
+			)}</div>`;
 		}
 
 		const shared = {
@@ -328,6 +328,95 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 		};
 		return question.multiline === true
 			? Textarea({ ...shared, rows: 4 })
-			: Input(shared);
+			: html`<div
+					data-slot="questionnaire-input-wrapper"
+					class="group/questionnaire-input relative w-full min-w-0"
+				>${Input({
+					...shared,
+					class: cn(
+						"h-8 min-h-11 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-[color,box-shadow,background-color] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 sm:min-h-0 md:text-sm dark:bg-input/30 dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
+						"selection:bg-primary selection:text-primary-foreground placeholder:text-muted-foreground",
+					),
+				})}</div>`;
+	}
+
+	/**
+	 * One option as a card: a native radio or checkbox stretched invisibly over
+	 * the whole card, so the card is the click target while the browser keeps
+	 * the input's keyboard model (arrows within a radio set, Space to toggle).
+	 */
+	function renderChoice(
+		question: Question,
+		option: QuestionOption,
+		type: "radio" | "checkbox",
+		errorId: string,
+		blocked: boolean,
+	): Child {
+		const descriptionId = uid("questionnaire-choice-description");
+		const checked = (): boolean =>
+			type === "radio"
+				? asValue(answerOf(question)) === option.value
+				: asSet(answerOf(question)).includes(option.value);
+		const describedBy = [
+			option.description === undefined ? undefined : descriptionId,
+			blocked ? errorId : undefined,
+		]
+			.filter((id) => id !== undefined)
+			.join(" ");
+
+		return html`<label
+			data-slot="questionnaire-choice"
+			data-type="${type}"
+			data-state="${() => (checked() ? "checked" : "unchecked")}"
+			data-invalid="${blocked ? "" : undefined}"
+			class="${cn(
+				"group/questionnaire-choice relative flex min-h-11 cursor-pointer items-start gap-2.5 rounded-lg border border-input bg-transparent px-3 py-2.5 text-start text-sm transition-colors outline-none select-none hover:bg-muted/50 has-[>input:focus-visible]:border-ring has-[>input:focus-visible]:ring-3 has-[>input:focus-visible]:ring-ring/50 data-invalid:border-destructive dark:bg-input/20 data-checked:border-primary/40 data-checked:bg-muted dark:data-checked:bg-muted",
+				"data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-50",
+			)}"
+		>
+			<input
+				data-slot="questionnaire-choice-input"
+				type="${type}"
+				name="${question.id}"
+				value="${option.value}"
+				.checked="${checked}"
+				aria-invalid="${blocked ? "true" : undefined}"
+				aria-describedby="${describedBy === "" ? undefined : describedBy}"
+				class="absolute inset-0 z-10 size-full cursor-pointer opacity-0"
+				@change="${() => {
+					if (type === "radio") record(question, option.value);
+					else toggleChoice(question, option.value);
+				}}"
+			/>
+			<span
+				aria-hidden="true"
+				data-slot="questionnaire-choice-indicator"
+				class="pointer-events-none relative flex size-4 shrink-0 translate-y-[--spacing(0.45)] items-center justify-center rounded-[4px] border border-input group-has-data-[slot=questionnaire-choice-description]/questionnaire-choice:translate-y-0.5 group-data-[type=radio]/questionnaire-choice:rounded-full group-data-checked/questionnaire-choice:border-primary group-data-checked/questionnaire-choice:bg-primary group-data-checked/questionnaire-choice:text-primary-foreground dark:bg-input/30 dark:group-data-checked/questionnaire-choice:bg-primary"
+			>
+				<span
+					data-slot="questionnaire-choice-indicator-dot"
+					class="hidden size-2 rounded-full bg-primary-foreground group-data-[type=checkbox]/questionnaire-choice:hidden group-data-checked/questionnaire-choice:block"
+				></span>
+				${CheckIcon({
+					class:
+						"hidden size-3.5 group-data-[type=radio]/questionnaire-choice:hidden group-data-checked/questionnaire-choice:block",
+				})}
+			</span>
+			<span
+				data-slot="questionnaire-choice-label"
+				class="flex min-w-0 flex-1 flex-col gap-0.5 leading-snug"
+			>
+				<span>${option.label}</span>
+				${
+					option.description === undefined
+						? null
+						: html`<span
+								id="${descriptionId}"
+								data-slot="questionnaire-choice-description"
+								class="text-muted-foreground"
+							>${option.description}</span>`
+				}
+			</span>
+		</label>`;
 	}
 });

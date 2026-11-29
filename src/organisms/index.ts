@@ -188,6 +188,7 @@ export {
 	DrawerContent,
 	type DrawerContentProps,
 	DrawerDescription,
+	type DrawerDirection,
 	DrawerFooter,
 	DrawerHeader,
 	DrawerOverlay,
@@ -286,6 +287,8 @@ export {
 } from "./Menubar.js";
 export {
 	MessageScroller,
+	MessageScrollerItem,
+	type MessageScrollerItemProps,
 	type MessageScrollerProps,
 } from "./MessageScroller.js";
 export {
@@ -392,6 +395,7 @@ export {
 	type SidebarInsetProps,
 	SidebarMenu,
 	SidebarMenuAction,
+	type SidebarMenuActionProps,
 	SidebarMenuBadge,
 	SidebarMenuButton,
 	type SidebarMenuButtonProps,

@@ -22,12 +22,14 @@ import { type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
 
+// The container is also shadcn's viewport, so it carries the viewport's
+// focus ring: a scrollable box is a tab stop in current browsers.
 export const scrollAreaClasses = cn(
-	"relative overflow-auto [scrollbar-width:thin] [scrollbar-color:var(--border)_transparent]",
+	"relative overflow-auto transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1",
+	"[scrollbar-width:thin] [scrollbar-color:var(--border)_transparent]",
 	"[&::-webkit-scrollbar]:w-2.5 [&::-webkit-scrollbar]:h-2.5",
 	"[&::-webkit-scrollbar-track]:bg-transparent",
 	"[&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:border-2 [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:bg-border [&::-webkit-scrollbar-thumb]:bg-clip-content",
-	"hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/40",
 );
 
 export interface ScrollAreaProps {

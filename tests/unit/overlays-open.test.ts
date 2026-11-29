@@ -664,6 +664,24 @@ describe("Combobox, CommandDialog and the date pickers", () => {
 		view.dispose();
 	});
 
+	it("marks the chosen option when the combobox opens again", () => {
+		const view = mount(
+			Combobox({
+				options: [
+					{ value: "a", label: "Apple" },
+					{ value: "b", label: "Banana" },
+				],
+				defaultValue: "b",
+			}),
+		);
+		clickTrigger("combobox-trigger");
+		const checked = [
+			...document.querySelectorAll<HTMLElement>("[role='option']"),
+		].map((option) => option.dataset.checked);
+		expect(checked).toEqual([undefined, "true"]);
+		view.dispose();
+	});
+
 	it("opens the command palette on its shortcut and toggles it shut", () => {
 		const view = mount(
 			CommandDialog({

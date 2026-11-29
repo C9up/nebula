@@ -18,13 +18,13 @@ import { type Reactive, read, readOr } from "../lib/props.js";
 import { styledDiv } from "../lib/styled.js";
 
 export const alertVariants = cva(
-	"relative grid w-full grid-cols-[0_1fr] items-start gap-y-0.5 rounded-lg border px-4 py-3 text-sm has-[>svg]:grid-cols-[calc(var(--spacing)*4)_1fr] has-[>svg]:gap-x-3 [&>svg]:size-4 [&>svg]:translate-y-0.5 [&>svg]:text-current",
+	"group/alert relative grid w-full gap-0.5 rounded-lg border px-2.5 py-2 text-left text-sm has-data-[slot=alert-action]:relative has-data-[slot=alert-action]:pr-18 has-[>svg]:grid-cols-[auto_1fr] has-[>svg]:gap-x-2 *:[svg]:row-span-2 *:[svg]:translate-y-0.5 *:[svg]:text-current *:[svg:not([class*='size-'])]:size-4",
 	{
 		variants: {
 			variant: {
 				default: "bg-card text-card-foreground",
 				destructive:
-					"text-destructive bg-card [&>svg]:text-current *:data-[slot=alert-description]:text-destructive/90",
+					"bg-card text-destructive *:data-[slot=alert-description]:text-destructive/90 *:[svg]:text-current",
 			},
 		},
 		defaultVariants: { variant: "default" },
@@ -49,10 +49,13 @@ export const Alert = component<AlertProps>((props) => {
 
 export const AlertTitle = styledDiv(
 	"alert-title",
-	"col-start-2 line-clamp-1 min-h-4 font-medium tracking-tight",
+	"font-medium group-has-[>svg]/alert:col-start-2 [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground",
 );
 
 export const AlertDescription = styledDiv(
 	"alert-description",
-	"text-muted-foreground col-start-2 grid justify-items-start gap-1 text-sm [&_p]:leading-relaxed",
+	"text-sm text-balance text-muted-foreground md:text-pretty [&_a]:underline [&_a]:underline-offset-3 [&_a]:hover:text-foreground [&_p:not(:last-child)]:mb-4",
 );
+
+/** A control pinned to the top-right corner, such as a dismiss button. */
+export const AlertAction = styledDiv("alert-action", "absolute top-2 right-2");

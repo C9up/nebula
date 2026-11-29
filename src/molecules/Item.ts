@@ -13,22 +13,24 @@
 
 import { component, html } from "@c9up/aurora";
 import { type Slot, slot } from "../lib/children.js";
+import { cn } from "../lib/cn.js";
 import { cva, type VariantProps } from "../lib/cva.js";
-import { type Reactive, read } from "../lib/props.js";
-import { styledDiv } from "../lib/styled.js";
+import { type Reactive, read, readOr } from "../lib/props.js";
+import { type StyledProps, styledDiv } from "../lib/styled.js";
 
 export const itemVariants = cva(
-	"group/item flex flex-wrap items-center rounded-md border border-transparent text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] [a&]:hover:bg-accent/50",
+	"group/item flex w-full flex-wrap items-center rounded-lg border text-sm transition-colors duration-100 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [a]:transition-colors [a]:hover:bg-muted",
 	{
 		variants: {
 			variant: {
-				default: "bg-transparent",
+				default: "border-transparent",
 				outline: "border-border",
-				muted: "bg-muted/50",
+				muted: "border-transparent bg-muted/50",
 			},
 			size: {
-				default: "gap-4 p-4",
-				sm: "gap-2.5 px-4 py-3",
+				default: "gap-2.5 px-3 py-2.5",
+				sm: "gap-2.5 px-3 py-2.5",
+				xs: "gap-2 px-2.5 py-2 in-data-[slot=dropdown-menu-content]:p-0",
 			},
 		},
 		defaultVariants: { variant: "default", size: "default" },
@@ -47,6 +49,8 @@ export interface ItemProps {
 export const Item = component<ItemProps>((props) => {
 	return html`<div
 		data-slot="item"
+		data-variant="${() => readOr(props.variant, "default")}"
+		data-size="${() => readOr(props.size, "default")}"
 		class="${() =>
 			itemVariants({
 				variant: read(props.variant),
@@ -58,32 +62,89 @@ export const Item = component<ItemProps>((props) => {
 
 export const ItemGroup = styledDiv(
 	"item-group",
-	"group/item-group flex flex-col",
+	"group/item-group flex w-full flex-col gap-4 has-data-[size=sm]:gap-2.5 has-data-[size=xs]:gap-2",
 );
 
-export const ItemMedia = styledDiv(
-	"item-media",
-	"flex shrink-0 items-center justify-center gap-2 [&_svg:not([class*='size-'])]:size-4",
+export const itemMediaVariants = cva(
+	"flex shrink-0 items-center justify-center gap-2 group-has-data-[slot=item-description]/item:translate-y-0.5 group-has-data-[slot=item-description]/item:self-start [&_svg]:pointer-events-none",
+	{
+		variants: {
+			variant: {
+				default: "bg-transparent",
+				icon: "[&_svg:not([class*='size-'])]:size-4",
+				image:
+					"size-10 overflow-hidden rounded-sm group-data-[size=sm]/item:size-8 group-data-[size=xs]/item:size-6 [&_img]:size-full [&_img]:object-cover",
+			},
+		},
+		defaultVariants: { variant: "default" },
+	},
 );
+
+export type ItemMediaVariants = VariantProps<typeof itemMediaVariants>;
+
+export interface ItemMediaProps extends StyledProps {
+	/** `"icon"` sizes an icon, `"image"` crops a picture to a square. */
+	variant?: ItemMediaVariants["variant"];
+}
+
+export const ItemMedia = component<ItemMediaProps>((props) => {
+	const variant = props.variant ?? "default";
+	return html`<div
+		data-slot="item-media"
+		data-variant="${variant}"
+		id="${props.id}"
+		class="${() => itemMediaVariants({ variant, class: read(props.class) })}"
+	>${slot(props.children)}</div>`;
+});
 
 export const ItemContent = styledDiv(
 	"item-content",
-	"flex flex-1 flex-col gap-1 [&+[data-slot=item-content]]:flex-none min-w-0",
+	"flex flex-1 flex-col gap-1 group-data-[size=xs]/item:gap-0 [&+[data-slot=item-content]]:flex-none min-w-0",
 );
 
 export const ItemTitle = styledDiv(
 	"item-title",
-	"flex w-fit items-center gap-2 text-sm leading-snug font-medium",
+	"line-clamp-1 flex w-fit items-center gap-2 text-sm leading-snug font-medium underline-offset-4",
 );
 
 export const ItemDescription = styledDiv(
 	"item-description",
-	"text-muted-foreground line-clamp-2 text-sm leading-normal font-normal text-balance",
+	"line-clamp-2 text-left text-sm leading-normal font-normal text-muted-foreground group-data-[size=xs]/item:text-xs [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
 );
 
 export const ItemActions = styledDiv("item-actions", "flex items-center gap-2");
 
-export const ItemSeparator = styledDiv(
-	"item-separator",
-	"bg-border my-0 h-px w-full",
+/** A full-width row above the media and content. */
+export const ItemHeader = styledDiv(
+	"item-header",
+	"flex basis-full items-center justify-between gap-2",
+);
+
+/** A full-width row under the media and content. */
+export const ItemFooter = styledDiv(
+	"item-footer",
+	"flex basis-full items-center justify-between gap-2",
+);
+
+export interface ItemSeparatorProps {
+	/** Rendered inside the line; normally left empty. */
+	children?: Slot;
+	class?: Reactive<string>;
+	id?: string;
+}
+
+/** A horizontal rule between items, drawn like a `Separator`. */
+export const ItemSeparator = component<ItemSeparatorProps>(
+	(props) => html`<div
+		data-slot="item-separator"
+		id="${props.id}"
+		data-orientation="horizontal"
+		role="none"
+		class="${() =>
+			cn(
+				"shrink-0 bg-border data-horizontal:h-px data-horizontal:w-full data-vertical:w-px data-vertical:self-stretch",
+				"my-2",
+				read(props.class),
+			)}"
+	>${slot(props.children)}</div>`,
 );

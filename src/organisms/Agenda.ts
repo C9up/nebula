@@ -901,7 +901,7 @@ export const Agenda = component<AgendaProps>((props) => {
 			return html`<button
 				type="button"
 				data-slot="agenda-range-label"
-				class="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 pointer-events-auto block max-w-full truncate rounded px-1 pt-0.5 text-left text-[0.7rem] outline-none focus-visible:ring-[3px]"
+				class="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 pointer-events-auto block max-w-full truncate rounded px-1 pt-0.5 text-left text-[0.7rem] outline-none focus-visible:ring-3"
 				@click="${() => props.onRangeActivate?.(range())}"
 			>${r.label}</button>`;
 		};
@@ -967,8 +967,8 @@ export const Agenda = component<AgendaProps>((props) => {
 			?hidden="${() => !placed()}"
 			class="${() =>
 				cn(
-					"group absolute z-10 cursor-default overflow-hidden rounded-md border border-l-4 px-1.5 py-0.5 text-xs leading-tight shadow-xs outline-none select-none",
-					"focus-visible:ring-ring/50 focus-visible:z-30 focus-visible:ring-[3px]",
+					"group absolute z-10 cursor-default overflow-hidden rounded-md border border-l-4 px-1.5 py-0.5 text-xs leading-tight outline-none select-none",
+					"focus-visible:ring-ring/50 focus-visible:z-30 focus-visible:ring-3",
 					EVENT_TONES[event().tone ?? "default"],
 					event().movable === true ? "cursor-grab touch-none" : "",
 					held() === null

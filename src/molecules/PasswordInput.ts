@@ -25,7 +25,12 @@ import { EyeIcon, EyeOffIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { accessor, type Reactive, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "./InputGroup.js";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupInput,
+	inputGroupButtonVariants,
+} from "./InputGroup.js";
 
 export interface PasswordInputProps
 	extends Omit<InputProps, "type" | "autocomplete" | "class"> {
@@ -101,7 +106,6 @@ export const PasswordInput = component<PasswordInputProps>((props) => {
 			class: inputClass,
 		})}${InputGroupAddon({
 			align: "inline-end",
-			class: "-mr-2",
 			children: html`<button
 				type="button"
 				data-slot="password-input-toggle"
@@ -112,7 +116,10 @@ export const PasswordInput = component<PasswordInputProps>((props) => {
 						? readOr(hideLabel, "Hide password")
 						: readOr(showLabel, "Show password")}"
 				?disabled="${accessor(field.disabled, false)}"
-				class="${cn(buttonVariants({ variant: "ghost", size: "icon" }), "size-7 shadow-none")}"
+				class="${cn(
+					buttonVariants({ variant: "ghost" }),
+					inputGroupButtonVariants({ size: "icon-xs" }),
+				)}"
 				@mousedown="${(event: MouseEvent) => event.preventDefault()}"
 				@click="${toggle}"
 			>${() => (visible.current() ? EyeOffIcon() : EyeIcon())}</button>`,

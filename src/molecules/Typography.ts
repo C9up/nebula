@@ -24,7 +24,7 @@ export const H1 = component<TypographyProps>((props) => {
 		id="${props.id}"
 		class="${() =>
 			cn(
-				"scroll-m-20 text-4xl font-extrabold tracking-tight text-balance",
+				"scroll-m-20 font-heading text-4xl font-extrabold tracking-tight text-balance",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</h1>`;
@@ -35,7 +35,7 @@ export const H2 = component<TypographyProps>((props) => {
 		id="${props.id}"
 		class="${() =>
 			cn(
-				"scroll-m-20 border-b pb-2 text-3xl font-semibold tracking-tight first:mt-0",
+				"scroll-m-20 border-b pb-2 font-heading text-3xl font-semibold tracking-tight first:mt-0",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</h2>`;
@@ -44,14 +44,14 @@ export const H2 = component<TypographyProps>((props) => {
 export const H3 = component<TypographyProps>((props) => {
 	return html`<h3
 		id="${props.id}"
-		class="${() => cn("scroll-m-20 text-2xl font-semibold tracking-tight", read(props.class))}"
+		class="${() => cn("scroll-m-20 font-heading text-2xl font-semibold tracking-tight", read(props.class))}"
 	>${slot(props.children)}</h3>`;
 });
 
 export const H4 = component<TypographyProps>((props) => {
 	return html`<h4
 		id="${props.id}"
-		class="${() => cn("scroll-m-20 text-xl font-semibold tracking-tight", read(props.class))}"
+		class="${() => cn("scroll-m-20 font-heading text-xl font-semibold tracking-tight", read(props.class))}"
 	>${slot(props.children)}</h4>`;
 });
 

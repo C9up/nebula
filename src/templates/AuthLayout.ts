@@ -26,11 +26,13 @@ export interface AuthLayoutProps {
 }
 
 export const AuthLayout = component<AuthLayoutProps>((props) => {
+	// The surface, header and type are Card's, written out so the card keeps
+	// its own `data-slot` and the title stays the page's `h1`.
 	return html`<div
 		data-slot="auth-layout"
 		class="${() =>
 			cn(
-				"bg-muted/40 flex min-h-svh flex-col items-center justify-center gap-6 p-6 md:p-10",
+				"flex min-h-svh flex-col items-center justify-center gap-6 bg-muted p-6 md:p-10",
 				read(props.class),
 			)}"
 	>
@@ -38,26 +40,32 @@ export const AuthLayout = component<AuthLayoutProps>((props) => {
 			${
 				props.brand === undefined
 					? null
-					: html`<div class="flex justify-center">${slot(props.brand)}</div>`
+					: html`<div class="flex items-center gap-2 self-center font-medium">${slot(props.brand)}</div>`
 			}
 			<div
 				data-slot="auth-card"
-				class="bg-card text-card-foreground flex flex-col gap-6 rounded-xl border p-6 shadow-sm"
+				class="group/card flex flex-col gap-(--card-spacing) overflow-hidden rounded-xl bg-card py-(--card-spacing) text-sm text-card-foreground ring-1 ring-foreground/10 [--card-spacing:--spacing(4)]"
 			>
-				<div class="flex flex-col gap-1.5 text-center">
-					<h1 class="text-xl leading-none font-semibold">${props.title}</h1>
+				<div class="${cn(
+					"group/card-header @container/card-header grid auto-rows-min items-start gap-1 rounded-t-xl px-(--card-spacing) has-data-[slot=card-description]:grid-rows-[auto_auto]",
+					"text-center",
+				)}">
+					<h1 class="${cn("font-heading text-base leading-snug font-medium", "text-xl")}">${props.title}</h1>
 					${
 						props.description === undefined
 							? null
-							: html`<p class="text-muted-foreground text-sm">${props.description}</p>`
+							: html`<p data-slot="card-description" class="text-sm text-muted-foreground">${props.description}</p>`
 					}
 				</div>
-				${slot(props.children)}
+				<div class="px-(--card-spacing)">${slot(props.children)}</div>
 			</div>
 			${
 				props.footer === undefined
 					? null
-					: html`<div class="text-muted-foreground text-center text-sm">
+					: html`<div class="${cn(
+							"text-left text-sm leading-normal font-normal text-muted-foreground [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
+							"px-6 text-center",
+						)}">
 						${slot(props.footer)}
 					</div>`
 			}

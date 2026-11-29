@@ -13,7 +13,7 @@
  */
 
 import { component, html } from "@c9up/aurora";
-import { buttonVariants } from "../atoms/Button.js";
+import { type ButtonVariants, buttonVariants } from "../atoms/Button.js";
 import { type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import {
@@ -125,7 +125,7 @@ export const Pagination = component<PaginationNavProps>(
 export const PaginationContent = component<PaginationProps>(
 	(props) => html`<ul
 		data-slot="pagination-content"
-		class="${() => cn("flex flex-row items-center gap-1", read(props.class))}"
+		class="${() => cn("flex items-center gap-0.5", read(props.class))}"
 	>${slot(props.children)}</ul>`,
 );
 
@@ -140,7 +140,8 @@ export interface PaginationLinkProps {
 	href?: string;
 	/** The page the user is on. Carries `aria-current="page"`. */
 	isActive?: Reactive<boolean>;
-	size?: "default" | "icon";
+	/** A Button size. Default `"icon"`, a square page number. */
+	size?: ButtonVariants["size"];
 	disabled?: Reactive<boolean>;
 	onSelect?: (event: MouseEvent) => void;
 	"aria-label"?: string;
@@ -203,8 +204,8 @@ export const PaginationPrevious = component<PaginationStepProps>((props) =>
 		...props,
 		size: "default",
 		"aria-label": props["aria-label"] ?? paginationLabels.previousPage,
-		class: () => cn("gap-1 px-2.5 sm:pl-2.5", read(props.class)),
-		children: html`${ChevronLeftIcon({})}<span class="hidden sm:block">${slot(props.children ?? paginationLabels.previous)}</span>`,
+		class: () => cn("pl-1.5!", read(props.class)),
+		children: html`${ChevronLeftIcon({ class: "rtl:rotate-180" })}<span class="hidden sm:block">${slot(props.children ?? paginationLabels.previous)}</span>`,
 	}),
 );
 
@@ -213,8 +214,8 @@ export const PaginationNext = component<PaginationStepProps>((props) =>
 		...props,
 		size: "default",
 		"aria-label": props["aria-label"] ?? paginationLabels.nextPage,
-		class: () => cn("gap-1 px-2.5 sm:pr-2.5", read(props.class)),
-		children: html`<span class="hidden sm:block">${slot(props.children ?? paginationLabels.next)}</span>${ChevronRightIcon({})}`,
+		class: () => cn("pr-1.5!", read(props.class)),
+		children: html`<span class="hidden sm:block">${slot(props.children ?? paginationLabels.next)}</span>${ChevronRightIcon({ class: "rtl:rotate-180" })}`,
 	}),
 );
 
@@ -229,6 +230,10 @@ export const PaginationEllipsis = component<PaginationEllipsisProps>(
 	(props) => html`<span
 		data-slot="pagination-ellipsis"
 		aria-hidden="true"
-		class="${() => cn("flex size-9 items-center justify-center", read(props.class))}"
-	>${MoreHorizontalIcon({ class: "size-4" })}<span class="sr-only">${props.label ?? paginationLabels.morePages}</span></span>`,
+		class="${() =>
+			cn(
+				"flex size-8 items-center justify-center [&_svg:not([class*='size-'])]:size-4",
+				read(props.class),
+			)}"
+	>${MoreHorizontalIcon()}<span class="sr-only">${props.label ?? paginationLabels.morePages}</span></span>`,
 );

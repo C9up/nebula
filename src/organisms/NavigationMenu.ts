@@ -39,7 +39,6 @@ import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { ChevronDownIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
-import { slideInFromSide, zoomInOut } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 
@@ -47,7 +46,17 @@ const OPEN_DELAY_MS = 150;
 const CLOSE_DELAY_MS = 250;
 
 export const triggerClasses =
-	"group bg-background hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground focus-visible:ring-ring/50 data-[state=open]:bg-accent/50 inline-flex h-9 w-max items-center justify-center gap-1 rounded-md px-4 py-2 text-sm font-medium transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:outline-1 disabled:pointer-events-none disabled:opacity-50";
+	"group/navigation-menu-trigger inline-flex h-9 w-max items-center justify-center rounded-lg px-2.5 py-1.5 text-sm font-medium transition-all outline-none hover:bg-muted focus:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-1 disabled:pointer-events-none disabled:opacity-50 data-popup-open:bg-muted/50 data-popup-open:hover:bg-muted data-open:bg-muted/50 data-open:hover:bg-muted data-open:focus:bg-muted";
+
+/**
+ * NAMED DEVIATION — the panel is the viewport. Radix draws every panel into
+ * one viewport under the bar; here `floatingSurface` portals a single panel,
+ * so it takes nova's viewport look and motion (a 90% zoom) together with the
+ * content's padding. The content's `data-motion` slides between panels are
+ * not reproduced: switching triggers swaps the panel's contents in place.
+ */
+const panelClasses =
+	"z-50 origin-(--nebula-transform-origin) overflow-hidden rounded-lg bg-popover p-1 text-popover-foreground shadow ring-1 ring-foreground/10 duration-100 outline-hidden data-open:animate-in data-open:zoom-in-90 data-closed:animate-out data-closed:zoom-out-90 **:data-[slot=navigation-menu-link]:focus:ring-0 **:data-[slot=navigation-menu-link]:focus:outline-none motion-reduce:animate-none";
 
 interface PanelRegistration {
 	readonly triggerId: string;
@@ -169,7 +178,7 @@ export const NavigationMenuList = component<NavigationMenuListProps>(
 		data-slot="navigation-menu-list"
 		class="${() =>
 			cn(
-				"group flex flex-1 list-none items-center justify-center gap-1",
+				"group flex flex-1 list-none items-center justify-center gap-0",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</ul>`,
@@ -232,7 +241,7 @@ export const NavigationMenuTrigger = component<NavigationMenuTriggerProps>(
 			aria-expanded="${() => (open() ? "true" : "false")}"
 			aria-controls="${() => (open() ? menu.contentId : undefined)}"
 			data-state="${() => (open() ? "open" : "closed")}"
-			class="${() => cn(triggerClasses, read(props.class))}"
+			class="${() => cn(triggerClasses, "group", read(props.class))}"
 			@click="${() =>
 				open() ? menu.close() : menu.scheduleOpen(item.index, true)}"
 			@pointerenter="${() => menu.scheduleOpen(item.index, false)}"
@@ -240,7 +249,7 @@ export const NavigationMenuTrigger = component<NavigationMenuTriggerProps>(
 			@keydown="${onKeyDown}"
 		>${slot(props.children)}${ChevronDownIcon({
 			class:
-				"relative top-px size-3 transition-transform duration-200 group-data-[state=open]:rotate-180",
+				"relative top-px ml-1 size-3 transition duration-300 group-data-popup-open/navigation-menu-trigger:rotate-180 group-data-open/navigation-menu-trigger:rotate-180",
 		})}</button>`;
 	},
 );
@@ -280,7 +289,7 @@ export const NavigationMenuLink = component<NavigationMenuLinkProps>(
 			aria-current="${() => (read(props.active) === true ? "page" : undefined)}"
 			class="${() =>
 				cn(
-					"hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground focus-visible:ring-ring/50 data-[active=true]:bg-accent/50 data-[active=true]:focus:bg-accent data-[active=true]:hover:bg-accent flex flex-col gap-1 rounded-sm p-2 text-sm transition-all outline-none focus-visible:ring-[3px] focus-visible:outline-1 [&_svg:not([class*='size-'])]:size-4",
+					"flex items-center gap-2 rounded-lg p-2 text-sm transition-all outline-none hover:bg-muted focus:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-1 in-data-[slot=navigation-menu-content]:rounded-md data-active:bg-muted/50 data-active:hover:bg-muted data-active:focus:bg-muted [&_svg:not([class*='size-'])]:size-4",
 					read(props.class),
 				)}"
 			@pointerenter="${() => {
@@ -330,10 +339,10 @@ export const NavigationMenuIndicator = component<NavigationMenuIndicatorProps>(
 			data-state="${() => (menu.openIndex() === -1 ? "hidden" : "visible")}"
 			class="${() =>
 				cn(
-					"top-full z-[1] flex h-1.5 items-end justify-center overflow-hidden data-[state=hidden]:animate-out data-[state=hidden]:fade-out data-[state=visible]:animate-in data-[state=visible]:fade-in",
+					"top-full z-1 flex h-1.5 items-end justify-center overflow-hidden data-[state=hidden]:animate-out data-[state=hidden]:fade-out data-[state=visible]:animate-in data-[state=visible]:fade-in",
 					read(props.class),
 				)}"
-		><div class="bg-border relative top-[60%] h-2 w-2 rotate-45 rounded-tl-sm shadow-md"></div></div>`;
+		><div class="relative top-[60%] h-2 w-2 rotate-45 rounded-tl-sm bg-border shadow-md"></div></div>`;
 	},
 );
 
@@ -350,12 +359,7 @@ function renderPanel(
 	return html`<div
 		data-slot="navigation-menu-content"
 		id="${contentId}"
-		class="${cn(
-			"bg-popover text-popover-foreground z-50 origin-(--nebula-transform-origin) rounded-md border p-4 shadow-md outline-hidden",
-			zoomInOut,
-			slideInFromSide,
-			read(entry?.panelClass),
-		)}"
+		class="${cn(panelClasses, read(entry?.panelClass))}"
 		@pointerenter="${() => handlers.enter()}"
 		@pointerleave="${() => handlers.leave()}"
 	>${entry?.body}</div>`;

@@ -39,7 +39,7 @@ export interface MessageScrollerProps {
 	children?: Slot;
 	/** Announced as the log's name. */
 	label?: string;
-	/** Label for the catch-up button. Default `"Jump to latest"`. */
+	/** The catch-up button's accessible name. Default `"Jump to latest"`. */
 	jumpLabel?: string;
 	class?: Reactive<string>;
 }
@@ -48,6 +48,8 @@ export const MessageScroller = component<MessageScrollerProps>((props) => {
 	const viewportId = uid("message-scroller");
 	const contentId = uid("message-scroller-content");
 	const pinned = signal(true);
+	/** True while a smooth scroll to the end runs, to fade the scrollbar. */
+	const autoscrolling = signal(false);
 
 	function viewport(): HTMLElement | null {
 		return document.getElementById(viewportId);
@@ -67,12 +69,19 @@ export const MessageScroller = component<MessageScrollerProps>((props) => {
 			behavior: smooth ? "smooth" : "auto",
 		});
 		pinned(true);
+		if (smooth && !isAtBottom(element)) autoscrolling(true);
 	}
 
 	function onScroll(): void {
 		const element = viewport();
 		if (element === null) return;
-		pinned(isAtBottom(element));
+		const atBottom = isAtBottom(element);
+		pinned(atBottom);
+		if (atBottom) autoscrolling(false);
+	}
+
+	function onScrollEnd(): void {
+		autoscrolling(false);
 	}
 
 	/**
@@ -94,6 +103,8 @@ export const MessageScroller = component<MessageScrollerProps>((props) => {
 		if (element === null) return;
 
 		element.addEventListener("scroll", onScroll, { passive: true });
+		// A smooth scroll the reader interrupts never reaches the bottom.
+		element.addEventListener("scrollend", onScrollEnd, { passive: true });
 		// Start at the newest message, without animating there.
 		scrollToBottom(false);
 
@@ -106,12 +117,17 @@ export const MessageScroller = component<MessageScrollerProps>((props) => {
 
 	onUnmount(() => {
 		viewport()?.removeEventListener("scroll", onScroll);
+		viewport()?.removeEventListener("scrollend", onScrollEnd);
 		observer?.disconnect();
 	});
 
 	return html`<div
 		data-slot="message-scroller"
-		class="${() => cn("relative flex min-h-0 flex-col", read(props.class))}"
+		class="${() =>
+			cn(
+				"group/message-scroller relative flex size-full min-h-0 flex-col overflow-hidden",
+				read(props.class),
+			)}"
 	>
 		<div
 			data-slot="message-scroller-viewport"
@@ -120,26 +136,51 @@ export const MessageScroller = component<MessageScrollerProps>((props) => {
 			aria-live="polite"
 			aria-label="${props.label ?? "Conversation"}"
 			tabindex="0"
-			class="min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none [scrollbar-width:thin]"
+			data-autoscrolling="${() => (autoscrolling() ? "" : undefined)}"
+			class="size-full min-h-0 min-w-0 scroll-fade-b scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-content data-autoscrolling:scrollbar-thumb-transparent data-autoscrolling:scrollbar-track-transparent data-pending-scroll:invisible"
 		>
 			<div
 				data-slot="message-scroller-content"
 				id="${contentId}"
-				class="flex flex-col gap-4 p-4"
+				class="flex h-max min-h-full flex-col gap-6"
 			>${slot(props.children)}</div>
 		</div>
 		<button
 			type="button"
 			data-slot="message-scroller-jump"
+			data-direction="end"
+			data-variant="secondary"
+			data-size="icon-sm"
+			data-active="${() => (pinned() ? "false" : "true")}"
 			?hidden="${() => pinned()}"
 			class="${cn(
-				buttonVariants({ variant: "secondary", size: "sm" }),
-				"absolute inset-x-0 bottom-3 mx-auto w-fit gap-1 rounded-full shadow-md",
+				buttonVariants({ variant: "secondary", size: "icon-sm" }),
+				"absolute inset-s-1/2 -translate-x-1/2 border-border bg-background text-foreground transition-[translate,scale,opacity] duration-200 hover:bg-muted hover:text-foreground data-[active=false]:pointer-events-none data-[active=false]:scale-95 data-[active=false]:opacity-0 data-[active=false]:duration-400 data-[active=false]:ease-[cubic-bezier(0.7,0,0.84,0)] data-[active=true]:translate-y-0 data-[active=true]:scale-100 data-[active=true]:opacity-100 data-[active=true]:ease-[cubic-bezier(0.23,1,0.32,1)] data-[direction=end]:bottom-4 data-[direction=end]:data-[active=false]:translate-y-full data-[direction=start]:top-4 data-[direction=start]:data-[active=false]:-translate-y-full rtl:translate-x-1/2 data-[direction=start]:[&_svg]:rotate-180",
 			)}"
 			@click="${() => scrollToBottom(true)}"
 		>
-			${ChevronDownIcon({ class: "size-4" })}
-			${props.jumpLabel ?? "Jump to latest"}
+			${ChevronDownIcon()}
+			<span class="sr-only">${props.jumpLabel ?? "Jump to latest"}</span>
 		</button>
 	</div>`;
 });
+
+export interface MessageScrollerItemProps {
+	children?: Slot;
+	class?: Reactive<string>;
+}
+
+/**
+ * One turn in the log. `content-visibility: auto` lets the browser skip
+ * laying out turns far off screen, which keeps a long conversation cheap.
+ */
+export const MessageScrollerItem = component<MessageScrollerItemProps>(
+	(props) => html`<div
+		data-slot="message-scroller-item"
+		class="${() =>
+			cn(
+				"min-w-0 shrink-0 [contain-intrinsic-size:auto_10rem] [content-visibility:auto]",
+				read(props.class),
+			)}"
+	>${slot(props.children)}</div>`,
+);

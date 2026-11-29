@@ -37,6 +37,7 @@
     },
     "./registry.json": "./registry.json",
     "./theme.css": "./theme.css",
+    "./shadcn.css": "./shadcn.css",
     "./nebula.css": "./nebula.css",
     "./package.json": "./package.json",
     "./configure": {
@@ -101,6 +102,7 @@
     "stubs",
     "nebula.css",
     "registry.json",
+    "shadcn.css",
     "src",
     "theme.css"
   ],
@@ -138,6 +140,7 @@
       },
       "./registry.json": "./registry.json",
       "./theme.css": "./theme.css",
+      "./shadcn.css": "./shadcn.css",
       "./nebula.css": "./nebula.css",
       "./package.json": "./package.json",
       "./configure": {

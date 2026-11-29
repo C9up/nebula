@@ -25,9 +25,8 @@
 import { component, html, onMount, type TemplateResult } from "@c9up/aurora";
 import type { Child } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
-import { CheckIcon, ChevronRightIcon, DotIcon } from "../lib/icons.js";
+import { CheckIcon, ChevronRightIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
-import { zoomInOut } from "../lib/motion.js";
 import { dismissable } from "./dismissable.js";
 import { autoPosition } from "./floating.js";
 import { focusSilently } from "./focusable.js";
@@ -92,50 +91,106 @@ export type MenuEntry =
 // ─── classes ─────────────────────────────────────────────────────────
 
 /**
- * Upstream's class strings, shared by the three menus built on this module.
+ * Upstream's class strings for one kind of menu.
  *
- * shadcn repeats them in `dropdown-menu.tsx`, `context-menu.tsx` and
- * `menubar.tsx` because each file is copied on its own. Here all three already
- * depend on this module, and the registry copies it with them, so repeating
- * the strings would only be three places to update when one of them changes.
+ * shadcn's three menu files differ in small ways (the menubar's marks sit on
+ * the left, its label is not muted, a context submenu has a border), and each
+ * row's `group/<kind>-item` name has to match its shortcut's `group-focus/…`.
+ * So each kind gets its own literal set rather than one shared string.
  *
- * `--nebula-available-height` and `--nebula-transform-origin` stand in for
- * Radix's per-component custom properties; `autoPosition` writes both.
+ * `--nebula-available-height`, `--nebula-anchor-width` and
+ * `--nebula-transform-origin` stand in for Radix's per-component custom
+ * properties; `autoPosition` writes all three. `outline-none` on the panels
+ * and `motion-reduce:animate-none` are ours: the panel takes focus, and
+ * reduced motion closes at once.
  */
-export const menuPanelClasses =
-	"bg-popover text-popover-foreground z-50 max-h-(--nebula-available-height) min-w-[8rem] origin-(--nebula-transform-origin) overflow-x-hidden overflow-y-auto rounded-md border p-1 shadow-md outline-none";
+export interface MenuClasses {
+	readonly panel: string;
+	readonly subPanel: string;
+	readonly item: string;
+	readonly checkboxItem: string;
+	readonly radioItem: string;
+	readonly indicator: string;
+	readonly label: string;
+	readonly separator: string;
+	readonly shortcut: string;
+	readonly subTrigger: string;
+	readonly subTriggerIcon: string;
+}
 
-/** A submenu panel: no height cap, a deeper shadow. */
-export const menuSubPanelClasses =
-	"bg-popover text-popover-foreground z-50 min-w-[8rem] origin-(--nebula-transform-origin) overflow-hidden rounded-md border p-1 shadow-lg outline-none";
+export const dropdownMenuClasses: MenuClasses = {
+	panel:
+		"z-50 max-h-(--nebula-available-height) w-(--nebula-anchor-width) min-w-32 origin-(--nebula-transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:overflow-hidden data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 outline-none motion-reduce:animate-none",
+	subPanel:
+		"z-50 min-w-[96px] origin-(--nebula-transform-origin) overflow-hidden rounded-lg bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 outline-none motion-reduce:animate-none",
+	item: "group/dropdown-menu-item relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground data-inset:pl-7 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive dark:data-[variant=destructive]:focus:bg-destructive/20 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-[variant=destructive]:*:[svg]:text-destructive",
+	checkboxItem:
+		"relative flex cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+	radioItem:
+		"relative flex cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+	indicator:
+		"pointer-events-none absolute right-2 flex items-center justify-center",
+	label:
+		"px-1.5 py-1 text-xs font-medium text-muted-foreground data-inset:pl-7",
+	separator: "-mx-1 my-1 h-px bg-border",
+	shortcut:
+		"ml-auto text-xs tracking-widest text-muted-foreground group-focus/dropdown-menu-item:text-accent-foreground",
+	subTrigger:
+		"flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground data-inset:pl-7 data-open:bg-accent data-open:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+	subTriggerIcon: "rtl:rotate-180 ml-auto",
+};
 
-export const menuItemClasses =
-	"relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[inset]:pl-8 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive dark:data-[variant=destructive]:focus:bg-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground data-[variant=destructive]:*:[svg]:text-destructive!";
+export const contextMenuClasses: MenuClasses = {
+	panel:
+		"z-50 max-h-(--nebula-available-height) min-w-36 origin-(--nebula-transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 outline-none motion-reduce:animate-none",
+	subPanel:
+		"z-50 min-w-32 origin-(--nebula-transform-origin) overflow-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 outline-none motion-reduce:animate-none",
+	item: "group/context-menu-item relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-inset:pl-7 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive dark:data-[variant=destructive]:focus:bg-destructive/20 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 focus:*:[svg]:text-accent-foreground data-[variant=destructive]:*:[svg]:text-destructive",
+	checkboxItem:
+		"relative flex cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+	radioItem:
+		"relative flex cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+	indicator: "pointer-events-none absolute right-2",
+	label:
+		"px-1.5 py-1 text-xs font-medium text-muted-foreground data-inset:pl-7",
+	separator: "-mx-1 my-1 h-px bg-border",
+	shortcut:
+		"ml-auto text-xs tracking-widest text-muted-foreground group-focus/context-menu-item:text-accent-foreground",
+	subTrigger:
+		"flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-inset:pl-7 data-open:bg-accent data-open:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+	subTriggerIcon: "rtl:rotate-180 ml-auto",
+};
 
-/** Checkbox and radio rows: the same, indented to leave room for the mark. */
-export const menuCheckItemClasses =
-	"relative flex cursor-default items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
+/**
+ * nova's menubar panel has no exit classes: it closes at once, which
+ * `floatingSurface` handles as a part with no animation.
+ */
+export const menubarClasses: MenuClasses = {
+	panel:
+		"z-50 min-w-36 origin-(--nebula-transform-origin) overflow-hidden rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 outline-none motion-reduce:animate-none",
+	subPanel:
+		"z-50 min-w-32 origin-(--nebula-transform-origin) overflow-hidden rounded-lg bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 outline-none motion-reduce:animate-none",
+	item: "group/menubar-item relative flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground not-data-[variant=destructive]:focus:**:text-accent-foreground data-inset:pl-7 data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive dark:data-[variant=destructive]:focus:bg-destructive/20 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-[variant=destructive]:*:[svg]:text-destructive!",
+	checkboxItem:
+		"relative flex cursor-default items-center gap-1.5 rounded-md py-1 pr-1.5 pl-7 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0",
+	radioItem:
+		"relative flex cursor-default items-center gap-1.5 rounded-md py-1 pr-1.5 pl-7 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground focus:**:text-accent-foreground data-inset:pl-7 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+	indicator:
+		"pointer-events-none absolute left-1.5 flex size-4 items-center justify-center [&_svg:not([class*='size-'])]:size-4",
+	label: "px-1.5 py-1 text-sm font-medium data-inset:pl-7",
+	separator: "-mx-1 my-1 h-px bg-border",
+	shortcut:
+		"ml-auto text-xs tracking-widest text-muted-foreground group-focus/menubar-item:text-accent-foreground",
+	subTrigger:
+		"flex cursor-default items-center gap-1.5 rounded-md px-1.5 py-1 text-sm outline-none select-none focus:bg-accent focus:text-accent-foreground data-inset:pl-7 data-open:bg-accent data-open:text-accent-foreground [&_svg:not([class*='size-'])]:size-4",
+	subTriggerIcon: "rtl:rotate-180 ml-auto size-4",
+};
 
-export const menuIndicatorClasses =
-	"pointer-events-none absolute left-2 flex size-3.5 items-center justify-center";
+/** The dropdown's panel, which the entries-based `menuPanel` also uses. */
+export const menuPanelClasses = dropdownMenuClasses.panel;
 
-export const menuLabelClasses =
-	"px-2 py-1.5 text-sm font-medium data-[inset]:pl-8";
-
-export const menuSeparatorClasses = "bg-border -mx-1 my-1 h-px";
-
-export const menuShortcutClasses =
-	"text-muted-foreground ml-auto text-xs tracking-widest";
-
-export const menuSubTriggerClasses =
-	"flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-[inset]:pl-8 data-[state=open]:bg-accent data-[state=open]:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground";
-
-const itemClasses = menuItemClasses;
-
-const destructiveClasses =
-	"text-destructive focus:bg-destructive/10 focus:text-destructive [&_svg]:text-destructive";
-
-const indentedItemClasses = menuCheckItemClasses;
+/** The entries-based panel's rows take the dropdown's look. */
+const entryClasses = dropdownMenuClasses;
 
 // ─── rendering ───────────────────────────────────────────────────────
 
@@ -157,18 +212,18 @@ export function menuPanel(options: MenuPanelOptions): TemplateResult {
 		aria-labelledby="${options.labelledBy}"
 		aria-orientation="vertical"
 		tabindex="-1"
-		class="${cn(menuPanelClasses, zoomInOut, options.class)}"
+		class="${cn(menuPanelClasses, options.class)}"
 	>${options.entries.map((entry) => renderEntry(entry, options.onCloseAll))}</div>`;
 }
 
 function renderEntry(entry: MenuEntry, closeAll: () => void): Child {
 	if (isSeparator(entry)) {
-		return html`<div role="separator" class="bg-border -mx-1 my-1 h-px"></div>`;
+		return html`<div role="separator" class="${entryClasses.separator}"></div>`;
 	}
 	if (isLabel(entry)) {
 		return html`<div
 			role="presentation"
-			class="px-2 py-1.5 text-sm font-medium text-muted-foreground"
+			class="${entryClasses.label}"
 		>${entry.label}</div>`;
 	}
 	if (isCheckbox(entry)) return renderCheckbox(entry, closeAll);
@@ -181,10 +236,11 @@ function renderAction(entry: MenuAction, closeAll: () => void): Child {
 	return html`<div
 		role="menuitem"
 		data-nebula-item
+		data-variant="${entry.destructive === true ? "destructive" : "default"}"
 		data-disabled="${entry.disabled === true ? "" : undefined}"
 		aria-disabled="${entry.disabled === true ? "true" : undefined}"
 		tabindex="-1"
-		class="${cn(itemClasses, entry.destructive === true ? destructiveClasses : "")}"
+		class="${entryClasses.item}"
 		@click="${() => activate(entry.disabled, entry.onSelect, closeAll)}"
 	>
 		${entry.icon}
@@ -192,9 +248,7 @@ function renderAction(entry: MenuAction, closeAll: () => void): Child {
 		${
 			entry.shortcut === undefined
 				? null
-				: html`<span class="text-muted-foreground ml-auto text-xs tracking-widest"
-					>${entry.shortcut}</span
-				>`
+				: html`<span class="${entryClasses.shortcut}">${entry.shortcut}</span>`
 		}
 	</div>`;
 }
@@ -206,7 +260,7 @@ function renderCheckbox(entry: MenuCheckbox, closeAll: () => void): Child {
 		aria-checked="${entry.checked ? "true" : "false"}"
 		data-disabled="${entry.disabled === true ? "" : undefined}"
 		tabindex="-1"
-		class="${indentedItemClasses}"
+		class="${entryClasses.checkboxItem}"
 		@click="${() =>
 			activate(
 				entry.disabled,
@@ -214,8 +268,8 @@ function renderCheckbox(entry: MenuCheckbox, closeAll: () => void): Child {
 				closeAll,
 			)}"
 	>
-		<span class="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
-			${entry.checked ? CheckIcon({ class: "size-4" }) : null}
+		<span class="${entryClasses.indicator}">
+			${entry.checked ? CheckIcon() : null}
 		</span>
 		${entry.label}
 	</div>`;
@@ -230,7 +284,7 @@ function renderRadioGroup(entry: MenuRadioGroup, closeAll: () => void): Child {
 				aria-checked="${option.value === entry.value ? "true" : "false"}"
 				data-disabled="${option.disabled === true ? "" : undefined}"
 				tabindex="-1"
-				class="${indentedItemClasses}"
+				class="${entryClasses.radioItem}"
 				@click="${() =>
 					activate(
 						option.disabled,
@@ -238,8 +292,8 @@ function renderRadioGroup(entry: MenuRadioGroup, closeAll: () => void): Child {
 						closeAll,
 					)}"
 			>
-				<span class="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
-					${option.value === entry.value ? DotIcon({ class: "size-2" }) : null}
+				<span class="${entryClasses.indicator}">
+					${option.value === entry.value ? CheckIcon() : null}
 				</span>
 				${option.label}
 			</div>`,
@@ -282,12 +336,13 @@ const SubmenuTriggerRow = component<{
 		data-disabled="${entry.disabled === true ? "" : undefined}"
 		aria-haspopup="menu"
 		aria-expanded="false"
+		data-state="closed"
 		tabindex="-1"
-		class="${itemClasses}"
+		class="${entryClasses.subTrigger}"
 	>
 		${entry.icon}
 		<span class="flex-1 truncate">${entry.label}</span>
-		${ChevronRightIcon({ class: "ml-auto size-4" })}
+		${ChevronRightIcon({ class: entryClasses.subTriggerIcon })}
 	</div>`;
 
 	const entries = entry.entries;
@@ -393,6 +448,9 @@ export function wireMenu(
 		}
 
 		element.setAttribute("data-state", "open");
+		// Radix marks the open submenu's row too; `data-open:bg-accent` keeps it
+		// lit while focus is in the submenu.
+		trigger.setAttribute("data-state", "open");
 		trigger.setAttribute("aria-expanded", "true");
 		trigger.setAttribute("aria-controls", panelId);
 
@@ -428,6 +486,7 @@ export function wireMenu(
 				position.stop();
 				mount.close();
 				trigger.setAttribute("aria-expanded", "false");
+				trigger.setAttribute("data-state", "closed");
 				trigger.removeAttribute("aria-controls");
 			},
 		});

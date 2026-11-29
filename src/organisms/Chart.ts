@@ -480,7 +480,7 @@ export const Chart = component<ChartProps>((props) => {
 				aria-labelledby="${titleId}"
 				aria-describedby="${hintId}"
 				tabindex="0"
-				class="focus-visible:ring-ring/50 relative min-w-0 flex-1 rounded-sm outline-none focus-visible:ring-[3px]"
+				class="focus-visible:ring-ring/50 relative min-w-0 flex-1 rounded-sm outline-none focus-visible:ring-3"
 				@pointermove="${pointAt}"
 				@pointerdown="${pointAt}"
 				@pointerleave="${() => active(undefined)}"
@@ -534,23 +534,31 @@ export const Chart = component<ChartProps>((props) => {
 			return index === undefined ? "" : describe(index);
 		}}</div>
 		<figcaption class="sr-only">${renderDataTable()}</figcaption>
-		<div data-slot="chart-legend" class="mt-2 flex flex-wrap justify-center gap-4 text-xs">
+		<div data-slot="chart-legend" class="flex items-center justify-center gap-4 pt-3 text-xs">
 			${series.map(
-				(entry, index) => html`<span class="flex items-center gap-1.5">
-					${swatch(colorFor(entry, index))}
-					<span class="text-muted-foreground">${entry.label}</span>
-				</span>`,
+				(
+					entry,
+					index,
+				) => html`<div class="flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3 [&>svg]:text-muted-foreground">
+					${swatch(colorFor(entry, index), "h-2 w-2 shrink-0 rounded-[2px]")}
+					${entry.label}
+				</div>`,
 			)}
 		</div>
 	</figure>`;
 
-	function swatch(color: string): TemplateResult {
-		return html`<svg
-			aria-hidden="true"
+	/**
+	 * A colour square. The colour is an SVG `fill`, not an inline style, so a
+	 * strict CSP does not block it; the box around it carries the size and the
+	 * rounding.
+	 */
+	function swatch(color: string, box: string): TemplateResult {
+		return html`<span aria-hidden="true" class="${cn("overflow-hidden", box)}"><svg
 			focusable="false"
 			viewBox="0 0 8 8"
-			class="size-2 shrink-0"
-		><rect width="8" height="8" rx="2" fill="${color}" /></svg>`;
+			preserveAspectRatio="none"
+			class="block size-full"
+		><rect width="8" height="8" fill="${color}" /></svg></span>`;
 	}
 
 	function renderGridline(tick: number): TemplateResult {
@@ -560,6 +568,7 @@ export const Chart = component<ChartProps>((props) => {
 			y1="${y(tick)}"
 			y2="${y(tick)}"
 			stroke="var(--border)"
+			stroke-opacity="0.5"
 			stroke-width="1"
 		/></g>`;
 	}
@@ -679,9 +688,8 @@ export const Chart = component<ChartProps>((props) => {
 				x2="${x}"
 				y1="${top}"
 				y2="${bottom}"
-				stroke="var(--muted-foreground)"
+				stroke="var(--border)"
 				stroke-width="1"
-				stroke-dasharray="3 3"
 			/>
 			${
 				type === "bar"
@@ -721,21 +729,31 @@ export const Chart = component<ChartProps>((props) => {
 			data-slot="chart-tooltip"
 			aria-hidden="true"
 			class="${cn(
-				"bg-popover text-popover-foreground pointer-events-none absolute top-0 z-10 grid min-w-32 gap-1 rounded-md border px-2.5 py-1.5 text-xs shadow-md",
+				"grid min-w-32 items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl",
+				"pointer-events-none absolute top-0 z-10",
 				side,
 			)}"
 			.style="${`left:${percent(share)}`}"
 		>
 			<div class="font-medium">${categoryLabels[index]}</div>
-			${series.map(
-				(entry, seriesIndex) => html`<div class="flex items-center gap-1.5">
-					${swatch(colorFor(entry, seriesIndex))}
-					<span class="text-muted-foreground">${entry.label}</span>
-					<span class="ml-auto font-mono font-medium tabular-nums">${valueText(
-						numberAt(datum, entry.key),
-					)}</span>
-				</div>`,
-			)}
+			<div class="grid gap-1.5">
+				${series.map(
+					(
+						entry,
+						seriesIndex,
+					) => html`<div class="flex w-full flex-wrap items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5 [&>svg]:text-muted-foreground items-center">
+						${swatch(colorFor(entry, seriesIndex), "shrink-0 rounded-[2px] h-2.5 w-2.5")}
+						<div class="flex flex-1 justify-between leading-none items-center">
+							<div class="grid gap-1.5">
+								<span class="text-muted-foreground">${entry.label}</span>
+							</div>
+							<span class="font-mono font-medium text-foreground tabular-nums">${valueText(
+								numberAt(datum, entry.key),
+							)}</span>
+						</div>
+					</div>`,
+				)}
+			</div>
 		</div>`;
 	}
 

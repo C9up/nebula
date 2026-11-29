@@ -12,10 +12,34 @@
  *
  * The tokens still come from `theme.css`. One file remains the source of truth
  * for the palette; only the plumbing around it changes.
+ *
+ * One gap, named: shadcn's own utilities (`shadcn.css`: `no-scrollbar`,
+ * `scroll-fade-*`, `shimmer`, the accordion keyframes) are Tailwind `@utility`
+ * and `@property` rules, which UnoCSS cannot load. Under UnoCSS those classes
+ * do nothing: a scrollbar shows, an edge does not fade, a placeholder does not
+ * shimmer. Layout and colour are unaffected.
  */
 
 import type { ResolvedNebulaConfig } from "../config.js";
+import { HEADING_FONT, RADIUS_SCALE, STATE_VARIANTS } from "./shadcnTheme.js";
 import type { GeneratedFile, StyleAdapter } from "./types.js";
+
+/** `{ open: '[data-state="open"], …' }`, for the generated config. */
+function stateSelectors(): string {
+	return JSON.stringify(
+		Object.fromEntries(
+			STATE_VARIANTS.map(([name, selectors]) => [name, selectors.join(", ")]),
+		),
+		null,
+		2,
+	);
+}
+
+function radii(): string {
+	return RADIUS_SCALE.map(
+		([name, value]) => `      '${name}': '${value}',`,
+	).join("\n");
+}
 
 const CONFIG_PATH = "uno.config.ts";
 
@@ -44,6 +68,16 @@ const tokens = readFileSync(require.resolve('@c9up/nebula/theme.css'), 'utf8')
  * changes the rendered colour without a second stylesheet.
  */
 const color = (name: string) => \`var(--\${name})\`
+
+/*
+ * shadcn's state variants. \`data-open:\` and the rest match \`data-state\`,
+ * which every nebula part carries, alone or behind \`group-\`, \`peer-\`
+ * (each with an optional \`/name\`), \`has-\` and \`not-\`, as Tailwind
+ * composes them.
+ */
+const STATES: Record<string, string> = ${stateSelectors()}
+
+const STATE_VARIANT = /^(group-|peer-|has-|not-)?data-([a-z]+)(\\/[\\w-]+)?[:-]/
 
 export default defineConfig({
   /*
@@ -81,6 +115,27 @@ body {
   ],
   // \`dark:\` follows a \`.dark\` class, so a theme toggle can override the OS.
   darkMode: 'class',
+  variants: [
+    (matcher) => {
+      const match = STATE_VARIANT.exec(matcher)
+      const state = match === null ? undefined : STATES[match[2]]
+      if (match === null || state === undefined) return undefined
+      const name = match[3] === undefined ? '' : '\\\\' + match[3]
+      const rest = matcher.slice(match[0].length)
+      switch (match[1]) {
+        case 'group-':
+          return { matcher: rest, selector: (s) => \`:where(.group\${name}):where(\${state}) \${s}\` }
+        case 'peer-':
+          return { matcher: rest, selector: (s) => \`:where(.peer\${name}):where(\${state}) ~ \${s}\` }
+        case 'has-':
+          return { matcher: rest, selector: (s) => \`\${s}:has(:where(\${state}))\` }
+        case 'not-':
+          return { matcher: rest, selector: (s) => \`\${s}:not(:where(\${state}))\` }
+        default:
+          return { matcher: rest, selector: (s) => \`\${s}:where(\${state})\` }
+      }
+    },
+  ],
   theme: {
     colors: {
       background: color('background'),
@@ -112,10 +167,10 @@ body {
       },
     },
     radius: {
-      sm: 'calc(var(--radius) - 4px)',
-      md: 'calc(var(--radius) - 2px)',
-      lg: 'var(--radius)',
-      xl: 'calc(var(--radius) + 4px)',
+${radii()}
+    },
+    font: {
+      heading: '${HEADING_FONT}',
     },
   },
 })

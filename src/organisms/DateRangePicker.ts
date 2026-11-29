@@ -20,13 +20,16 @@ import { buttonVariants } from "../atoms/Button.js";
 import { cn } from "../lib/cn.js";
 import { CalendarIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
-import { zoomInOut } from "../lib/motion.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { focusSilently } from "../primitives/focusable.js";
 import { Calendar, type DateRange, startOfDay } from "./Calendar.js";
-import { type DatePickerLabels, toISODate } from "./DatePicker.js";
+import {
+	type DatePickerLabels,
+	datePickerSurface,
+	toISODate,
+} from "./DatePicker.js";
 
 export interface DateRangePickerProps {
 	/** Base name for the hidden inputs — `"stay"` posts `stay_from` / `stay_to`. */
@@ -92,10 +95,7 @@ export const DateRangePicker = component<DateRangePickerProps>((props) => {
 				id="${contentId}"
 				role="dialog"
 				aria-label="${props.labels?.dialog ?? "Choose a date range"}"
-				class="${cn(
-					"bg-popover text-popover-foreground z-50 rounded-md border p-0 shadow-md outline-none",
-					zoomInOut,
-				)}"
+				class="${datePickerSurface}"
 			>
 				${Calendar({
 					mode: "range",
@@ -130,7 +130,7 @@ export const DateRangePicker = component<DateRangePickerProps>((props) => {
 			class="${buttonVariants({
 				variant: "outline",
 				class:
-					"w-full justify-start gap-2 font-normal data-[placeholder]:text-muted-foreground",
+					"w-full justify-start gap-2 text-left font-normal data-[placeholder]:text-muted-foreground",
 			})}"
 			@click="${() => open(!open())}"
 		>

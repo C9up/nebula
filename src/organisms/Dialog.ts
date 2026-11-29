@@ -59,14 +59,15 @@ import { controllable } from "../primitives/controllable.js";
 import { modalSurface } from "../primitives/modalSurface.js";
 import { portalOnMount } from "../primitives/portal.js";
 
+/**
+ * The backdrop every modal shares: a light veil that blurs the page where the
+ * browser supports `backdrop-filter`. `motion-reduce:animate-none` is ours.
+ */
 export const dialogBackdropClasses =
-	"fixed inset-0 z-50 bg-black/50 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 motion-reduce:animate-none";
+	"fixed inset-0 isolate z-50 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none";
 
 export const dialogPanelClasses =
-	"bg-background fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-lg border p-6 shadow-lg duration-200 outline-none sm:max-w-lg";
-
-const closeButtonClasses =
-	"ring-offset-background focus-visible:ring-ring absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0";
+	"fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-sm text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none sm:max-w-sm";
 
 interface RegisteredContent {
 	readonly body: Child;
@@ -281,7 +282,7 @@ export interface DialogSectionProps {
 export const DialogHeader = component<DialogSectionProps>(
 	(props) => html`<div
 		data-slot="dialog-header"
-		class="${() => cn("flex flex-col gap-2 text-center sm:text-left", read(props.class))}"
+		class="${() => cn("flex flex-col gap-2", read(props.class))}"
 	>${slot(props.children)}</div>`,
 );
 
@@ -305,7 +306,11 @@ export const DialogFooter = component<DialogFooterProps>((props) => {
 			: null;
 	return html`<div
 		data-slot="dialog-footer"
-		class="${() => cn("flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", read(props.class))}"
+		class="${() =>
+			cn(
+				"-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end",
+				read(props.class),
+			)}"
 	>${slot(props.children)}${trailing}</div>`;
 });
 
@@ -324,7 +329,7 @@ export const DialogTitle = component<DialogTitleProps>((props) => {
 		data-slot="dialog-title"
 		class="${() =>
 			cn(
-				"text-lg leading-none font-semibold",
+				"font-heading text-base leading-none font-medium",
 				props.srOnly === true ? "sr-only" : "",
 				read(props.class),
 			)}"
@@ -337,7 +342,11 @@ export const DialogDescription = component<DialogSectionProps>((props) => {
 	return html`<p
 		id="${dialog.descriptionId}"
 		data-slot="dialog-description"
-		class="${() => cn("text-muted-foreground text-sm", read(props.class))}"
+		class="${() =>
+			cn(
+				"text-sm text-muted-foreground *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground",
+				read(props.class),
+			)}"
 	>${slot(props.children)}</p>`;
 });
 
@@ -356,9 +365,9 @@ function renderSurface(
 		? html`<button
 				type="button"
 				data-slot="dialog-close"
-				class="${closeButtonClasses}"
+				class="${cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), "absolute top-2 right-2")}"
 				@click="${() => ids.close()}"
-			>${XIcon({ class: "size-4" })}<span class="sr-only">${registered.closeLabel}</span></button>`
+			>${XIcon()}<span class="sr-only">${registered.closeLabel}</span></button>`
 		: null;
 	return html`<div data-slot="dialog-portal" class="fixed inset-0 z-50">
 		<div data-slot="dialog-overlay" class="${dialogBackdropClasses}"></div>

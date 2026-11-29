@@ -215,7 +215,7 @@ function renderContent(
 		role="dialog"
 		aria-labelledby="${handlers.triggerId}"
 		class="${cn(
-			"bg-popover text-popover-foreground z-50 w-64 origin-(--nebula-transform-origin) rounded-md border p-4 shadow-md outline-hidden",
+			"z-50 w-64 origin-(--nebula-transform-origin) rounded-lg bg-popover p-2.5 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden duration-100",
 			zoomInOut,
 			slideInFromSide,
 			read(registered.class),

@@ -13,6 +13,9 @@
  * from `0fr` to `1fr` animates the same transition with no measurement, no
  * resize observer, and no stale height when the content changes while closed.
  *
+ * The root and the trigger carry no classes of their own, as upstream: what
+ * they look like depends on where they sit.
+ *
  * The closed panel stays in the DOM — that is what makes the transition
  * possible — so it is marked `inert`. Without it the panel keeps its tab stops
  * and stays in the accessibility tree, and a keyboard user tabs into content
@@ -70,7 +73,7 @@ export const Collapsible = component<CollapsibleProps>((props) => {
 	return html`<div
 		data-slot="collapsible"
 		data-state="${() => (state.current() ? "open" : "closed")}"
-		class="${() => cn("flex flex-col", read(props.class))}"
+		class="${() => cn(read(props.class))}"
 	>${props.children?.()}</div>`;
 });
 
@@ -90,11 +93,7 @@ export const CollapsibleTrigger = component<CollapsibleTriggerProps>(
 			aria-expanded="${() => (collapsible.open() ? "true" : "false")}"
 			aria-controls="${collapsible.contentId}"
 			?disabled="${() => collapsible.disabled()}"
-			class="${() =>
-				cn(
-					"flex items-center justify-between gap-2 outline-none disabled:opacity-50",
-					read(props.class),
-				)}"
+			class="${() => cn(read(props.class))}"
 			@click="${() => collapsible.toggle()}"
 		>${slot(props.children)}</button>`;
 	},

@@ -28,6 +28,7 @@ export {
 } from "./Accordion.js";
 export {
 	Alert,
+	AlertAction,
 	AlertDescription,
 	type AlertProps,
 	AlertTitle,
@@ -36,7 +37,25 @@ export {
 } from "./Alert.js";
 export {
 	Attachment,
+	AttachmentAction,
+	type AttachmentActionProps,
+	AttachmentActions,
+	AttachmentContent,
+	AttachmentDescription,
+	type AttachmentFileProps,
+	AttachmentGroup,
+	AttachmentMedia,
+	type AttachmentMediaProps,
 	type AttachmentProps,
+	type AttachmentRootProps,
+	type AttachmentState,
+	type AttachmentTextProps,
+	AttachmentTitle,
+	AttachmentTrigger,
+	type AttachmentTriggerProps,
+	type AttachmentVariants,
+	attachmentMediaVariants,
+	attachmentVariants,
 	formatBytes,
 } from "./Attachment.js";
 export {
@@ -54,16 +73,25 @@ export {
 } from "./Breadcrumb.js";
 export {
 	Bubble,
+	BubbleContent,
+	BubbleGroup,
 	type BubbleProps,
 	type BubbleReaction,
+	BubbleReactions,
+	type BubbleReactionsProps,
 	type BubbleVariants,
+	bubbleContentClasses,
+	bubbleReactionsVariants,
 	bubbleVariants,
 } from "./Bubble.js";
 export {
 	ButtonGroup,
 	type ButtonGroupProps,
 	ButtonGroupSeparator,
+	type ButtonGroupSeparatorProps,
 	ButtonGroupText,
+	type ButtonGroupVariants,
+	buttonGroupVariants,
 } from "./ButtonGroup.js";
 export {
 	Card,
@@ -89,8 +117,11 @@ export {
 	EmptyDescription,
 	EmptyHeader,
 	EmptyMedia,
+	type EmptyMediaProps,
+	type EmptyMediaVariants,
 	type EmptyProps,
 	EmptyTitle,
+	emptyMediaVariants,
 } from "./Empty.js";
 export {
 	Field,
@@ -109,12 +140,15 @@ export {
 	type FieldSeparatorProps,
 	FieldSet,
 	FieldTitle,
+	type FieldVariants,
 	fieldIds,
+	fieldVariants,
 } from "./Field.js";
 export {
 	InputGroup,
 	InputGroupAddon,
 	type InputGroupAddonProps,
+	type InputGroupAddonVariants,
 	InputGroupButton,
 	type InputGroupButtonProps,
 	InputGroupInput,
@@ -122,6 +156,8 @@ export {
 	InputGroupText,
 	InputGroupTextarea,
 	type InputGroupTextProps,
+	inputGroupAddonVariants,
+	inputGroupButtonVariants,
 	inputGroupControlClasses,
 } from "./InputGroup.js";
 export {
@@ -142,15 +178,29 @@ export {
 	ItemActions,
 	ItemContent,
 	ItemDescription,
+	ItemFooter,
 	ItemGroup,
+	ItemHeader,
 	ItemMedia,
+	type ItemMediaProps,
+	type ItemMediaVariants,
 	type ItemProps,
 	ItemSeparator,
+	type ItemSeparatorProps,
 	ItemTitle,
 	type ItemVariants,
+	itemMediaVariants,
 	itemVariants,
 } from "./Item.js";
-export { Message, type MessageProps } from "./Message.js";
+export {
+	Message,
+	MessageAvatar,
+	MessageContent,
+	MessageFooter,
+	MessageGroup,
+	MessageHeader,
+	type MessageProps,
+} from "./Message.js";
 export {
 	type PageSlot,
 	Pagination,
@@ -224,6 +274,7 @@ export {
 	ToggleGroupItem,
 	type ToggleGroupItemProps,
 	type ToggleGroupProps,
+	type ToggleGroupSpacing,
 } from "./ToggleGroup.js";
 export {
 	Toolbar,

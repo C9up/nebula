@@ -38,11 +38,11 @@ export const SettingsLayout = component<SettingsLayoutProps>((props) => {
 		class="${() => cn("flex flex-col gap-6 p-4 md:p-10", read(props.class))}"
 	>
 		<div class="flex flex-col gap-1.5">
-			<h1 class="text-2xl font-semibold tracking-tight">${props.title}</h1>
+			<h1 class="font-heading text-2xl leading-snug font-medium">${props.title}</h1>
 			${
 				props.description === undefined
 					? null
-					: html`<p class="text-muted-foreground text-sm">${props.description}</p>`
+					: html`<p class="text-sm text-muted-foreground">${props.description}</p>`
 			}
 		</div>
 		<div class="flex flex-col gap-8 md:flex-row md:gap-12">
@@ -55,7 +55,7 @@ export const SettingsLayout = component<SettingsLayoutProps>((props) => {
 					(section) => html`<a
 						href="${section.href}"
 						aria-current="${section.active === true ? "page" : undefined}"
-						class="hover:bg-accent hover:text-accent-foreground aria-[current=page]:bg-accent aria-[current=page]:font-medium rounded-md px-3 py-2 text-sm whitespace-nowrap transition-colors"
+						class="rounded-lg px-2.5 py-1.5 text-sm whitespace-nowrap transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 aria-[current=page]:bg-muted aria-[current=page]:font-medium aria-[current=page]:text-foreground"
 					>${section.label}</a>`,
 				)}
 			</nav>

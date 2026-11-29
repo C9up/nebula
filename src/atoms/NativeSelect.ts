@@ -31,7 +31,10 @@ export interface NativeSelectOption {
 }
 
 export const nativeSelectClasses =
-	"border-input dark:bg-input/30 flex h-9 w-full min-w-0 appearance-none rounded-md border bg-transparent py-1 pr-8 pl-3 text-base shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 md:text-sm aria-invalid:border-destructive aria-invalid:ring-destructive/20";
+	"h-8 w-full min-w-0 appearance-none rounded-lg border border-input bg-transparent py-1 pr-8 pl-2.5 text-sm transition-colors outline-none select-none selection:bg-primary selection:text-primary-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-[size=sm]:h-7 data-[size=sm]:rounded-[min(var(--radius-md),10px)] data-[size=sm]:py-0.5 dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40";
+
+/** Options and groups take the system's own colours: the popup is drawn by the OS. */
+const optionClasses = "bg-[Canvas] text-[CanvasText]";
 
 export interface NativeSelectProps {
 	options: readonly NativeSelectOption[];
@@ -44,6 +47,8 @@ export interface NativeSelectProps {
 	required?: Reactive<boolean>;
 	invalid?: Reactive<boolean>;
 	describedBy?: Reactive<string | undefined>;
+	/** `"sm"` is a shorter control, for toolbars and table filters. Default `"default"`. */
+	size?: Reactive<"sm" | "default">;
 	/** Styles the `<select>` itself. To change the control's width, use `wrapperClass`. */
 	class?: Reactive<string>;
 	/**
@@ -54,8 +59,8 @@ export interface NativeSelectProps {
 	 * its own indicator. Merged over the wrapper's `w-full`, so `w-40` here
 	 * replaces it rather than competing with it.
 	 *
-	 * Named deviation from shadcn, whose wrapper is `w-fit` and takes no
-	 * class: there `className` sizes the control, but the control can never
+	 * Named deviation from shadcn, whose wrapper is `w-fit` and takes the
+	 * caller's class: there `className` sizes the control, but the control can never
 	 * fill a form row, since a `w-full` select inside a `w-fit` box is only as
 	 * wide as its longest option. nebula keeps the full-width default forms
 	 * need and gives the width its own prop.
@@ -70,6 +75,8 @@ function selectedValue(event: Event): string {
 }
 
 export const NativeSelect = component<NativeSelectProps>((props) => {
+	const size = (): "sm" | "default" => read(props.size) ?? "default";
+
 	/**
 	 * Options grouped in source order.
 	 *
@@ -104,6 +111,8 @@ export const NativeSelect = component<NativeSelectProps>((props) => {
 	 */
 	const renderOption = (option: NativeSelectOption) =>
 		html`<option
+			data-slot="native-select-option"
+			class="${optionClasses}"
 			value="${option.value}"
 			?disabled="${option.disabled === true}"
 			?selected="${() => read(props.value) === option.value}"
@@ -113,9 +122,15 @@ export const NativeSelect = component<NativeSelectProps>((props) => {
 
 	return html`<div
 		data-slot="native-select"
-		class="${() => cn("relative inline-flex w-full items-center", read(props.wrapperClass))}"
+		data-size="${size}"
+		class="${() =>
+			cn(
+				"group/native-select relative inline-flex w-full items-center has-[select:disabled]:opacity-50",
+				read(props.wrapperClass),
+			)}"
 	>
 		<select
+			data-size="${size}"
 			id="${props.id}"
 			name="${props.name}"
 			aria-invalid="${() => (read(props.invalid) === true ? "true" : undefined)}"
@@ -130,6 +145,8 @@ export const NativeSelect = component<NativeSelectProps>((props) => {
 				props.placeholder === undefined
 					? null
 					: html`<option
+							data-slot="native-select-option"
+							class="${optionClasses}"
 							value=""
 							disabled
 							?selected="${() => {
@@ -141,7 +158,11 @@ export const NativeSelect = component<NativeSelectProps>((props) => {
 			${runs().map((run) =>
 				run.group === undefined
 					? run.items.map(renderOption)
-					: html`<optgroup label="${run.group}">${run.items.map(renderOption)}</optgroup>`,
+					: html`<optgroup
+							data-slot="native-select-optgroup"
+							class="${optionClasses}"
+							label="${run.group}"
+						>${run.items.map(renderOption)}</optgroup>`,
 			)}
 		</select>
 		<svg
@@ -153,7 +174,8 @@ export const NativeSelect = component<NativeSelectProps>((props) => {
 			stroke-linecap="round"
 			stroke-linejoin="round"
 			aria-hidden="true"
-			class="pointer-events-none absolute end-3 size-4 opacity-50"
+			data-slot="native-select-icon"
+			class="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground select-none"
 		><path d="m6 9 6 6 6-6" /></svg>
 	</div>`;
 });

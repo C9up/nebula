@@ -22,7 +22,38 @@ import type { Child } from "../lib/children.js";
 import { type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { type Reactive, read } from "../lib/props.js";
+import { styledDiv } from "../lib/styled.js";
 import { Bubble, type BubbleProps, type BubbleReaction } from "./Bubble.js";
+
+/** A run of messages, stacked. */
+export const MessageGroup = styledDiv(
+	"message-group",
+	"flex min-w-0 flex-col gap-2",
+);
+
+/** The avatar's frame; it rises to the bubble when a footer sits under it. */
+export const MessageAvatar = styledDiv(
+	"message-avatar",
+	"flex w-fit min-w-8 shrink-0 items-center justify-center self-end overflow-hidden rounded-full bg-muted group-has-data-[slot=message-footer]/message:-translate-y-8",
+);
+
+/** The column holding the header, the bubble and the footer. */
+export const MessageContent = styledDiv(
+	"message-content",
+	"flex w-full min-w-0 flex-col gap-2.5 wrap-break-word group-data-[align=end]/message:*:data-slot:self-end",
+);
+
+/** The line above the bubble: the author's name. */
+export const MessageHeader = styledDiv(
+	"message-header",
+	"flex max-w-full min-w-0 items-center px-3 text-xs font-medium text-muted-foreground group-has-data-[variant=ghost]/message:px-0",
+);
+
+/** The line under the bubble: the time or a status. */
+export const MessageFooter = styledDiv(
+	"message-footer",
+	"flex max-w-full min-w-0 items-center px-3 text-xs font-medium text-muted-foreground group-has-data-[variant=ghost]/message:px-0 group-data-[align=end]/message:justify-end",
+);
 
 export interface MessageProps {
 	/** The turn's content. Rendered inside a `Bubble`. */
@@ -67,30 +98,30 @@ export const Message = component<MessageProps>((props) => {
 		data-align="${outgoing ? "end" : "start"}"
 		class="${() =>
 			cn(
-				"flex w-full items-end gap-2",
-				outgoing ? "flex-row-reverse" : "flex-row",
+				"group/message relative flex w-full min-w-0 gap-2 text-sm data-[align=end]:flex-row-reverse",
 				read(props.class),
 			)}"
 	>
 		${
 			hasAvatar
-				? Avatar({
-						class: "size-7 shrink-0",
-						children: () =>
-							html`${AvatarImage({
-								src: props.avatarSrc,
-								alt: typeof props.author === "string" ? props.author : "",
-							})}${AvatarFallback({ children: props.avatarFallback })}`,
+				? MessageAvatar({
+						children: Avatar({
+							children: () =>
+								html`${AvatarImage({
+									src: props.avatarSrc,
+									alt: typeof props.author === "string" ? props.author : "",
+								})}${AvatarFallback({ children: props.avatarFallback })}`,
+						}),
 					})
 				: null
 		}
-		<div class="${cn("flex min-w-0 flex-1 flex-col gap-1", outgoing ? "items-end" : "items-start")}">
-			${
+		${MessageContent({
+			children: html`${
 				props.author === undefined
 					? null
-					: html`<span data-slot="message-author" class="text-muted-foreground px-1 text-xs font-medium"
-						>${props.author}</span
-					>`
+					: MessageHeader({
+							children: html`<span data-slot="message-author">${props.author}</span>`,
+						})
 			}
 			${Bubble({
 				variant: props.variant,
@@ -105,8 +136,8 @@ export const Message = component<MessageProps>((props) => {
 						${slot(props.attachments)}
 					</div>`
 			}
-			${renderFooter(props, time, timeFormat)}
-		</div>
+			${renderFooter(props, time, timeFormat)}`,
+		})}
 	</div>`;
 });
 
@@ -116,14 +147,16 @@ function renderFooter(
 	timeFormat: Intl.DateTimeFormat,
 ): Child {
 	if (props.status !== undefined) {
-		return html`<span data-slot="message-status" class="text-muted-foreground px-1 text-xs"
-			>${props.status}</span
-		>`;
+		return MessageFooter({
+			children: html`<span data-slot="message-status">${props.status}</span>`,
+		});
 	}
 	if (time === undefined) return null;
-	return html`<time
-		data-slot="message-time"
-		datetime="${time.toISOString()}"
-		class="text-muted-foreground px-1 text-xs tabular-nums"
-	>${(props.formatTime ?? ((date: Date) => timeFormat.format(date)))(time)}</time>`;
+	return MessageFooter({
+		children: html`<time
+			data-slot="message-time"
+			datetime="${time.toISOString()}"
+			class="tabular-nums"
+		>${(props.formatTime ?? ((date: Date) => timeFormat.format(date)))(time)}</time>`,
+	});
 }

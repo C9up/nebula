@@ -49,7 +49,7 @@ import { portalOnMount } from "../primitives/portal.js";
 import { dialogBackdropClasses } from "./Dialog.js";
 
 const panelClasses =
-	"group/alert-dialog-content bg-background fixed top-1/2 left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-lg border p-6 shadow-lg duration-200 outline-none data-[size=sm]:max-w-xs sm:max-w-lg";
+	"group/alert-dialog-content fixed top-1/2 left-1/2 z-50 grid w-full -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-popover p-4 text-popover-foreground ring-1 ring-foreground/10 duration-100 outline-none data-[size=default]:max-w-xs data-[size=sm]:max-w-xs data-[size=default]:sm:max-w-sm";
 
 interface RegisteredContent {
 	readonly body: Child;
@@ -237,7 +237,7 @@ export const AlertDialogHeader = component<AlertDialogSectionProps>(
 		data-slot="alert-dialog-header"
 		class="${() =>
 			cn(
-				"grid grid-rows-[auto_1fr] place-items-center gap-1.5 text-center has-data-[slot=alert-dialog-media]:grid-rows-[auto_auto_1fr] has-data-[slot=alert-dialog-media]:gap-x-6 sm:group-data-[size=default]/alert-dialog-content:place-items-start sm:group-data-[size=default]/alert-dialog-content:text-left",
+				"grid grid-rows-[auto_1fr] place-items-center gap-1.5 text-center has-data-[slot=alert-dialog-media]:grid-rows-[auto_auto_1fr] has-data-[slot=alert-dialog-media]:gap-x-4 sm:group-data-[size=default]/alert-dialog-content:place-items-start sm:group-data-[size=default]/alert-dialog-content:text-left sm:group-data-[size=default]/alert-dialog-content:has-data-[slot=alert-dialog-media]:grid-rows-[auto_1fr]",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</div>`,
@@ -248,7 +248,7 @@ export const AlertDialogFooter = component<AlertDialogSectionProps>(
 		data-slot="alert-dialog-footer"
 		class="${() =>
 			cn(
-				"flex flex-col-reverse gap-2 group-data-[size=sm]/alert-dialog-content:grid group-data-[size=sm]/alert-dialog-content:grid-cols-2 sm:flex-row sm:justify-end",
+				"-mx-4 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 group-data-[size=sm]/alert-dialog-content:grid group-data-[size=sm]/alert-dialog-content:grid-cols-2 sm:flex-row sm:justify-end",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</div>`,
@@ -260,7 +260,7 @@ export const AlertDialogMedia = component<AlertDialogSectionProps>(
 		data-slot="alert-dialog-media"
 		class="${() =>
 			cn(
-				"bg-muted mb-2 inline-flex size-16 items-center justify-center rounded-md sm:group-data-[size=default]/alert-dialog-content:row-span-2 *:[svg:not([class*='size-'])]:size-8",
+				"mb-2 inline-flex size-10 items-center justify-center rounded-md bg-muted sm:group-data-[size=default]/alert-dialog-content:row-span-2 *:[svg:not([class*='size-'])]:size-6",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</div>`,
@@ -274,7 +274,7 @@ export const AlertDialogTitle = component<AlertDialogSectionProps>((props) => {
 		data-slot="alert-dialog-title"
 		class="${() =>
 			cn(
-				"text-lg font-semibold sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2",
+				"font-heading text-base font-medium sm:group-data-[size=default]/alert-dialog-content:group-has-data-[slot=alert-dialog-media]/alert-dialog-content:col-start-2",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</h2>`;
@@ -287,7 +287,11 @@ export const AlertDialogDescription = component<AlertDialogSectionProps>(
 		return html`<p
 			id="${dialog.descriptionId}"
 			data-slot="alert-dialog-description"
-			class="${() => cn("text-muted-foreground text-sm", read(props.class))}"
+			class="${() =>
+				cn(
+					"text-sm text-balance text-muted-foreground md:text-pretty *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground",
+					read(props.class),
+				)}"
 		>${slot(props.children)}</p>`;
 	},
 );

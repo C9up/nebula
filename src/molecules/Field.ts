@@ -23,9 +23,11 @@
  */
 
 import { component, createContext, html, inject, provide } from "@c9up/aurora";
+import { Separator } from "../atoms/Separator.js";
 import type { Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
+import { cva, type VariantProps } from "../lib/cva.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { styledDiv } from "../lib/styled.js";
@@ -60,12 +62,36 @@ interface FieldApi {
 
 const FieldContext = createContext<FieldApi>("Field");
 
+export const fieldVariants = cva(
+	"group/field flex w-full gap-2 data-[invalid=true]:text-destructive",
+	{
+		variants: {
+			orientation: {
+				vertical: "flex-col *:w-full [&>.sr-only]:w-auto",
+				horizontal:
+					"flex-row items-center has-[>[data-slot=field-content]]:items-start *:data-[slot=field-label]:flex-auto has-[>[data-slot=field-content]]:[&>[role=checkbox],[role=radio]]:mt-px",
+				responsive:
+					"flex-col *:w-full @md/field-group:flex-row @md/field-group:items-center @md/field-group:*:w-auto @md/field-group:has-[>[data-slot=field-content]]:items-start @md/field-group:*:data-[slot=field-label]:flex-auto [&>.sr-only]:w-auto @md/field-group:has-[>[data-slot=field-content]]:[&>[role=checkbox],[role=radio]]:mt-px",
+			},
+		},
+		defaultVariants: { orientation: "vertical" },
+	},
+);
+
+export type FieldVariants = VariantProps<typeof fieldVariants>;
+
 export interface FieldProps {
 	/** Reuse a set the caller already put on the control. */
 	ids?: FieldIds;
 	required?: boolean;
 	disabled?: Reactive<boolean>;
-	orientation?: "vertical" | "horizontal";
+	/** Colours the field as failing validation, through `data-invalid`. */
+	invalid?: Reactive<boolean>;
+	/**
+	 * `"responsive"` stacks the field and turns it into a row once its
+	 * `FieldGroup` is `md` wide.
+	 */
+	orientation?: "vertical" | "horizontal" | "responsive";
 	class?: Reactive<string>;
 	children?: Parts;
 }
@@ -78,16 +104,11 @@ export const Field = component<FieldProps>((props) => {
 
 	return html`<div
 		data-slot="field"
+		role="group"
 		data-orientation="${orientation}"
 		data-disabled="${() => (read(props.disabled) === true ? "true" : undefined)}"
-		class="${() =>
-			cn(
-				"group/field flex w-full gap-3 data-[invalid=true]:text-destructive",
-				orientation === "horizontal"
-					? "flex-row items-center justify-between"
-					: "flex-col",
-				read(props.class),
-			)}"
+		data-invalid="${() => (read(props.invalid) === true ? "true" : undefined)}"
+		class="${() => fieldVariants({ orientation, class: read(props.class) })}"
 	>${props.children?.()}</div>`;
 });
 
@@ -110,7 +131,9 @@ export const FieldLabel = component<FieldSectionProps>((props) => {
 		for="${field.ids.control}"
 		class="${() =>
 			cn(
-				"group/field-label peer/field-label flex w-fit gap-2 text-sm leading-snug font-medium select-none group-data-[disabled=true]/field:opacity-50",
+				"flex items-center gap-2 text-sm leading-none font-medium select-none group-data-[disabled=true]:pointer-events-none group-data-[disabled=true]:opacity-50 peer-disabled:cursor-not-allowed peer-disabled:opacity-50",
+				"group/field-label peer/field-label flex w-fit gap-2 leading-snug group-data-[disabled=true]/field:opacity-50 has-data-checked:border-primary/30 has-data-checked:bg-primary/5 has-[>[data-slot=field]]:rounded-lg has-[>[data-slot=field]]:border has-[>[data-slot=field]]:not-has-[:disabled,[data-disabled]]:hover:bg-muted/50 has-[>[data-slot=field]]:has-[:focus-visible]:border-ring has-[>[data-slot=field]]:has-[:focus-visible]:ring-3 has-[>[data-slot=field]]:has-[:focus-visible]:ring-ring/50 *:data-[slot=field]:p-2.5 dark:has-data-checked:border-primary/20 dark:has-data-checked:bg-primary/10",
+				"has-[>[data-slot=field]]:w-full has-[>[data-slot=field]]:flex-col",
 				read(props.class),
 			)}"
 	>${slot(props.children)}${
@@ -126,7 +149,7 @@ export const FieldTitle = component<FieldSectionProps>(
 		data-slot="field-label"
 		class="${() =>
 			cn(
-				"flex w-fit items-center gap-2 text-sm leading-snug font-medium group-data-[disabled=true]/field:opacity-50",
+				"flex w-fit items-center gap-2 text-sm font-medium group-data-[disabled=true]/field:opacity-50",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</div>`,
@@ -139,7 +162,9 @@ export const FieldDescription = component<FieldSectionProps>((props) => {
 		id="${field.ids.description}"
 		class="${() =>
 			cn(
-				"text-muted-foreground text-sm leading-normal font-normal group-has-[[data-orientation=horizontal]]/field:text-balance",
+				"text-left text-sm leading-normal font-normal text-muted-foreground group-has-data-horizontal/field:text-balance [[data-variant=legend]+&]:-mt-1.5",
+				"last:mt-0 nth-last-2:-mt-1",
+				"[&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</p>`;
@@ -158,17 +183,18 @@ export interface FieldErrorProps {
  *
  * Always in the DOM, `empty:hidden` rather than conditionally rendered: the id
  * `describedBy` names has to resolve to something the moment an error appears,
- * and a node added later is announced late or not at all.
+ * and a node added later is announced late or not at all. A `<div>`, because
+ * several messages render as a list and a `<p>` cannot hold one.
  */
 export const FieldError = component<FieldErrorProps>((props) => {
 	const field = inject(FieldContext);
-	return html`<p
+	return html`<div
 		data-slot="field-error"
 		id="${field.ids.error}"
 		role="alert"
 		class="${() =>
 			cn(
-				"text-destructive text-sm font-normal empty:hidden",
+				"text-sm font-normal text-destructive empty:hidden",
 				read(props.class),
 			)}"
 	>${() => {
@@ -181,26 +207,30 @@ export const FieldError = component<FieldErrorProps>((props) => {
 					)}</ul>`;
 		}
 		return read(props.children) ?? "";
-	}}</p>`;
+	}}</div>`;
 });
 
 /** Several fields stacked, with the spacing upstream gives a form. */
 export const FieldGroup = styledDiv(
 	"field-group",
-	"group/field-group @container/field-group flex w-full flex-col gap-7 data-[slot=checkbox-group]:gap-3 [&>[data-slot=field-group]]:gap-4",
+	"group/field-group @container/field-group flex w-full flex-col gap-5 data-[slot=checkbox-group]:gap-3 *:data-[slot=field-group]:gap-4",
 );
 
 /** The text half of a horizontal field, beside its control. */
 export const FieldContent = styledDiv(
 	"field-content",
-	"group/field-content flex flex-1 flex-col gap-1.5 leading-snug",
+	"group/field-content flex flex-1 flex-col gap-0.5 leading-snug",
 );
 
 /** A `<fieldset>`, for a group of fields that answer one question together. */
 export const FieldSet = component<FieldSectionProps>(
 	(props) => html`<fieldset
 		data-slot="field-set"
-		class="${() => cn("flex flex-col gap-6", read(props.class))}"
+		class="${() =>
+			cn(
+				"flex flex-col gap-4 has-[>[data-slot=checkbox-group]]:gap-3 has-[>[data-slot=radio-group]]:gap-3",
+				read(props.class),
+			)}"
 	>${slot(props.children)}</fieldset>`,
 );
 
@@ -214,7 +244,7 @@ export const FieldLegend = component<FieldLegendProps>(
 		data-variant="${props.variant ?? "legend"}"
 		class="${() =>
 			cn(
-				"mb-3 font-medium data-[variant=label]:text-sm data-[variant=legend]:text-base",
+				"mb-1.5 font-medium data-[variant=label]:text-sm data-[variant=legend]:text-base",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</legend>`,
@@ -235,12 +265,12 @@ export const FieldSeparator = component<FieldSeparatorProps>(
 				"relative -my-2 h-5 text-sm group-data-[variant=outline]/field-group:-mb-2",
 				read(props.class),
 			)}"
-	><span class="bg-border absolute inset-x-0 top-1/2 h-px"></span>${
+	>${Separator({ class: "absolute inset-0 top-1/2" })}${
 		props.children === undefined
 			? null
 			: html`<span
 					data-slot="field-separator-content"
-					class="bg-background text-muted-foreground relative mx-auto block w-fit px-2"
+					class="relative mx-auto block w-fit bg-background px-2 text-muted-foreground"
 				>${slot(props.children)}</span>`
 	}</div>`,
 );

@@ -284,7 +284,7 @@ export const PasswordStrength = component<PasswordStrengthProps>((props) => {
 	const bar = (position: number) => () => {
 		const current = score();
 		return cn(
-			"h-1.5 flex-1 rounded-full transition-colors",
+			"h-1 flex-1 rounded-full transition-colors",
 			current >= position && current !== 0
 				? LEVEL_CLASSES[current]
 				: "bg-muted",

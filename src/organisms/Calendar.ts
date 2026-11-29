@@ -381,47 +381,104 @@ export const Calendar = component<CalendarProps>((props) => {
 		weekdayLabel.format(new Date(2024, 0, 7 + ((weekStartsOn + index) % 7))),
 	);
 
+	/** The day whose button holds focus, for the cell's `data-focused` ring. */
+	const focused = signal<Date | undefined>(undefined);
+
+	const firstMonth = (date: Date | undefined): Date | undefined =>
+		date === undefined
+			? undefined
+			: new Date(date.getFullYear(), date.getMonth(), 1);
+	// The arrows stop at the months holding `min` and `max`, as
+	// react-day-picker's `startMonth`/`endMonth` do.
+	const atStart = (): boolean => {
+		const bound = firstMonth(props.min);
+		return bound !== undefined && month() <= bound;
+	};
+	const atEnd = (): boolean => {
+		const bound = firstMonth(props.max);
+		return bound !== undefined && month() >= bound;
+	};
+
+	const navButton = (): string =>
+		cn(
+			buttonVariants({ variant: "ghost" }),
+			"size-(--cell-size) p-0 select-none aria-disabled:opacity-50",
+		);
+
 	return html`<div
 		data-slot="calendar"
-		class="${() => cn("bg-background w-fit rounded-md p-3", read(props.class))}"
+		class="${() =>
+			cn(
+				"group/calendar bg-background p-2 [--cell-radius:var(--radius-md)] [--cell-size:--spacing(7)] in-data-[slot=card-content]:bg-transparent in-data-[slot=popover-content]:bg-transparent",
+				"w-fit",
+				read(props.class),
+			)}"
 	>
-		<div class="flex items-center justify-between pb-4">
-			<button
-				type="button"
-				aria-label="${props.labels?.previousMonth ?? "Previous month"}"
-				class="${buttonVariants({ variant: "outline", size: "icon", class: "size-7" })}"
-				@click="${() => month(addMonths(month(), -1))}"
-			>${ChevronLeftIcon({ class: "size-4" })}</button>
-			<div id="${labelId}" aria-live="polite" class="text-sm font-medium">
-				${() => monthLabel.format(month())}
+		<div class="relative flex flex-col gap-4 md:flex-row">
+			<div class="absolute inset-x-0 top-0 flex w-full items-center justify-between gap-1">
+				<button
+					type="button"
+					aria-label="${props.labels?.previousMonth ?? "Previous month"}"
+					aria-disabled="${() => (atStart() ? "true" : undefined)}"
+					class="${navButton()}"
+					@click="${() => {
+						if (!atStart()) month(addMonths(month(), -1));
+					}}"
+				>${ChevronLeftIcon({ class: "rtl:rotate-180 size-4" })}</button>
+				<button
+					type="button"
+					aria-label="${props.labels?.nextMonth ?? "Next month"}"
+					aria-disabled="${() => (atEnd() ? "true" : undefined)}"
+					class="${navButton()}"
+					@click="${() => {
+						if (!atEnd()) month(addMonths(month(), 1));
+					}}"
+				>${ChevronRightIcon({ class: "rtl:rotate-180 size-4" })}</button>
 			</div>
-			<button
-				type="button"
-				aria-label="${props.labels?.nextMonth ?? "Next month"}"
-				class="${buttonVariants({ variant: "outline", size: "icon", class: "size-7" })}"
-				@click="${() => month(addMonths(month(), 1))}"
-			>${ChevronRightIcon({ class: "size-4" })}</button>
-		</div>
-		<div
-			role="grid"
-			id="${gridId}"
-			aria-labelledby="${labelId}"
-			class="grid grid-cols-7 gap-1"
-			@keydown="${onKeyDown}"
-		>
-			${weekdayNames.map(
-				(name) => html`<div
-					role="columnheader"
-					aria-label="${name}"
-					class="text-muted-foreground flex size-8 items-center justify-center text-[0.8rem] font-normal"
-				>${name}</div>`,
-			)}
-			${() => monthGrid(month(), weekStartsOn).map(renderDay)}
+			<div class="flex w-full flex-col gap-4">
+				<div class="flex h-(--cell-size) w-full items-center justify-center px-(--cell-size)">
+					<span
+						id="${labelId}"
+						aria-live="polite"
+						class="font-medium select-none text-sm"
+					>${() => monthLabel.format(month())}</span>
+				</div>
+				<div
+					role="grid"
+					id="${gridId}"
+					aria-labelledby="${labelId}"
+					class="w-full border-collapse"
+					@keydown="${onKeyDown}"
+				>
+					<div role="row" class="flex">
+						${weekdayNames.map(
+							(name) => html`<div
+								role="columnheader"
+								aria-label="${name}"
+								class="flex-1 rounded-(--cell-radius) text-[0.8rem] font-normal text-muted-foreground select-none"
+							>${name}</div>`,
+						)}
+					</div>
+					${() => weeksOf(monthGrid(month(), weekStartsOn)).map(renderWeek)}
+				</div>
+			</div>
 		</div>
 	</div>`;
 
+	function renderWeek(days: Date[]): Child {
+		return html`<div role="row" class="mt-2 flex w-full">${days.map(renderDay)}</div>`;
+	}
+
+	/**
+	 * One day: a grid cell holding a button, as react-day-picker draws it.
+	 *
+	 * The cell carries the selection state (`aria-selected`, `data-selected`)
+	 * and the range band; the button carries focus and the filled look. The
+	 * band lives on the cell so it runs under the gap between two buttons.
+	 */
 	function renderDay(date: Date): Child {
 		const outside = date.getMonth() !== month().getMonth();
+		const isToday = isSameDay(date, today);
 		const position = (): RangePosition =>
 			isRange ? rangePositionOf(date) : "none";
 		const chosen = (): boolean => {
@@ -430,44 +487,89 @@ export const Calendar = component<CalendarProps>((props) => {
 			return current !== undefined && isSameDay(current, date);
 		};
 		const onCursor = (): boolean => isSameDay(cursor(), date);
+		const hasFocus = (): boolean => {
+			const day = focused();
+			return day !== undefined && isSameDay(day, date);
+		};
 		const disabled = isDisabled(date);
+		const flag = (on: boolean): string | undefined => (on ? "true" : undefined);
 
-		return html`<button
-			type="button"
+		return html`<div
 			role="gridcell"
+			aria-selected="${() => (chosen() ? "true" : "false")}"
+			data-selected="${() => flag(chosen())}"
+			data-today="${flag(isToday)}"
+			data-outside="${flag(outside)}"
+			data-disabled="${flag(disabled)}"
+			data-focused="${() => flag(hasFocus())}"
+			class="${() =>
+				cn(
+					"group/day relative aspect-square h-full w-full rounded-(--cell-radius) p-0 text-center select-none [&:last-child[data-selected=true]_button]:rounded-r-(--cell-radius) [&:first-child[data-selected=true]_button]:rounded-l-(--cell-radius)",
+					CELL_POSITION[position()],
+					isToday
+						? "rounded-(--cell-radius) bg-muted text-foreground data-[selected=true]:rounded-none"
+						: "",
+					outside
+						? "text-muted-foreground aria-selected:text-muted-foreground"
+						: "",
+					disabled ? "text-muted-foreground opacity-50" : "",
+				)}"
+		><button
+			type="button"
 			data-slot="calendar-day"
+			data-day="${date.toLocaleDateString(locale)}"
 			data-cursor="${() => (onCursor() ? "" : undefined)}"
 			data-outside="${outside ? "" : undefined}"
-			data-today="${isSameDay(date, today) ? "" : undefined}"
+			data-today="${isToday ? "" : undefined}"
 			data-range="${() => {
 				const at = position();
 				return at === "none" ? undefined : at;
 			}}"
+			data-selected-single="${() =>
+				flag(isRange ? position() === "single" : chosen())}"
+			data-range-start="${() => flag(position() === "start")}"
+			data-range-end="${() => flag(position() === "end")}"
+			data-range-middle="${() => flag(position() === "middle")}"
 			aria-label="${fullDate.format(date)}"
-			aria-selected="${() => (chosen() ? "true" : "false")}"
-			aria-current="${isSameDay(date, today) ? "date" : undefined}"
+			aria-current="${isToday ? "date" : undefined}"
 			tabindex="${() => (onCursor() ? 0 : -1)}"
 			?disabled="${disabled}"
-			class="${() =>
-				cn(
-					"flex size-8 items-center justify-center rounded-md p-0 text-sm font-normal transition-colors outline-none",
-					"hover:bg-accent hover:text-accent-foreground focus-visible:ring-ring/50 focus-visible:ring-[3px]",
-					"aria-selected:bg-primary aria-selected:text-primary-foreground aria-selected:hover:bg-primary",
-					"data-[today]:bg-accent data-[today]:aria-selected:bg-primary",
-					// The interior of a span is a flat band: square, and in accent
-					// rather than primary, so the two ends stay the emphasis.
-					"data-[range=middle]:bg-accent data-[range=middle]:text-accent-foreground data-[range=middle]:rounded-none",
-					"data-[range=start]:rounded-r-none data-[range=end]:rounded-l-none",
-					outside ? "text-muted-foreground opacity-50" : "",
-					disabled ? "pointer-events-none opacity-30" : "",
-				)}"
+			class="${cn(
+				buttonVariants({ variant: "ghost", size: "icon" }),
+				"relative isolate z-10 flex aspect-square size-auto w-full min-w-(--cell-size) flex-col gap-1 border-0 leading-none font-normal group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 group-data-[focused=true]/day:border-ring group-data-[focused=true]/day:ring-[3px] group-data-[focused=true]/day:ring-ring/50 data-[range-end=true]:rounded-(--cell-radius) data-[range-end=true]:rounded-r-(--cell-radius) data-[range-end=true]:bg-primary data-[range-end=true]:text-primary-foreground data-[range-middle=true]:rounded-none data-[range-middle=true]:bg-muted data-[range-middle=true]:text-foreground data-[range-start=true]:rounded-(--cell-radius) data-[range-start=true]:rounded-l-(--cell-radius) data-[range-start=true]:bg-primary data-[range-start=true]:text-primary-foreground data-[selected-single=true]:bg-primary data-[selected-single=true]:text-primary-foreground dark:hover:text-foreground [&>span]:text-xs [&>span]:opacity-70",
+			)}"
 			@click="${() => choose(date)}"
+			@focus="${() => focused(date)}"
+			@blur="${() => {
+				const day = focused();
+				if (day !== undefined && isSameDay(day, date)) focused(undefined);
+			}}"
 			@pointerenter="${() => {
 				if (isRange && !disabled) hovered(date);
 			}}"
-		>${date.getDate()}</button>`;
+		>${date.getDate()}</button></div>`;
 	}
 });
+
+/**
+ * The range band on a day's cell. The ends get a half-cell `after:` strip
+ * towards the middle, so the band reads as one piece across the row.
+ */
+const CELL_POSITION: Record<RangePosition, string> = {
+	none: "",
+	single: "",
+	start:
+		"relative isolate z-0 rounded-l-(--cell-radius) bg-muted after:absolute after:inset-y-0 after:right-0 after:w-4 after:bg-muted",
+	middle: "rounded-none",
+	end: "relative isolate z-0 rounded-r-(--cell-radius) bg-muted after:absolute after:inset-y-0 after:left-0 after:w-4 after:bg-muted",
+};
+
+/** The 42-day grid as six rows of seven. */
+function weeksOf(days: Date[]): Date[][] {
+	return Array.from({ length: days.length / 7 }, (_unused, week) =>
+		days.slice(week * 7, week * 7 + 7),
+	);
+}
 
 /**
  * `Intl.Locale.getWeekInfo` is not available everywhere yet, and neither is

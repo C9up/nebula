@@ -12,9 +12,9 @@
  *   const parts = createMenuParts("context-menu", ContextMenuContext);
  *   export const ContextMenuItem = parts.Item;
  *
- * What differs between the three is exactly two things: the `data-slot`
- * prefix, and which context tells a row how to close the menu it is in. Both
- * are arguments.
+ * What differs between the three is the `data-slot` prefix, which context
+ * tells a row how to close the menu it is in, and upstream's class strings,
+ * which differ slightly per kind. All three are arguments.
  *
  * The rows carry `data-nebula-item` and a `role`, which is the whole of the
  * contract `wireMenu` reads — roving focus, type-ahead, arrows and submenu
@@ -34,21 +34,10 @@ import {
 import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
-import { CheckIcon, ChevronRightIcon, CircleIcon } from "../lib/icons.js";
+import { CheckIcon, ChevronRightIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
-import { slideInFromSide, zoomInOut } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
-import {
-	menuCheckItemClasses,
-	menuIndicatorClasses,
-	menuItemClasses,
-	menuLabelClasses,
-	menuSeparatorClasses,
-	menuShortcutClasses,
-	menuSubPanelClasses,
-	menuSubTriggerClasses,
-	registerSubmenu,
-} from "./menu.js";
+import { type MenuClasses, registerSubmenu } from "./menu.js";
 import { portalOnMount } from "./portal.js";
 
 /** What a row needs from the menu it is in. */
@@ -74,6 +63,8 @@ export interface MenuItemProps {
 
 export interface MenuCheckboxItemProps {
 	children?: Slot;
+	/** Indent to line up with rows that have an icon. */
+	inset?: boolean;
 	checked?: Reactive<boolean>;
 	onCheckedChange?: (checked: boolean) => void;
 	disabled?: boolean;
@@ -89,6 +80,8 @@ export interface MenuRadioGroupProps {
 
 export interface MenuRadioItemProps {
 	children?: Slot;
+	/** Indent to line up with rows that have an icon. */
+	inset?: boolean;
 	value: string;
 	disabled?: boolean;
 	class?: Reactive<string>;
@@ -160,10 +153,12 @@ interface SubmenuApi {
  *
  * @param prefix The `data-slot` prefix, e.g. `"dropdown-menu"`.
  * @param owner The context carrying that menu's `closeAll`.
+ * @param classes That menu's class strings.
  */
 export function createMenuParts(
 	prefix: string,
 	owner: Context<MenuOwner>,
+	classes: MenuClasses,
 ): MenuParts {
 	const RadioGroupContext = createContext<RadioGroupApi>(
 		`${prefix}-radio-group`,
@@ -194,7 +189,7 @@ export function createMenuParts(
 			data-disabled="${props.disabled === true ? "" : undefined}"
 			aria-disabled="${props.disabled === true ? "true" : undefined}"
 			tabindex="-1"
-			class="${() => cn(menuItemClasses, read(props.class))}"
+			class="${() => cn(classes.item, read(props.class))}"
 			@click="${activate}"
 		>${slot(props.children)}</div>`;
 	});
@@ -212,15 +207,19 @@ export function createMenuParts(
 			data-nebula-item
 			role="menuitemcheckbox"
 			aria-checked="${() => (checked() ? "true" : "false")}"
+			data-state="${() => (checked() ? "checked" : "unchecked")}"
+			data-inset="${props.inset === true ? "" : undefined}"
 			data-disabled="${props.disabled === true ? "" : undefined}"
 			aria-disabled="${props.disabled === true ? "true" : undefined}"
 			tabindex="-1"
-			class="${() => cn(menuCheckItemClasses, read(props.class))}"
+			class="${() => cn(classes.checkboxItem, read(props.class))}"
 			@click="${activate}"
-		><span class="${menuIndicatorClasses}">${() =>
-			checked() ? CheckIcon({ class: "size-4" }) : null}</span>${slot(
-			props.children,
-		)}</div>`;
+		><span
+				data-slot="${`${prefix}-checkbox-item-indicator`}"
+				class="${classes.indicator}"
+			>${() => (checked() ? CheckIcon() : null)}</span>${slot(
+				props.children,
+			)}</div>`;
 	});
 
 	const RadioGroup = component<MenuRadioGroupProps>((props) => {
@@ -252,22 +251,26 @@ export function createMenuParts(
 			data-nebula-item
 			role="menuitemradio"
 			aria-checked="${() => (selected() ? "true" : "false")}"
+			data-state="${() => (selected() ? "checked" : "unchecked")}"
+			data-inset="${props.inset === true ? "" : undefined}"
 			data-disabled="${props.disabled === true ? "" : undefined}"
 			aria-disabled="${props.disabled === true ? "true" : undefined}"
 			tabindex="-1"
-			class="${() => cn(menuCheckItemClasses, read(props.class))}"
+			class="${() => cn(classes.radioItem, read(props.class))}"
 			@click="${activate}"
-		><span class="${menuIndicatorClasses}">${() =>
-			selected()
-				? CircleIcon({ class: "size-2 fill-current" })
-				: null}</span>${slot(props.children)}</div>`;
+		><span
+				data-slot="${`${prefix}-radio-item-indicator`}"
+				class="${classes.indicator}"
+			>${() => (selected() ? CheckIcon() : null)}</span>${slot(
+				props.children,
+			)}</div>`;
 	});
 
 	const Label = component<MenuLabelProps>(
 		(props) => html`<div
 			data-slot="${`${prefix}-label`}"
 			data-inset="${props.inset === true ? "" : undefined}"
-			class="${() => cn(menuLabelClasses, read(props.class))}"
+			class="${() => cn(classes.label, read(props.class))}"
 		>${slot(props.children)}</div>`,
 	);
 
@@ -275,14 +278,14 @@ export function createMenuParts(
 		(props) => html`<div
 			data-slot="${`${prefix}-separator`}"
 			role="separator"
-			class="${() => cn(menuSeparatorClasses, read(props.class))}"
+			class="${() => cn(classes.separator, read(props.class))}"
 		></div>`,
 	);
 
 	const Shortcut = component<MenuShortcutProps>(
 		(props) => html`<span
 			data-slot="${`${prefix}-shortcut`}"
-			class="${() => cn(menuShortcutClasses, read(props.class))}"
+			class="${() => cn(classes.shortcut, read(props.class))}"
 		>${slot(props.children)}</span>`,
 	);
 
@@ -312,12 +315,7 @@ export function createMenuParts(
 				role="menu"
 				aria-orientation="vertical"
 				tabindex="-1"
-				class="${cn(
-					menuSubPanelClasses,
-					zoomInOut,
-					slideInFromSide,
-					read(panelClass),
-				)}"
+				class="${cn(classes.subPanel, read(panelClass))}"
 			>${body}</div>`,
 		);
 
@@ -333,11 +331,12 @@ export function createMenuParts(
 			role="menuitem"
 			aria-haspopup="menu"
 			aria-expanded="false"
+			data-state="closed"
 			data-inset="${props.inset === true ? "" : undefined}"
 			data-disabled="${props.disabled === true ? "" : undefined}"
 			tabindex="-1"
-			class="${() => cn(menuSubTriggerClasses, read(props.class))}"
-		>${slot(props.children)}${ChevronRightIcon({ class: "ml-auto size-4" })}</div>`;
+			class="${() => cn(classes.subTrigger, read(props.class))}"
+		>${slot(props.children)}${ChevronRightIcon({ class: classes.subTriggerIcon })}</div>`;
 	});
 
 	const SubContent = component<MenuSubContentProps>((props) => {

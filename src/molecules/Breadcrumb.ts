@@ -50,7 +50,7 @@ export const BreadcrumbList = component<BreadcrumbProps>(
 		data-slot="breadcrumb-list"
 		class="${() =>
 			cn(
-				"text-muted-foreground flex flex-wrap items-center gap-1.5 text-sm break-words sm:gap-2.5",
+				"flex flex-wrap items-center gap-1.5 text-sm wrap-break-word text-muted-foreground",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</ol>`,
@@ -59,7 +59,7 @@ export const BreadcrumbList = component<BreadcrumbProps>(
 export const BreadcrumbItem = component<BreadcrumbProps>(
 	(props) => html`<li
 		data-slot="breadcrumb-item"
-		class="${() => cn("inline-flex items-center gap-1.5", read(props.class))}"
+		class="${() => cn("inline-flex items-center gap-1", read(props.class))}"
 	>${slot(props.children)}</li>`,
 );
 
@@ -71,7 +71,7 @@ export const BreadcrumbLink = component<BreadcrumbLinkProps>(
 	(props) => html`<a
 		data-slot="breadcrumb-link"
 		href="${props.href}"
-		class="${() => cn("hover:text-foreground transition-colors", read(props.class))}"
+		class="${() => cn("transition-colors hover:text-foreground", read(props.class))}"
 	>${slot(props.children)}</a>`,
 );
 
@@ -88,7 +88,7 @@ export const BreadcrumbPage = component<BreadcrumbProps>(
 		role="link"
 		aria-disabled="true"
 		aria-current="page"
-		class="${() => cn("text-foreground font-normal", read(props.class))}"
+		class="${() => cn("font-normal text-foreground", read(props.class))}"
 	>${slot(props.children)}</span>`,
 );
 
@@ -99,7 +99,7 @@ export const BreadcrumbSeparator = component<BreadcrumbProps>(
 		role="presentation"
 		aria-hidden="true"
 		class="${() => cn("[&>svg]:size-3.5", read(props.class))}"
-	>${props.children === undefined ? ChevronRightIcon() : slot(props.children)}</li>`,
+	>${props.children === undefined ? ChevronRightIcon({ class: "rtl:rotate-180" }) : slot(props.children)}</li>`,
 );
 
 export interface BreadcrumbEllipsisProps {
@@ -114,6 +114,10 @@ export const BreadcrumbEllipsis = component<BreadcrumbEllipsisProps>(
 		data-slot="breadcrumb-ellipsis"
 		role="presentation"
 		aria-hidden="true"
-		class="${() => cn("flex size-9 items-center justify-center", read(props.class))}"
-	>${MoreHorizontalIcon({ class: "size-4" })}<span class="sr-only">${props.label ?? "More"}</span></span>`,
+		class="${() =>
+			cn(
+				"flex size-5 items-center justify-center [&>svg]:size-4",
+				read(props.class),
+			)}"
+	>${MoreHorizontalIcon()}<span class="sr-only">${props.label ?? "More"}</span></span>`,
 );

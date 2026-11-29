@@ -23,6 +23,13 @@ export interface IconProps {
 	class?: string;
 	/** Icons are decorative by default; give a label to expose one to a reader. */
 	label?: string;
+	/**
+	 * `data-icon`: where the icon sits in a control. shadcn's buttons, badges
+	 * and tabs tighten the padding on that side (`has-data-[icon=inline-start]`).
+	 */
+	placement?: "inline-start" | "inline-end";
+	/** `data-slot`, for a part a parent styles through its slot. */
+	slot?: string;
 }
 
 /**
@@ -42,6 +49,8 @@ function svg(body: TemplateResult, props: IconProps = {}): TemplateResult {
 		stroke-linecap="round"
 		stroke-linejoin="round"
 		class="${props.class}"
+		data-icon="${props.placement}"
+		data-slot="${props.slot}"
 		aria-hidden="${props.label === undefined ? "true" : undefined}"
 		aria-label="${props.label}"
 		role="${props.label === undefined ? undefined : "img"}"

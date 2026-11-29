@@ -42,7 +42,7 @@ import {
 	type Signal,
 	signal,
 } from "@c9up/aurora";
-import { Button } from "../atoms/Button.js";
+import { buttonVariants } from "../atoms/Button.js";
 import { Input } from "../atoms/Input.js";
 import { Separator } from "../atoms/Separator.js";
 import { Skeleton } from "../atoms/Skeleton.js";
@@ -233,11 +233,14 @@ export const Sidebar = component<SidebarProps>((props) => {
 						SheetContent({
 							side,
 							closeLabel: props.closeLabel,
+							// NAMED DEVIATION — nova adds `[&>button]:hidden` to hide the
+							// sheet's close cross. nebula keeps it: `closeLabel` names it,
+							// and it is the one visible way out on a touch screen.
 							class:
-								"bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0 [--sidebar-width:18rem]",
+								"w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [--sidebar-width:18rem]",
 							children: () =>
 								html`${SheetHeader({
-									class: "p-0",
+									class: "sr-only",
 									// A VALUE: `SheetHeader` takes a `Slot`, and a part that
 									// reads context must be built while the context is still
 									// on the stack.
@@ -245,7 +248,7 @@ export const Sidebar = component<SidebarProps>((props) => {
 										children: props.label ?? "Navigation",
 										srOnly: true,
 									}),
-								})}${body}`,
+								})}<div class="flex h-full w-full flex-col">${body}</div>`,
 						}),
 				})
 			: collapsible === "none"
@@ -305,6 +308,7 @@ export const Sidebar = component<SidebarProps>((props) => {
 					)}"
 			><div
 					data-slot="sidebar-inner"
+					data-sidebar="sidebar"
 					class="bg-sidebar flex size-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
 				>${body}</div></div></nav>`;
 	}
@@ -330,20 +334,26 @@ function toggleNearest(): () => void {
 
 export const SidebarTrigger = component<SidebarTriggerProps>((props) => {
 	const toggle = toggleNearest();
-	return Button({
-		variant: "ghost",
-		size: "icon",
-		label: props.label ?? "Toggle sidebar",
-		class: () => cn("size-7", read(props.class)),
-		onClick: () => {
+	return html`<button
+		type="button"
+		data-slot="sidebar-trigger"
+		data-sidebar="trigger"
+		data-variant="ghost"
+		data-size="icon-sm"
+		aria-label="${props.label ?? "Toggle sidebar"}"
+		class="${() =>
+			cn(
+				buttonVariants({ variant: "ghost", size: "icon-sm" }),
+				read(props.class),
+			)}"
+		@click="${() => {
 			if (props.onToggle !== undefined) {
 				props.onToggle();
 				return;
 			}
 			toggle();
-		},
-		children: PanelLeftIcon({ class: "size-4" }),
-	});
+		}}"
+	>${PanelLeftIcon({ class: "rtl:rotate-180" })}</button>`;
 });
 
 export interface SidebarRailProps {
@@ -365,14 +375,18 @@ export const SidebarRail = component<SidebarRailProps>((props) => {
 	return html`<button
 		type="button"
 		data-slot="sidebar-rail"
+		data-sidebar="rail"
 		aria-label="${props.label ?? "Toggle sidebar"}"
 		tabindex="-1"
 		title="${props.label ?? "Toggle sidebar"}"
 		class="${() =>
 			cn(
-				"hover:after:bg-sidebar-border absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] sm:flex",
-				"in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize [[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize",
-				"group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full hover:group-data-[collapsible=offcanvas]:bg-sidebar [[data-side=left][data-collapsible=offcanvas]_&]:-right-2 [[data-side=right][data-collapsible=offcanvas]_&]:-left-2",
+				"absolute inset-y-0 z-20 hidden w-4 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] hover:after:bg-sidebar-border sm:flex ltr:-translate-x-1/2 rtl:-translate-x-1/2",
+				"in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize",
+				"[[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize",
+				"group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full hover:group-data-[collapsible=offcanvas]:bg-sidebar",
+				"[[data-side=left][data-collapsible=offcanvas]_&]:-right-2",
+				"[[data-side=right][data-collapsible=offcanvas]_&]:-left-2",
 				read(props.class),
 			)}"
 		@click="${toggle}"
@@ -390,7 +404,7 @@ export const SidebarInset = component<SidebarInsetProps>(
 		data-slot="sidebar-inset"
 		class="${() =>
 			cn(
-				"bg-background relative flex w-full flex-1 flex-col md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
+				"relative flex w-full flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</main>`,
@@ -409,7 +423,7 @@ export const SidebarInput = component<SidebarInputProps>((props) =>
 		placeholder: props.placeholder,
 		value: props.value,
 		onInput: props.onInput,
-		class: () => cn("bg-background h-8 w-full shadow-none", read(props.class)),
+		class: () => cn("h-8 w-full bg-background shadow-none", read(props.class)),
 	}),
 );
 
@@ -425,7 +439,7 @@ export const SidebarFooter = styledDiv(
 
 export const SidebarContent = styledDiv(
 	"sidebar-content",
-	"flex min-h-0 flex-1 flex-col gap-2 overflow-auto group-data-[collapsible=icon]:overflow-hidden",
+	"no-scrollbar flex min-h-0 flex-1 flex-col gap-0 overflow-auto group-data-[collapsible=icon]:overflow-hidden",
 );
 
 export interface SidebarSeparatorProps {
@@ -434,7 +448,7 @@ export interface SidebarSeparatorProps {
 
 export const SidebarSeparator = component<SidebarSeparatorProps>((props) =>
 	Separator({
-		class: () => cn("bg-sidebar-border mx-2 w-auto", read(props.class)),
+		class: () => cn("mx-2 w-auto bg-sidebar-border", read(props.class)),
 	}),
 );
 
@@ -445,7 +459,7 @@ export const SidebarGroup = styledDiv(
 
 export const SidebarGroupLabel = styledDiv(
 	"sidebar-group-label",
-	"text-sidebar-foreground/70 ring-sidebar-ring flex h-8 shrink-0 items-center rounded-md px-2 text-xs font-medium transition-[margin,opacity] duration-200 ease-linear outline-hidden focus-visible:ring-2 group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0 [&>svg]:size-4 [&>svg]:shrink-0",
+	"flex h-8 shrink-0 items-center rounded-md px-2 text-xs font-medium text-sidebar-foreground/70 ring-sidebar-ring outline-hidden transition-[margin,opacity] duration-200 ease-linear group-data-[collapsible=icon]:-mt-8 group-data-[collapsible=icon]:opacity-0 focus-visible:ring-2 [&>svg]:size-4 [&>svg]:shrink-0",
 );
 
 export const SidebarGroupContent = styledDiv(
@@ -465,10 +479,11 @@ export const SidebarGroupAction = component<SidebarActionProps>(
 	(props) => html`<button
 		type="button"
 		data-slot="sidebar-group-action"
+		data-sidebar="group-action"
 		aria-label="${props.label}"
 		class="${() =>
 			cn(
-				"text-sidebar-foreground ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground absolute top-3.5 right-3 flex aspect-square w-5 items-center justify-center rounded-md p-0 transition-transform outline-hidden focus-visible:ring-2 group-data-[collapsible=icon]:hidden [&>svg]:size-4 [&>svg]:shrink-0",
+				"absolute top-3.5 right-3 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-transform group-data-[collapsible=icon]:hidden after:absolute after:-inset-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
 				read(props.class),
 			)}"
 		@click="${props.onClick}"
@@ -481,7 +496,8 @@ export const SidebarMenu = component<{
 }>(
 	(props) => html`<ul
 		data-slot="sidebar-menu"
-		class="${() => cn("flex w-full min-w-0 flex-col gap-1", read(props.class))}"
+		data-sidebar="menu"
+		class="${() => cn("flex w-full min-w-0 flex-col gap-0", read(props.class))}"
 	>${slot(props.children)}</ul>`,
 );
 
@@ -492,18 +508,19 @@ export const SidebarMenuItem = component<{
 }>(
 	(props) => html`<li
 		data-slot="sidebar-menu-item"
+		data-sidebar="menu-item"
 		class="${() => cn("group/menu-item relative", read(props.class))}"
 	>${slot(props.children)}</li>`,
 );
 
 export const sidebarMenuButtonVariants = cva(
-	"peer/menu-button ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm outline-hidden transition-[width,height,padding] group-has-data-[slot=sidebar-menu-action]/menu-item:pr-8 focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[active=true]:font-medium group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0",
+	"peer/menu-button group/menu-button flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm ring-sidebar-ring outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-8 group-data-[collapsible=icon]:size-8! group-data-[collapsible=icon]:p-2! hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-open:hover:bg-sidebar-accent data-open:hover:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground [&_svg]:size-4 [&_svg]:shrink-0 [&>span:last-child]:truncate",
 	{
 		variants: {
 			variant: {
-				default: "",
+				default: "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
 				outline:
-					"bg-background shadow-[0_0_0_1px_var(--sidebar-border)] hover:shadow-[0_0_0_1px_var(--sidebar-accent)]",
+					"bg-background shadow-[0_0_0_1px_var(--sidebar-border)] hover:bg-sidebar-accent hover:text-sidebar-accent-foreground hover:shadow-[0_0_0_1px_var(--sidebar-accent)]",
 			},
 			size: {
 				default: "h-8 text-sm",
@@ -547,11 +564,16 @@ export const SidebarMenuButton = component<SidebarMenuButtonProps>((props) => {
 			}),
 			read(props.class),
 		);
+	// The badge and the action place themselves against the button through
+	// `peer-data-[size=…]/menu-button:top-*`, so the size is always written.
+	const size = props.size ?? "default";
 
 	const entry =
 		props.href !== undefined
 			? html`<a
 					data-slot="sidebar-menu-button"
+					data-sidebar="menu-button"
+					data-size="${size}"
 					href="${props.href}"
 					data-active="${() => (read(props.active) === true ? "true" : undefined)}"
 					aria-current="${() => (read(props.active) === true ? "page" : undefined)}"
@@ -560,6 +582,8 @@ export const SidebarMenuButton = component<SidebarMenuButtonProps>((props) => {
 			: html`<button
 					type="button"
 					data-slot="sidebar-menu-button"
+					data-sidebar="menu-button"
+					data-size="${size}"
 					data-active="${() => (read(props.active) === true ? "true" : undefined)}"
 					aria-current="${() => (read(props.active) === true ? "page" : undefined)}"
 					class="${merged}"
@@ -582,15 +606,27 @@ export const SidebarMenuButton = component<SidebarMenuButtonProps>((props) => {
 			: entry}`;
 });
 
+export interface SidebarMenuActionProps extends SidebarActionProps {
+	/**
+	 * Hide the action until the row is hovered or holds focus, on wide
+	 * screens. Default `false`.
+	 */
+	showOnHover?: boolean;
+}
+
 /** A second control on a row — a "more" menu, a remove button. */
-export const SidebarMenuAction = component<SidebarActionProps>(
+export const SidebarMenuAction = component<SidebarMenuActionProps>(
 	(props) => html`<button
 		type="button"
 		data-slot="sidebar-menu-action"
+		data-sidebar="menu-action"
 		aria-label="${props.label}"
 		class="${() =>
 			cn(
-				"text-sidebar-foreground ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground peer-hover/menu-button:text-sidebar-accent-foreground absolute top-1.5 right-1 flex aspect-square w-5 items-center justify-center rounded-md p-0 transition-transform outline-hidden focus-visible:ring-2 group-data-[collapsible=icon]:hidden [&>svg]:size-4 [&>svg]:shrink-0",
+				"absolute top-1.5 right-1 flex aspect-square w-5 items-center justify-center rounded-md p-0 text-sidebar-foreground ring-sidebar-ring outline-hidden transition-transform group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2.5 peer-data-[size=sm]/menu-button:top-1 after:absolute after:-inset-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 md:after:hidden [&>svg]:size-4 [&>svg]:shrink-0",
+				props.showOnHover === true
+					? "group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 peer-data-active/menu-button:text-sidebar-accent-foreground aria-expanded:opacity-100 md:opacity-0"
+					: "",
 				read(props.class),
 			)}"
 		@click="${props.onClick}"
@@ -604,9 +640,10 @@ export const SidebarMenuBadge = component<{
 }>(
 	(props) => html`<div
 		data-slot="sidebar-menu-badge"
+		data-sidebar="menu-badge"
 		class="${() =>
 			cn(
-				"text-sidebar-foreground pointer-events-none absolute right-1 flex h-5 min-w-5 items-center justify-center rounded-md px-1 text-xs font-medium tabular-nums select-none group-data-[collapsible=icon]:hidden",
+				"pointer-events-none absolute right-1 flex h-5 min-w-5 items-center justify-center rounded-md px-1 text-xs font-medium text-sidebar-foreground tabular-nums select-none group-data-[collapsible=icon]:hidden peer-hover/menu-button:text-sidebar-accent-foreground peer-data-[size=default]/menu-button:top-1.5 peer-data-[size=lg]/menu-button:top-2.5 peer-data-[size=sm]/menu-button:top-1 peer-data-active/menu-button:text-sidebar-accent-foreground",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</div>`,
@@ -640,13 +677,12 @@ export const SidebarMenuSkeleton = component<SidebarMenuSkeletonProps>(
 			SKELETON_WIDTHS[Math.floor(Math.random() * SKELETON_WIDTHS.length)];
 		return html`<div
 			data-slot="sidebar-menu-skeleton"
+			data-sidebar="menu-skeleton"
 			class="${() =>
 				cn("flex h-8 items-center gap-2 rounded-md px-2", read(props.class))}"
 		>${
 			props.showIcon === true ? Skeleton({ class: "size-4 rounded-md" }) : null
-		}<div class="${cn("flex-1", width)}">${Skeleton({
-			class: "h-4 w-full",
-		})}</div></div>`;
+		}${Skeleton({ class: cn("h-4 flex-1", width) })}</div>`;
 	},
 );
 
@@ -656,9 +692,10 @@ export const SidebarMenuSub = component<{
 }>(
 	(props) => html`<ul
 		data-slot="sidebar-menu-sub"
+		data-sidebar="menu-sub"
 		class="${() =>
 			cn(
-				"border-sidebar-border mx-3.5 flex min-w-0 translate-x-px flex-col gap-1 border-l px-2.5 py-0.5 group-data-[collapsible=icon]:hidden",
+				"mx-3.5 flex min-w-0 translate-x-px flex-col gap-1 border-l border-sidebar-border px-2.5 py-0.5 group-data-[collapsible=icon]:hidden",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</ul>`,
@@ -670,6 +707,7 @@ export const SidebarMenuSubItem = component<{
 }>(
 	(props) => html`<li
 		data-slot="sidebar-menu-sub-item"
+		data-sidebar="menu-sub-item"
 		class="${() => cn("group/menu-sub-item relative", read(props.class))}"
 	>${slot(props.children)}</li>`,
 );
@@ -685,15 +723,17 @@ export interface SidebarMenuSubButtonProps {
 
 export const SidebarMenuSubButton = component<SidebarMenuSubButtonProps>(
 	(props) => {
+		const size = props.size ?? "md";
 		const merged = (): string =>
 			cn(
-				"text-sidebar-foreground ring-sidebar-ring hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground flex h-7 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-md px-2 outline-hidden focus-visible:ring-2 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 group-data-[collapsible=icon]:hidden [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0",
-				props.size === "sm" ? "text-xs" : "text-sm",
+				"flex h-7 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-md px-2 text-sidebar-foreground ring-sidebar-ring outline-hidden group-data-[collapsible=icon]:hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 active:bg-sidebar-accent active:text-sidebar-accent-foreground disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 data-[size=md]:text-sm data-[size=sm]:text-xs data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-sidebar-accent-foreground",
 				read(props.class),
 			);
 		if (props.href !== undefined) {
 			return html`<a
 				data-slot="sidebar-menu-sub-button"
+				data-sidebar="menu-sub-button"
+				data-size="${size}"
 				href="${props.href}"
 				data-active="${() => (read(props.active) === true ? "true" : undefined)}"
 				aria-current="${() => (read(props.active) === true ? "page" : undefined)}"
@@ -703,6 +743,8 @@ export const SidebarMenuSubButton = component<SidebarMenuSubButtonProps>(
 		return html`<button
 			type="button"
 			data-slot="sidebar-menu-sub-button"
+			data-sidebar="menu-sub-button"
+			data-size="${size}"
 			data-active="${() => (read(props.active) === true ? "true" : undefined)}"
 			aria-current="${() => (read(props.active) === true ? "page" : undefined)}"
 			class="${merged}"

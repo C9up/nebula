@@ -43,7 +43,7 @@ import type { Align, Placement, Side } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 
 export const popoverContentClasses =
-	"bg-popover text-popover-foreground z-50 w-72 origin-(--nebula-transform-origin) rounded-md border p-4 shadow-md outline-hidden";
+	"z-50 flex w-72 origin-(--nebula-transform-origin) flex-col gap-2.5 rounded-lg bg-popover p-2.5 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden duration-100";
 
 interface RegisteredContent {
 	readonly render: () => Child;
@@ -214,7 +214,7 @@ export interface PopoverSectionProps {
 export const PopoverHeader = component<PopoverSectionProps>(
 	(props) => html`<div
 		data-slot="popover-header"
-		class="${() => cn("flex flex-col gap-1 text-sm", read(props.class))}"
+		class="${() => cn("flex flex-col gap-0.5 text-sm", read(props.class))}"
 	>${slot(props.children)}</div>`,
 );
 

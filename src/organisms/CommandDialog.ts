@@ -30,7 +30,7 @@ import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import { modalSurface } from "../primitives/modalSurface.js";
 import { Command, type CommandProps } from "./Command.js";
-import { dialogBackdropClasses } from "./Dialog.js";
+import { dialogBackdropClasses, dialogPanelClasses } from "./Dialog.js";
 
 export interface CommandDialogProps extends Omit<CommandProps, "class"> {
 	/** Announced on open. Hidden visually unless `showTitle`. */
@@ -114,8 +114,9 @@ export const CommandDialog = component<CommandDialogProps>((props) => {
 					aria-describedby="${props.description === undefined ? undefined : descriptionId}"
 					tabindex="-1"
 					class="${cn(
-						"bg-popover fixed top-[20%] left-1/2 z-50 w-full max-w-lg -translate-x-1/2 overflow-hidden rounded-lg border shadow-lg outline-none",
+						dialogPanelClasses,
 						zoomInOut,
+						"top-1/3 translate-y-0 overflow-hidden rounded-xl! p-0",
 						read(props.contentClass),
 					)}"
 				>

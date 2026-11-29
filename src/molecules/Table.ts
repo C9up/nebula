@@ -58,7 +58,7 @@ export const TableBody = component<TableProps>((props) => {
 export const TableFooter = component<TableProps>((props) => {
 	return html`<tfoot
 		data-slot="table-footer"
-		class="${() => cn("bg-muted/50 border-t font-medium [&>tr]:last:border-b-0", read(props.class))}"
+		class="${() => cn("border-t bg-muted/50 font-medium [&>tr]:last:border-b-0", read(props.class))}"
 	>${slot(props.children)}</tfoot>`;
 });
 
@@ -74,7 +74,7 @@ export const TableRow = component<TableRowProps>((props) => {
 		data-state="${() => (read(props.selected) === true ? "selected" : undefined)}"
 		class="${() =>
 			cn(
-				"hover:bg-muted/50 data-[state=selected]:bg-muted border-b transition-colors",
+				"border-b transition-colors hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted",
 				read(props.class),
 			)}"
 		@click="${props.onClick}"
@@ -90,7 +90,7 @@ export const TableHead = component<TableCellProps>((props) => {
 		aria-sort="${() => read(props.sort)}"
 		class="${() =>
 			cn(
-				"text-foreground h-10 px-2 text-left align-middle font-medium whitespace-nowrap [&:has([role=checkbox])]:pr-0",
+				"h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0",
 				read(props.class),
 			)}"
 		@click="${props.onClick}"
@@ -113,6 +113,6 @@ export const TableCell = component<TableCellProps>((props) => {
 export const TableCaption = component<TableProps>((props) => {
 	return html`<caption
 		data-slot="table-caption"
-		class="${() => cn("text-muted-foreground mt-4 text-sm", read(props.class))}"
+		class="${() => cn("mt-4 text-sm text-muted-foreground", read(props.class))}"
 	>${slot(props.children)}</caption>`;
 });

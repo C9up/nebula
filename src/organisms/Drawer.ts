@@ -47,17 +47,20 @@ const CLOSE_THRESHOLD = 0.25;
 /** vaul's: while the entrance plays, a vertical press scrolls, never drags. */
 const ENTRANCE_MS = 500;
 
+/**
+ * shadcn's placement per edge, keyed on vaul's `data-vaul-drawer-direction`.
+ * `touch-none`, `outline-none`, `transition-transform` and the `after:` strip
+ * are vaul's own stylesheet, which shadcn gets from the library.
+ */
 const panelBaseClasses =
-	"group/drawer-content bg-background fixed z-50 flex h-auto touch-none flex-col outline-none transition-transform after:absolute after:bg-inherit";
+	"group/drawer-content fixed z-50 flex h-auto flex-col bg-popover text-sm text-popover-foreground data-[vaul-drawer-direction=bottom]:inset-x-0 data-[vaul-drawer-direction=bottom]:bottom-0 data-[vaul-drawer-direction=bottom]:mt-24 data-[vaul-drawer-direction=bottom]:max-h-[80vh] data-[vaul-drawer-direction=bottom]:rounded-t-xl data-[vaul-drawer-direction=bottom]:border-t data-[vaul-drawer-direction=left]:inset-y-0 data-[vaul-drawer-direction=left]:left-0 data-[vaul-drawer-direction=left]:w-3/4 data-[vaul-drawer-direction=left]:rounded-r-xl data-[vaul-drawer-direction=left]:border-r data-[vaul-drawer-direction=right]:inset-y-0 data-[vaul-drawer-direction=right]:right-0 data-[vaul-drawer-direction=right]:w-3/4 data-[vaul-drawer-direction=right]:rounded-l-xl data-[vaul-drawer-direction=right]:border-l data-[vaul-drawer-direction=top]:inset-x-0 data-[vaul-drawer-direction=top]:top-0 data-[vaul-drawer-direction=top]:mb-24 data-[vaul-drawer-direction=top]:max-h-[80vh] data-[vaul-drawer-direction=top]:rounded-b-xl data-[vaul-drawer-direction=top]:border-b data-[vaul-drawer-direction=left]:sm:max-w-sm data-[vaul-drawer-direction=right]:sm:max-w-sm touch-none outline-none transition-transform after:absolute after:bg-inherit";
 
-/** shadcn's placement per edge, and vaul's strip past the edge. */
+/** vaul's strip of the panel's colour past its edge. */
 const PANEL_CLASSES: Record<DrawerDirection, string> = {
-	top: "inset-x-0 top-0 mb-24 max-h-[80vh] rounded-b-lg border-b after:inset-x-0 after:bottom-full after:h-[200%]",
-	bottom:
-		"inset-x-0 bottom-0 mt-24 max-h-[80vh] rounded-t-lg border-t after:inset-x-0 after:top-full after:h-[200%]",
-	right:
-		"inset-y-0 right-0 w-3/4 border-l sm:max-w-sm after:inset-y-0 after:left-full after:w-[200%]",
-	left: "inset-y-0 left-0 w-3/4 border-r sm:max-w-sm after:inset-y-0 after:right-full after:w-[200%]",
+	top: "after:inset-x-0 after:bottom-full after:h-[200%]",
+	bottom: "after:inset-x-0 after:top-full after:h-[200%]",
+	right: "after:inset-y-0 after:left-full after:w-[200%]",
+	left: "after:inset-y-0 after:right-full after:w-[200%]",
 };
 
 /** vaul's damping for a drag away from the edge. */
@@ -354,7 +357,7 @@ export const DrawerHeader = component<DrawerSectionProps>(
 		data-slot="drawer-header"
 		class="${() =>
 			cn(
-				"flex flex-col gap-0.5 p-4 group-data-[direction=bottom]/drawer-content:text-center group-data-[direction=top]/drawer-content:text-center md:gap-1.5 md:text-left",
+				"flex flex-col gap-0.5 p-4 group-data-[vaul-drawer-direction=bottom]/drawer-content:text-center group-data-[vaul-drawer-direction=top]/drawer-content:text-center md:gap-0.5 md:text-left",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</div>`,
@@ -373,7 +376,11 @@ export const DrawerTitle = component<DrawerSectionProps>((props) => {
 	return html`<h2
 		id="${drawer.titleId}"
 		data-slot="drawer-title"
-		class="${() => cn("text-foreground font-semibold", read(props.class))}"
+		class="${() =>
+			cn(
+				"font-heading text-base font-medium text-foreground",
+				read(props.class),
+			)}"
 	>${slot(props.children)}</h2>`;
 });
 
@@ -383,7 +390,7 @@ export const DrawerDescription = component<DrawerSectionProps>((props) => {
 	return html`<p
 		id="${drawer.descriptionId}"
 		data-slot="drawer-description"
-		class="${() => cn("text-muted-foreground text-sm", read(props.class))}"
+		class="${() => cn("text-sm text-muted-foreground", read(props.class))}"
 	>${slot(props.children)}</p>`;
 });
 
@@ -404,7 +411,7 @@ function renderSurface(
 			? html`<div
 					data-slot="drawer-handle"
 					aria-hidden="true"
-					class="bg-muted mx-auto mt-4 h-2 w-[100px] shrink-0 rounded-full"
+					class="mx-auto mt-4 hidden h-1 w-[100px] shrink-0 rounded-full bg-muted group-data-[vaul-drawer-direction=bottom]/drawer-content:block"
 				></div>`
 			: null;
 	return html`<div data-slot="drawer-portal" class="fixed inset-0 z-50">
@@ -415,6 +422,7 @@ function renderSurface(
 		<div
 			data-slot="drawer-content"
 			data-direction="${ids.direction}"
+			data-vaul-drawer-direction="${ids.direction}"
 			id="${ids.panelId}"
 			role="dialog"
 			aria-modal="true"

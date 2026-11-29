@@ -266,7 +266,7 @@ export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
 						},
 					})
 		}
-		${Table({
+		<div class="overflow-hidden rounded-lg border">${Table({
 			children: [
 				TableHeader({
 					children: TableRow({
@@ -329,7 +329,7 @@ export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
 							: each(visible, props.rowKey, renderRow),
 				}),
 			],
-		})}
+		})}</div>
 		${props.pageSize === undefined ? null : renderPagination()}
 	</div>`;
 

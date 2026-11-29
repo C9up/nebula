@@ -21,13 +21,16 @@ import { cva, type VariantProps } from "../lib/cva.js";
 import { type Reactive, read } from "../lib/props.js";
 
 export const markerVariants = cva(
-	"flex w-full items-center gap-2 text-xs [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-3.5 [&_svg]:shrink-0",
+	"group/marker relative flex min-h-4 w-full items-center gap-2 text-left text-sm text-muted-foreground [&_svg:not([class*='size-'])]:size-4 [a]:underline [a]:underline-offset-3 [a]:hover:text-foreground",
 	{
 		variants: {
 			variant: {
-				default: "text-muted-foreground",
+				default: "",
 				muted: "text-muted-foreground/70",
 				destructive: "text-destructive",
+				separator:
+					"before:mr-1 before:h-px before:min-w-0 before:flex-1 before:bg-border after:ml-1 after:h-px after:min-w-0 after:flex-1 after:bg-border",
+				border: "border-b border-border pb-2",
 			},
 			align: {
 				center: "justify-center",
@@ -40,10 +43,17 @@ export const markerVariants = cva(
 
 export type MarkerVariants = VariantProps<typeof markerVariants>;
 
+type MarkerVariant = NonNullable<MarkerVariants["variant"]>;
+
 export interface MarkerProps {
 	/** The annotation. Omit for a plain rule. */
 	label?: Child;
 	icon?: Child;
+	/**
+	 * A colour (`muted`, `destructive`) or one of shadcn's layouts:
+	 * `separator` draws its rules as pseudo-elements, `border` underlines
+	 * the label. Both layouts bring their own lines, so `rules` is ignored.
+	 */
 	variant?: Reactive<MarkerVariants["variant"]>;
 	align?: Reactive<MarkerVariants["align"]>;
 	/** Draw rules either side of the label. Default `true`. */
@@ -53,11 +63,21 @@ export interface MarkerProps {
 
 export const Marker = component<MarkerProps>((props) => {
 	const hasLabel = props.label !== undefined;
-	const withRules = props.rules !== false;
-	const rule = html`<span aria-hidden="true" class="bg-border h-px flex-1"></span>`;
+	const variant = (): MarkerVariant => read(props.variant) ?? "default";
+	// The span rules would double the pseudo-element ones of `separator`
+	// and cross the underline of `border`.
+	const withRules = (): boolean => {
+		const current = variant();
+		return (
+			props.rules !== false && current !== "separator" && current !== "border"
+		);
+	};
+	const rule = () =>
+		html`<span aria-hidden="true" class="h-px flex-1 bg-border"></span>`;
 
 	return html`<div
 		data-slot="marker"
+		data-variant="${variant}"
 		role="${hasLabel ? "status" : "separator"}"
 		class="${() =>
 			markerVariants({
@@ -66,14 +86,26 @@ export const Marker = component<MarkerProps>((props) => {
 				class: read(props.class),
 			})}"
 	>
-		${withRules ? rule : null}
+		${() => (withRules() ? rule() : null)}
 		${
-			hasLabel
-				? html`<span class="flex shrink-0 items-center gap-1.5 whitespace-nowrap"
-					>${props.icon}${props.label}</span
+			hasLabel && props.icon !== undefined
+				? html`<span
+					data-slot="marker-icon"
+					aria-hidden="true"
+					class="size-4 shrink-0 [&_svg:not([class*='size-'])]:size-4"
+					>${props.icon}</span
 				>`
 				: null
 		}
-		${withRules ? rule : null}
+		${
+			hasLabel
+				? html`<span
+					data-slot="marker-content"
+					class="min-w-0 wrap-break-word group-data-[variant=separator]/marker:flex-none group-data-[variant=separator]/marker:text-center *:[a]:underline *:[a]:underline-offset-3 *:[a]:hover:text-foreground"
+					>${props.label}</span
+				>`
+				: null
+		}
+		${() => (withRules() ? rule() : null)}
 	</div>`;
 });

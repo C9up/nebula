@@ -38,12 +38,11 @@ import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
-import { slideInFromSide, zoomInOut } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import type { Align, Placement, Side } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
-import { menuPanelClasses, wireMenu } from "../primitives/menu.js";
+import { dropdownMenuClasses, wireMenu } from "../primitives/menu.js";
 import { createMenuParts, type MenuOwner } from "../primitives/menuParts.js";
 
 interface RegisteredContent {
@@ -212,7 +211,11 @@ export const DropdownMenuContent = component<DropdownMenuContentProps>(
 	},
 );
 
-const parts = createMenuParts("dropdown-menu", DropdownMenuContext);
+const parts = createMenuParts(
+	"dropdown-menu",
+	DropdownMenuContext,
+	dropdownMenuClasses,
+);
 
 export const DropdownMenuGroup = parts.Group;
 export const DropdownMenuItem = parts.Item;
@@ -260,11 +263,6 @@ function renderPanel(
 		aria-labelledby="${ids.labelledBy}"
 		aria-orientation="vertical"
 		tabindex="-1"
-		class="${cn(
-			menuPanelClasses,
-			zoomInOut,
-			slideInFromSide,
-			read(registered.class),
-		)}"
+		class="${cn(dropdownMenuClasses.panel, read(registered.class))}"
 	>${registered.body}</div>`;
 }

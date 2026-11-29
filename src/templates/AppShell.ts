@@ -44,7 +44,7 @@ export const AppShell = component<AppShellProps>((props) => {
 					? null
 					: html`<header
 						data-slot="app-shell-header"
-						class="bg-background flex h-14 shrink-0 items-center gap-2 border-b px-4"
+						class="flex h-16 shrink-0 items-center gap-2 border-b bg-background px-4 transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12"
 					>${slot(props.header)}</header>`
 			}
 			<main

@@ -54,7 +54,12 @@ export {
 	resolvedWidths,
 } from "./Image.js";
 export { Input, type InputProps, inputClasses } from "./Input.js";
-export { Kbd, type KbdProps } from "./Kbd.js";
+export {
+	Kbd,
+	KbdGroup,
+	type KbdGroupProps,
+	type KbdProps,
+} from "./Kbd.js";
 export { Label, type LabelProps, labelClasses } from "./Label.js";
 export {
 	Marker,

@@ -30,10 +30,13 @@
  */
 
 import type { ResolvedNebulaConfig } from "../config.js";
+import { tailwindStateVariants, tailwindThemeLines } from "./shadcnTheme.js";
 import type { GeneratedFile, StyleAdapter } from "./types.js";
 
 function stylesheet(config: ResolvedNebulaConfig): string {
 	return `@import "tailwindcss";
+@import "tw-animate-css";
+@import "@c9up/nebula/shadcn.css";
 @import "@c9up/nebula/theme.css";
 
 /* Scan the component tree so the utilities they use are emitted. */
@@ -41,6 +44,12 @@ function stylesheet(config: ResolvedNebulaConfig): string {
 
 /* Class-based dark mode: \`dark:\` applies under any \`.dark\` ancestor. */
 @custom-variant dark (&:is(.dark *));
+
+/*
+ * shadcn's state variants: \`data-open:\` and the rest match \`data-state\`,
+ * which every nebula part carries.
+ */
+${tailwindStateVariants()}
 
 /*
  * Map nebula's tokens onto Tailwind's namespaces.
@@ -83,10 +92,7 @@ function stylesheet(config: ResolvedNebulaConfig): string {
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+${tailwindThemeLines()}
 }
 
 /*

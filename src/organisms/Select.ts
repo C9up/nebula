@@ -67,24 +67,38 @@ import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
-import { slideInFromSide, zoomInOut } from "../lib/motion.js";
 import { accessor, type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import type { Align, Placement, Side } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { focusSilently } from "../primitives/focusable.js";
 
+/** Keys on `data-size` and `data-placeholder`, which the trigger writes. */
 export const selectTriggerClasses =
-	"border-input dark:bg-input/30 dark:hover:bg-input/50 flex w-fit min-w-0 items-center justify-between gap-2 rounded-md border bg-transparent px-3 py-2 text-sm whitespace-nowrap shadow-xs transition-[color,box-shadow] outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 data-[placeholder]:text-muted-foreground data-[size=default]:h-9 data-[size=sm]:h-8 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground";
+	"flex w-fit items-center justify-between gap-1.5 rounded-lg border border-input bg-transparent py-2 pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-placeholder:text-muted-foreground data-[size=default]:h-8 data-[size=sm]:h-7 data-[size=sm]:rounded-[min(var(--radius-md),10px)] *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-1.5 dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
 
+/**
+ * nova's popper-positioned content. Two changes, both from having no Radix
+ * viewport: the list is never aligned over the trigger (so
+ * `data-align-trigger` is always `false`), and `min-w-36` takes the trigger's
+ * width too when that is wider, which Radix's viewport does with
+ * `min-w-(--radix-select-trigger-width)`. The popper's `translate-y-1` nudge
+ * is the 4px `sideOffset` here.
+ */
 export const selectContentClasses =
-	"bg-popover text-popover-foreground relative z-50 max-h-(--nebula-available-height) min-w-(--nebula-anchor-width) origin-(--nebula-transform-origin) overflow-x-hidden overflow-y-auto rounded-md border shadow-md";
+	"relative z-50 max-h-(--nebula-available-height) min-w-[max(--spacing(36),var(--nebula-anchor-width))] origin-(--nebula-transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 motion-reduce:animate-none";
 
+/**
+ * NAMED DEVIATION — `data-highlighted:` where nova writes `focus:`. Radix
+ * moves DOM focus onto the highlighted option; here focus stays on the trigger
+ * and only `aria-activedescendant` moves (see above), so the option carries
+ * Radix's `data-highlighted` instead and the classes key on that.
+ */
 const itemClasses =
-	"relative flex w-full cursor-default items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-sm outline-hidden select-none data-[active]:bg-accent data-[active]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-muted-foreground";
+	"relative flex w-full cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground not-data-[variant=destructive]:data-highlighted:**:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2";
 
 const scrollButtonClasses =
-	"flex cursor-default items-center justify-center py-1";
+	"z-10 flex cursor-default items-center justify-center bg-popover py-1 [&_svg:not([class*='size-'])]:size-4";
 
 /** One registered option. Built by `SelectItem` as the parts are assembled. */
 interface RegisteredItem {
@@ -464,7 +478,7 @@ export const SelectTrigger = component<SelectTriggerProps>((props) => {
 		class="${() => cn(selectTriggerClasses, read(props.class))}"
 		@click="${() => select.toggle()}"
 		@keydown="${(event: KeyboardEvent) => select.onTriggerKeyDown(event)}"
-	>${slot(props.children)}${ChevronDownIcon({ class: "size-4 opacity-50" })}</button>`;
+	>${slot(props.children)}${ChevronDownIcon({ class: "pointer-events-none size-4 text-muted-foreground" })}</button>`;
 });
 
 function activeDescendant(select: SelectApi): string | undefined {
@@ -525,7 +539,7 @@ export const SelectGroup = component<SelectGroupProps>(
 	(props) => html`<div
 		data-slot="select-group"
 		role="group"
-		class="${() => cn("p-1", read(props.class))}"
+		class="${() => cn("scroll-my-1 p-1", read(props.class))}"
 	>${slot(props.children)}</div>`,
 );
 
@@ -537,7 +551,7 @@ export interface SelectLabelProps {
 export const SelectLabel = component<SelectLabelProps>(
 	(props) => html`<div
 		data-slot="select-label"
-		class="${() => cn("text-muted-foreground px-2 py-1.5 text-xs", read(props.class))}"
+		class="${() => cn("px-1.5 py-1 text-xs text-muted-foreground", read(props.class))}"
 	>${slot(props.children)}</div>`,
 );
 
@@ -581,6 +595,8 @@ export const SelectItem = component<SelectItemProps>((props) => {
 		data-value="${props.value}"
 		aria-selected="${() => (chosen() ? "true" : "false")}"
 		data-active="${() => (select.active() === props.value ? "" : undefined)}"
+		data-highlighted="${() => (select.active() === props.value ? "" : undefined)}"
+		data-state="${() => (chosen() ? "checked" : "unchecked")}"
 		data-disabled="${props.disabled === true ? "" : undefined}"
 		class="${() => cn(itemClasses, read(props.class))}"
 		@click="${() => {
@@ -589,10 +605,11 @@ export const SelectItem = component<SelectItemProps>((props) => {
 		@pointerenter="${() => {
 			if (props.disabled !== true) select.setActive(props.value);
 		}}"
-	><span class="flex-1 truncate">${slot(children)}</span><span
+	><span
 			data-slot="select-item-indicator"
-			class="absolute right-2 flex size-3.5 items-center justify-center"
-		>${() => (chosen() ? CheckIcon({ class: "size-4" }) : null)}</span></div>`;
+			class="pointer-events-none absolute right-2 flex size-4 items-center justify-center"
+		>${() => (chosen() ? CheckIcon({ class: "pointer-events-none" }) : null)}</span><span
+			>${slot(children)}</span></div>`;
 });
 
 export interface SelectSeparatorProps {
@@ -603,7 +620,7 @@ export const SelectSeparator = component<SelectSeparatorProps>(
 	(props) => html`<div
 		data-slot="select-separator"
 		role="separator"
-		class="${() => cn("bg-border pointer-events-none -mx-1 my-1 h-px", read(props.class))}"
+		class="${() => cn("pointer-events-none -mx-1 my-1 h-px bg-border", read(props.class))}"
 	></div>`,
 );
 
@@ -655,7 +672,7 @@ function scrollButton(
 		class="${() => cn(scrollButtonClasses, read(props.class))}"
 		@pointerenter="${start}"
 		@pointerleave="${stop}"
-	>${direction === "up" ? ChevronUpIcon({ class: "size-4" }) : ChevronDownIcon({ class: "size-4" })}</div>`;
+	>${direction === "up" ? ChevronUpIcon() : ChevronDownIcon()}</div>`;
 }
 
 function renderList(
@@ -664,14 +681,10 @@ function renderList(
 ): TemplateResult {
 	return html`<div
 		data-slot="select-content"
+		data-align-trigger="false"
 		id="${ids.listId}"
 		role="listbox"
 		aria-labelledby="${ids.triggerId}"
-		class="${cn(
-			selectContentClasses,
-			zoomInOut,
-			slideInFromSide,
-			read(registered.class),
-		)}"
+		class="${cn(selectContentClasses, read(registered.class))}"
 	>${registered.body}</div>`;
 }

@@ -12,15 +12,60 @@
  *
  * A removable attachment is a `<button>` beside the link, never a click
  * handler on the chip itself. Merging the two makes "open" and "delete" the
- * same gesture, distinguished only by where you land.
+ * same gesture, distinguished only by where you land. The link is drawn over
+ * the whole chip and the actions sit above it, so both stay reachable.
+ *
+ * Given `children` instead of a `name`, `Attachment` is a bare root for the
+ * parts below — media, title, actions — assembled by hand.
  */
 
 import { component, html } from "@c9up/aurora";
+import { type ButtonVariants, buttonVariants } from "../atoms/Button.js";
+import { type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
+import { cva, type VariantProps } from "../lib/cva.js";
 import { XIcon } from "../lib/icons.js";
 import { type Reactive, read } from "../lib/props.js";
+import { styledDiv } from "../lib/styled.js";
 
-export interface AttachmentProps {
+export const attachmentVariants = cva(
+	"group/attachment relative flex w-fit max-w-full min-w-0 shrink-0 flex-wrap rounded-xl border bg-card text-card-foreground transition-colors focus-within:ring-1 focus-within:ring-ring/50 has-[>a,>button]:hover:bg-muted/50 data-[state=error]:border-destructive/30 data-[state=idle]:border-dashed",
+	{
+		variants: {
+			size: {
+				default:
+					"gap-2 text-sm has-data-[slot=attachment-content]:px-2.5 has-data-[slot=attachment-content]:py-2 has-data-[slot=attachment-media]:p-2",
+				sm: "gap-2.5 text-xs has-data-[slot=attachment-content]:px-2 has-data-[slot=attachment-content]:py-1.5 has-data-[slot=attachment-media]:p-1.5",
+				xs: "gap-1.5 rounded-lg text-xs has-data-[slot=attachment-content]:px-1.5 has-data-[slot=attachment-content]:py-1 has-data-[slot=attachment-media]:p-1",
+			},
+			orientation: {
+				horizontal: "min-w-40 items-center",
+				vertical: "w-24 flex-col has-data-[slot=attachment-content]:w-30",
+			},
+		},
+	},
+);
+
+export type AttachmentVariants = VariantProps<typeof attachmentVariants>;
+
+/** Where the file is in its life. Drives the border, the shimmer, the tint. */
+export type AttachmentState =
+	| "idle"
+	| "uploading"
+	| "processing"
+	| "error"
+	| "done";
+
+interface AttachmentCommonProps {
+	/** Default `"done"`. */
+	state?: AttachmentState;
+	/** Default `"horizontal"`: media beside the text. */
+	orientation?: "horizontal" | "vertical";
+	class?: Reactive<string>;
+}
+
+/** A file described by its data; the chip is built from it. */
+export interface AttachmentFileProps extends AttachmentCommonProps {
 	name: string;
 	/** Bytes. Omitted for something not yet uploaded. */
 	size?: number;
@@ -32,8 +77,18 @@ export interface AttachmentProps {
 	previewSrc?: string;
 	/** Shows a remove button. */
 	onRemove?: () => void;
-	class?: Reactive<string>;
+	children?: undefined;
 }
+
+/** A bare root, for an attachment assembled from its parts. */
+export interface AttachmentRootProps extends AttachmentCommonProps {
+	children: Slot;
+	/** Default `"default"`. */
+	size?: "default" | "sm" | "xs";
+	name?: undefined;
+}
+
+export type AttachmentProps = AttachmentFileProps | AttachmentRootProps;
 
 /**
  * Human-readable byte count, binary units.
@@ -56,72 +111,224 @@ export function formatBytes(bytes: number): string {
 }
 
 export const Attachment = component<AttachmentProps>((props) => {
-	const isImage = props.type?.startsWith("image/") === true;
-	const preview = props.previewSrc ?? props.href;
+	const state = props.state ?? "done";
+	const orientation = props.orientation ?? "horizontal";
 
-	const removeButton =
-		props.onRemove === undefined
-			? null
-			: html`<button
-					type="button"
-					data-slot="attachment-remove"
-					aria-label="${`Remove ${props.name}`}"
-					class="text-muted-foreground hover:text-foreground absolute end-1 top-1 rounded-sm bg-background/80 p-0.5 transition-colors"
-					@click="${() => props.onRemove?.()}"
-				>${XIcon({ class: "size-3.5" })}</button>`;
-
-	if (isImage && preview !== undefined) {
+	if (props.name === undefined) {
+		const size = props.size ?? "default";
 		return html`<div
 			data-slot="attachment"
-			data-kind="image"
-			class="${() => cn("relative w-fit overflow-hidden rounded-md border", read(props.class))}"
-		>
-			<a href="${props.href}" class="block">
-				<img
-					src="${preview}"
-					alt="${props.name}"
-					loading="lazy"
-					class="max-h-48 max-w-64 object-cover"
-				/>
-			</a>
-			${removeButton}
-		</div>`;
+			data-state="${state}"
+			data-size="${size}"
+			data-orientation="${orientation}"
+			class="${() => attachmentVariants({ size, orientation, class: read(props.class) })}"
+		>${slot(props.children)}</div>`;
 	}
 
-	const body = html`<span
-			data-slot="attachment-icon"
-			aria-hidden="true"
-			class="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded text-[0.625rem] font-medium uppercase"
-		>${extensionOf(props.name)}</span>
-		<span class="flex min-w-0 flex-col">
-			<span class="truncate text-sm font-medium">${props.name}</span>
-			${
-				props.size === undefined
-					? null
-					: html`<span class="text-muted-foreground text-xs tabular-nums"
-						>${formatBytes(props.size)}</span
-					>`
-			}
-		</span>`;
+	const file = props;
+	const isImage = file.type?.startsWith("image/") === true;
+	const preview = file.previewSrc ?? file.href;
+	const asImage = isImage && preview !== undefined;
+
+	const media = asImage
+		? AttachmentMedia({
+				variant: "image",
+				children: html`<img src="${preview}" alt="${file.name}" loading="lazy" />`,
+			})
+		: AttachmentMedia({
+				children: html`<span
+					data-slot="attachment-icon"
+					aria-hidden="true"
+					class="text-[0.625rem] font-medium uppercase"
+				>${extensionOf(file.name)}</span>`,
+			});
 
 	return html`<div
 		data-slot="attachment"
-		data-kind="file"
+		data-kind="${asImage ? "image" : "file"}"
+		data-state="${state}"
+		data-size="default"
+		data-orientation="${orientation}"
 		class="${() =>
-			cn(
-				"bg-background relative flex w-fit max-w-64 items-center gap-2 rounded-md border p-2 pe-7",
-				read(props.class),
-			)}"
+			attachmentVariants({
+				size: "default",
+				orientation,
+				class: read(props.class),
+			})}"
 	>
 		${
-			props.href === undefined
-				? html`<span class="flex min-w-0 items-center gap-2">${body}</span>`
-				: html`<a href="${props.href}" class="flex min-w-0 items-center gap-2 hover:underline"
-					>${body}</a
-				>`
+			file.href === undefined
+				? null
+				: html`<a
+					data-slot="attachment-trigger"
+					href="${file.href}"
+					class="absolute inset-0 z-10 outline-none"
+				><span class="sr-only">${file.name}</span></a>`
 		}
-		${removeButton}
+		${media}
+		${AttachmentContent({
+			children: html`${AttachmentTitle({ children: file.name })}${
+				file.size === undefined
+					? null
+					: AttachmentDescription({
+							class: "tabular-nums",
+							children: formatBytes(file.size),
+						})
+			}`,
+		})}
+		${
+			file.onRemove === undefined
+				? null
+				: AttachmentActions({
+						children: html`<button
+							type="button"
+							data-slot="attachment-remove"
+							aria-label="${`Remove ${file.name}`}"
+							class="${buttonVariants({ variant: "ghost", size: "icon-xs" })}"
+							@click="${() => file.onRemove?.()}"
+						>${XIcon()}</button>`,
+					})
+		}
 	</div>`;
+});
+
+/** A scrolling row of attachments, snapping to each one. */
+export const AttachmentGroup = styledDiv(
+	"attachment-group",
+	"flex min-w-0 scroll-fade-x snap-x snap-mandatory scroll-px-1 scrollbar-none gap-3 overflow-x-auto overscroll-x-contain py-1 *:data-[slot=attachment]:flex-none *:data-[slot=attachment]:snap-start",
+);
+
+export const attachmentMediaVariants = cva(
+	"relative flex aspect-square w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-foreground group-data-[orientation=vertical]/attachment:w-full group-data-[size=sm]/attachment:w-8 group-data-[size=xs]/attachment:w-7 group-data-[size=xs]/attachment:rounded-md group-data-[state=error]/attachment:bg-destructive/10 group-data-[state=error]/attachment:text-destructive group-data-[orientation=vertical]/attachment:*:data-[slot=spinner]:size-6! [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 group-data-[orientation=vertical]/attachment:[&_svg:not([class*='size-'])]:size-6 group-data-[size=xs]/attachment:[&_svg:not([class*='size-'])]:size-3.5",
+	{
+		variants: {
+			variant: {
+				icon: "",
+				image:
+					"opacity-60 group-data-[state=done]/attachment:opacity-100 group-data-[state=idle]/attachment:opacity-100 *:[img]:aspect-square *:[img]:w-full *:[img]:object-cover",
+			},
+		},
+		defaultVariants: { variant: "icon" },
+	},
+);
+
+export interface AttachmentMediaProps {
+	children?: Slot;
+	/** `"image"` crops a picture to the tile. Default `"icon"`. */
+	variant?: "icon" | "image";
+	class?: Reactive<string>;
+}
+
+/** The tile: an icon, a spinner, or a thumbnail. */
+export const AttachmentMedia = component<AttachmentMediaProps>((props) => {
+	const variant = props.variant ?? "icon";
+	return html`<div
+		data-slot="attachment-media"
+		data-variant="${variant}"
+		class="${() => attachmentMediaVariants({ variant, class: read(props.class) })}"
+	>${slot(props.children)}</div>`;
+});
+
+export const AttachmentContent = styledDiv(
+	"attachment-content",
+	"max-w-full min-w-0 flex-1 leading-tight group-data-[orientation=vertical]/attachment:px-1",
+);
+
+export interface AttachmentTextProps {
+	children?: Slot;
+	class?: Reactive<string>;
+}
+
+/** The file name. It shimmers while the file uploads or is processed. */
+export const AttachmentTitle = component<AttachmentTextProps>(
+	(props) => html`<span
+		data-slot="attachment-title"
+		class="${() =>
+			cn(
+				"block max-w-full min-w-0 truncate font-medium group-data-[state=processing]/attachment:shimmer group-data-[state=uploading]/attachment:shimmer",
+				read(props.class),
+			)}"
+	>${slot(props.children)}</span>`,
+);
+
+/** A size, a type, a progress or an error, under the name. */
+export const AttachmentDescription = component<AttachmentTextProps>(
+	(props) => html`<span
+		data-slot="attachment-description"
+		class="${() =>
+			cn(
+				"mt-0.5 block min-w-0 truncate text-xs text-muted-foreground group-data-[state=error]/attachment:text-destructive/80",
+				"max-w-full",
+				read(props.class),
+			)}"
+	>${slot(props.children)}</span>`,
+);
+
+/** The buttons, above the trigger so they stay clickable. */
+export const AttachmentActions = styledDiv(
+	"attachment-actions",
+	"relative z-20 flex shrink-0 items-center group-data-[orientation=vertical]/attachment:absolute group-data-[orientation=vertical]/attachment:top-3 group-data-[orientation=vertical]/attachment:right-3 group-data-[orientation=vertical]/attachment:gap-1",
+);
+
+export interface AttachmentActionProps {
+	children?: Slot;
+	/** Sets `aria-label`. Required in practice: the action is an icon. */
+	label?: Reactive<string | undefined>;
+	/** Default `"ghost"`. */
+	variant?: ButtonVariants["variant"];
+	/** Default `"icon-xs"`. */
+	size?: ButtonVariants["size"];
+	disabled?: Reactive<boolean>;
+	onClick?: (event: MouseEvent) => void;
+	class?: Reactive<string>;
+}
+
+/** One action — remove, retry, download — drawn as a small ghost button. */
+export const AttachmentAction = component<AttachmentActionProps>((props) => {
+	const variant = props.variant ?? "ghost";
+	const size = props.size ?? "icon-xs";
+	return html`<button
+		type="button"
+		data-slot="attachment-action"
+		data-variant="${variant}"
+		data-size="${size}"
+		aria-label="${() => read(props.label)}"
+		?disabled="${() => read(props.disabled) === true}"
+		class="${() => buttonVariants({ variant, size, class: read(props.class) })}"
+		@click="${props.onClick}"
+	>${slot(props.children)}</button>`;
+});
+
+export interface AttachmentTriggerProps {
+	children?: Slot;
+	/** Opens the file. Given, the trigger is a link; otherwise a button. */
+	href?: string;
+	/** Sets `aria-label`, for a trigger with no text of its own. */
+	label?: Reactive<string | undefined>;
+	onClick?: (event: MouseEvent) => void;
+	class?: Reactive<string>;
+}
+
+/** Makes the whole chip one target, laid over it. */
+export const AttachmentTrigger = component<AttachmentTriggerProps>((props) => {
+	const classes = (): string =>
+		cn("absolute inset-0 z-10 outline-none", read(props.class));
+	if (props.href !== undefined) {
+		return html`<a
+			data-slot="attachment-trigger"
+			href="${props.href}"
+			aria-label="${() => read(props.label)}"
+			class="${classes}"
+			@click="${props.onClick}"
+		>${slot(props.children)}</a>`;
+	}
+	return html`<button
+		type="button"
+		data-slot="attachment-trigger"
+		aria-label="${() => read(props.label)}"
+		class="${classes}"
+		@click="${props.onClick}"
+	>${slot(props.children)}</button>`;
 });
 
 /** The extension, for the icon tile. `"report.final.pdf"` → `"pdf"`. */

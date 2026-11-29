@@ -3,8 +3,8 @@
  *
  * Structurally a Dialog whose panel is pinned to a side rather than centred,
  * so it shares `modalSurface` and everything that comes with it. What differs
- * is the motion: it slides by its own size rather than scaling, entering in
- * 500ms and leaving in 300, while the backdrop fades on its own clock.
+ * is the motion: it fades in while sliding 2.5rem from its edge, in 200ms,
+ * while the backdrop fades on its own clock.
  *
  *   Sheet({ children: () => html`
  *     ${SheetTrigger({ children: "Filters" })}
@@ -28,23 +28,25 @@ import {
 	provide,
 	type TemplateResult,
 } from "@c9up/aurora";
+import { buttonVariants } from "../atoms/Button.js";
 import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { XIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
-import { slideFrom } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import type { Side } from "../primitives/floating.js";
 import { modalSurface } from "../primitives/modalSurface.js";
 import { dialogBackdropClasses } from "./Dialog.js";
 
-const panelBaseClasses =
-	"bg-background fixed z-50 flex flex-col gap-4 shadow-lg outline-none transition ease-in-out";
-
-const closeButtonClasses =
-	"ring-offset-background focus-visible:ring-ring absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-hidden disabled:pointer-events-none";
+/**
+ * Placement, size and motion of every edge, keyed on the panel's `data-side`.
+ * Written out per side because Tailwind reads the source as text.
+ * `outline-none` and `motion-reduce:animate-none` are ours.
+ */
+const panelClasses =
+	"fixed z-50 flex flex-col gap-4 bg-popover bg-clip-padding text-sm text-popover-foreground shadow-lg transition duration-200 ease-in-out data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:w-3/4 data-[side=right]:border-l data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b data-[side=left]:sm:max-w-sm data-[side=right]:sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-[side=bottom]:data-open:slide-in-from-bottom-10 data-[side=left]:data-open:slide-in-from-left-10 data-[side=right]:data-open:slide-in-from-right-10 data-[side=top]:data-open:slide-in-from-top-10 data-closed:animate-out data-closed:fade-out-0 data-[side=bottom]:data-closed:slide-out-to-bottom-10 data-[side=left]:data-closed:slide-out-to-left-10 data-[side=right]:data-closed:slide-out-to-right-10 data-[side=top]:data-closed:slide-out-to-top-10 outline-none motion-reduce:animate-none";
 
 interface RegisteredContent {
 	readonly body: Child;
@@ -67,18 +69,6 @@ interface SheetApi {
 }
 
 const SheetContext = createContext<SheetApi>("Sheet");
-
-/** Edge placement and the axis the panel is sized on. */
-function panelClassesFor(side: Side): string {
-	if (side === "left") {
-		return "inset-y-0 left-0 h-full w-3/4 border-r sm:max-w-sm";
-	}
-	if (side === "right") {
-		return "inset-y-0 right-0 h-full w-3/4 border-l sm:max-w-sm";
-	}
-	if (side === "top") return "inset-x-0 top-0 h-auto border-b";
-	return "inset-x-0 bottom-0 h-auto border-t";
-}
 
 export interface SheetProps {
 	open?: Reactive<boolean>;
@@ -232,7 +222,7 @@ export interface SheetSectionProps {
 export const SheetHeader = component<SheetSectionProps>(
 	(props) => html`<div
 		data-slot="sheet-header"
-		class="${() => cn("flex flex-col gap-1.5 p-4", read(props.class))}"
+		class="${() => cn("flex flex-col gap-0.5 p-4", read(props.class))}"
 	>${slot(props.children)}</div>`,
 );
 
@@ -258,7 +248,7 @@ export const SheetTitle = component<SheetTitleProps>((props) => {
 		data-slot="sheet-title"
 		class="${() =>
 			cn(
-				"text-foreground font-semibold",
+				"font-heading text-base font-medium text-foreground",
 				props.srOnly === true ? "sr-only" : "",
 				read(props.class),
 			)}"
@@ -271,7 +261,7 @@ export const SheetDescription = component<SheetSectionProps>((props) => {
 	return html`<p
 		id="${sheet.descriptionId}"
 		data-slot="sheet-description"
-		class="${() => cn("text-muted-foreground text-sm", read(props.class))}"
+		class="${() => cn("text-sm text-muted-foreground", read(props.class))}"
 	>${slot(props.children)}</p>`;
 });
 
@@ -290,9 +280,9 @@ function renderSurface(
 		? html`<button
 				type="button"
 				data-slot="sheet-close"
-				class="${closeButtonClasses}"
+				class="${cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), "absolute top-3 right-3")}"
 				@click="${() => ids.close()}"
-			>${XIcon({ class: "size-4" })}<span class="sr-only">${registered.closeLabel}</span></button>`
+			>${XIcon()}<span class="sr-only">${registered.closeLabel}</span></button>`
 		: null;
 	return html`<div data-slot="sheet-portal" class="fixed inset-0 z-50">
 		<div data-slot="sheet-overlay" class="${dialogBackdropClasses}"></div>
@@ -305,12 +295,7 @@ function renderSurface(
 			aria-labelledby="${ids.titleId}"
 			aria-describedby="${ids.descriptionId}"
 			tabindex="-1"
-			class="${cn(
-				panelBaseClasses,
-				panelClassesFor(registered.side),
-				slideFrom(registered.side),
-				read(registered.class),
-			)}"
+			class="${cn(panelClasses, read(registered.class))}"
 		>${registered.body}${corner}</div>
 	</div>`;
 }

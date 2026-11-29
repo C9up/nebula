@@ -1,10 +1,12 @@
 /**
  * Enter and exit animations for overlays.
  *
- * These are shadcn's own class strings, verbatim, and they come from the same
- * place shadcn's do: `tw-animate-css`, which registers `animate-in` /
+ * These are shadcn's radix-nova class strings, verbatim, and they come from the
+ * same place shadcn's do: `tw-animate-css`, which registers `animate-in` /
  * `animate-out` and the `fade-*` / `zoom-*` / `slide-*` modifiers through
- * `@theme inline` and `@utility`.
+ * `@theme inline` and `@utility`. `data-open:` and `data-closed:` are
+ * shadcn's custom variants; they match `data-state`, which every surface here
+ * writes on each animated part.
  *
  * nebula used to declare four bespoke keyframes and reference them through
  * ARBITRARY animation values (`animate-[nebula-zoom-out_120ms_ease-in]`), to
@@ -17,26 +19,26 @@
  * all, and closing is instant. That is the whole reason upstream registers
  * rather than inlines, and it is why the deviation is gone.
  *
- * The durations are shadcn's too, which means asymmetric by way of the sheet
- * variants only; everything else takes `tw-animate-css`'s defaults.
+ * Durations are not here: nova writes them on each surface (`duration-100`
+ * on most), so they sit in the components' own class strings.
  */
 
 import type { Side } from "../primitives/floating.js";
 
 /**
- * Popovers, menus, selects — scale up from the anchor.
+ * Popovers, menus, selects, dialogs — fade and scale from 95%.
  *
- * shadcn's dialog and popover string. `motion-reduce:animate-none` is ours and
- * stays: it also makes `onExitFinished` see no animation and remove the node at
- * once, so reduced motion gets an instant close with no branch in the component.
+ * `motion-reduce:animate-none` is ours and stays: it also makes
+ * `onExitFinished` see no animation and remove the node at once, so reduced
+ * motion gets an instant close with no branch in the component.
  */
 export const zoomInOut =
-	"data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95 motion-reduce:animate-none";
+	"data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 motion-reduce:animate-none";
 
 /**
  * The entrance offset every anchored surface shares.
  *
- * shadcn puts these four on popover, dropdown, select, tooltip, hover card,
+ * nova puts these four on popover, dropdown, select, tooltip, hover card,
  * menubar and context-menu content alike, so the surface slides in from the
  * edge it is anchored against and the motion points back at whatever opened
  * it. `data-side` is written by `autoPosition` after any flip, so a menu that
@@ -45,45 +47,55 @@ export const zoomInOut =
 export const slideInFromSide =
 	"data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2";
 
-/** Backdrops and tooltips — no movement, just opacity. */
+/** Backdrops and toasts — no movement, just opacity. */
 export const fadeInOut =
-	"data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 motion-reduce:animate-none";
+	"data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none";
 
 /**
- * The slide of each edge, written out: Tailwind reads the source as text, and
- * a class assembled at runtime (`slide-in-from-${side}`) is a class it never
- * sees. That is how every Sheet and Drawer lost its slide, in the prebuilt
- * stylesheet and in an app's own build alike.
+ * nova's sheet motion for each edge, written out: Tailwind reads the source as
+ * text, and a class assembled at runtime (`slide-in-from-${side}`) is a class
+ * it never sees.
+ *
+ * A fade plus a 2.5rem slide (`-10`), not a slide by the panel's whole size.
  */
-const SLIDES: Record<Side, string> = {
-	top: "data-[state=open]:slide-in-from-top data-[state=closed]:slide-out-to-top",
+const SHEET_SLIDES: Record<Side, string> = {
+	top: "data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-top-10 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-top-10 motion-reduce:animate-none",
 	right:
-		"data-[state=open]:slide-in-from-right data-[state=closed]:slide-out-to-right",
+		"data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-right-10 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-right-10 motion-reduce:animate-none",
 	bottom:
-		"data-[state=open]:slide-in-from-bottom data-[state=closed]:slide-out-to-bottom",
-	left: "data-[state=open]:slide-in-from-left data-[state=closed]:slide-out-to-left",
+		"data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-bottom-10 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-bottom-10 motion-reduce:animate-none",
+	left: "data-open:animate-in data-open:fade-in-0 data-open:slide-in-from-left-10 data-closed:animate-out data-closed:fade-out-0 data-closed:slide-out-to-left-10 motion-reduce:animate-none",
 };
 
 /**
- * Sheet — a panel sliding in from an edge.
+ * A panel entering from an edge, as nova's Sheet does.
  *
- * shadcn's sheet: `tw-animate-css`'s slide by the panel's own size, entering
- * in 500ms and leaving in 300 — a surface appearing wants to be noticed, one
- * dismissed wants to be out of the way.
+ * `SheetContent` writes nova's string itself, keyed on its `data-side`; this
+ * gives the same motion to a surface of your own that has no `data-side`.
  */
 export function slideFrom(side: Side): string {
-	return `data-[state=open]:animate-in data-[state=closed]:animate-out ${SLIDES[side]} data-[state=open]:duration-500 data-[state=closed]:duration-300 motion-reduce:animate-none`;
+	return SHEET_SLIDES[side];
 }
 
 /**
- * Drawer — the same slide on vaul's timing: half a second each way, on the
- * curve iOS sheets use. The backdrop takes the same timing, so the two move
- * as one.
+ * Drawer's full-size slide of each edge. nova's drawer is vaul, which moves the
+ * panel by its own size; these keyframes do the same without vaul.
+ */
+const DRAWER_SLIDES: Record<Side, string> = {
+	top: "data-open:slide-in-from-top data-closed:slide-out-to-top",
+	right: "data-open:slide-in-from-right data-closed:slide-out-to-right",
+	bottom: "data-open:slide-in-from-bottom data-closed:slide-out-to-bottom",
+	left: "data-open:slide-in-from-left data-closed:slide-out-to-left",
+};
+
+/**
+ * Drawer timing: vaul's half a second each way, on the curve iOS sheets use.
+ * The backdrop takes the same timing, so the two move as one.
  */
 export const drawerTiming =
 	"duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:animate-none";
 
 /** Drawer's panel: its slide and timing, entering and leaving alike. */
 export function drawerSlide(side: Side): string {
-	return `data-[state=open]:animate-in data-[state=closed]:animate-out ${SLIDES[side]} ${drawerTiming}`;
+	return `data-open:animate-in data-closed:animate-out ${DRAWER_SLIDES[side]} ${drawerTiming}`;
 }

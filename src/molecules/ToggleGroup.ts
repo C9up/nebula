@@ -12,7 +12,12 @@
  *
  * The classes come from `Toggle`'s own `cva`, so a grouped button and a
  * standalone one cannot drift apart. Only the corner rounding is overridden,
- * to weld the row into one shape.
+ * to weld the row into one shape when `spacing` is `0`.
+ *
+ * The gap is `--spacing(var(--gap))`, and `--gap` is set by a class rather
+ * than an inline style: a Content-Security-Policy without `'unsafe-inline'`
+ * blocks the `style` attribute, and a server-rendered group must not jump
+ * when it hydrates.
  */
 
 import {
@@ -29,11 +34,35 @@ import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
 
+/** Gap between the items, in spacing units. `0` joins them into one bar. */
+export type ToggleGroupSpacing = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+
+const GAP: Record<ToggleGroupSpacing, string> = {
+	0: "[--gap:0]",
+	1: "[--gap:1]",
+	2: "[--gap:2]",
+	3: "[--gap:3]",
+	4: "[--gap:4]",
+	5: "[--gap:5]",
+	6: "[--gap:6]",
+	7: "[--gap:7]",
+	8: "[--gap:8]",
+};
+
+/** `"default"` is 2 and `"0"` is 0, the names the prop had first. */
+function spacingOf(
+	spacing: "default" | "0" | ToggleGroupSpacing | undefined,
+): ToggleGroupSpacing {
+	if (spacing === undefined || spacing === "default") return 2;
+	if (spacing === "0") return 0;
+	return spacing;
+}
+
 interface ToggleGroupApi {
 	readonly type: "single" | "multiple";
 	readonly variant: ToggleVariants["variant"];
 	readonly size: ToggleVariants["size"];
-	readonly spacing: "default" | "0";
+	readonly spacing: ToggleGroupSpacing;
 	readonly disabled: () => boolean;
 	isOn(value: string): boolean;
 	toggle(value: string): void;
@@ -46,8 +75,12 @@ export interface ToggleGroupProps {
 	defaultValue?: string | readonly string[];
 	variant?: Reactive<ToggleVariants["variant"]>;
 	size?: Reactive<ToggleVariants["size"]>;
-	/** `"0"` joins the items into one bar; `"default"` spaces them. */
-	spacing?: "default" | "0";
+	/**
+	 * Gap between the items, in spacing units. `0` (or `"0"`) joins them into
+	 * one bar. Default `2` (also `"default"`).
+	 */
+	spacing?: "default" | "0" | ToggleGroupSpacing;
+	orientation?: "horizontal" | "vertical";
 	disabled?: Reactive<boolean>;
 	onValueChange?: (value: readonly string[]) => void;
 	class?: Reactive<string>;
@@ -56,7 +89,8 @@ export interface ToggleGroupProps {
 
 export const ToggleGroup = component<ToggleGroupProps>((props) => {
 	const type = props.type ?? "single";
-	const spacing = props.spacing ?? "0";
+	const spacing = spacingOf(props.spacing);
+	const orientation = props.orientation ?? "horizontal";
 	const selected = signal<readonly string[]>(
 		props.defaultValue === undefined
 			? []
@@ -95,9 +129,11 @@ export const ToggleGroup = component<ToggleGroupProps>((props) => {
 		data-variant="${() => readOr(props.variant, "default")}"
 		data-size="${() => readOr(props.size, "default")}"
 		data-spacing="${spacing}"
+		data-orientation="${orientation}"
 		class="${() =>
 			cn(
-				"group/toggle-group flex w-fit items-center rounded-md data-[spacing=default]:gap-1 data-[spacing=default]:data-[variant=outline]:shadow-xs",
+				"group/toggle-group flex w-fit flex-row items-center gap-[--spacing(var(--gap))] rounded-lg data-[size=sm]:rounded-[min(var(--radius-md),10px)] data-vertical:flex-col data-vertical:items-stretch",
+				GAP[spacing],
 				read(props.class),
 			)}"
 	>${props.children?.()}</div>`;
@@ -134,13 +170,11 @@ export const ToggleGroupItem = component<ToggleGroupItemProps>((props) => {
 		?disabled="${() => props.disabled === true || group.disabled()}"
 		class="${() =>
 			cn(
+				"shrink-0 group-data-[spacing=0]/toggle-group:rounded-none group-data-[spacing=0]/toggle-group:px-2 focus:z-10 focus-visible:z-10 group-data-[spacing=0]/toggle-group:has-data-[icon=inline-end]:pr-1.5 group-data-[spacing=0]/toggle-group:has-data-[icon=inline-start]:pl-1.5 group-data-horizontal/toggle-group:data-[spacing=0]:first:rounded-l-lg group-data-vertical/toggle-group:data-[spacing=0]:first:rounded-t-lg group-data-horizontal/toggle-group:data-[spacing=0]:last:rounded-r-lg group-data-vertical/toggle-group:data-[spacing=0]:last:rounded-b-lg group-data-horizontal/toggle-group:data-[spacing=0]:data-[variant=outline]:border-l-0 group-data-vertical/toggle-group:data-[spacing=0]:data-[variant=outline]:border-t-0 group-data-horizontal/toggle-group:data-[spacing=0]:data-[variant=outline]:first:border-l group-data-vertical/toggle-group:data-[spacing=0]:data-[variant=outline]:first:border-t",
 				toggleVariants({
 					variant: group.variant ?? props.variant,
 					size: group.size ?? props.size,
 				}),
-				"w-auto min-w-0 shrink-0 px-3 focus:z-10 focus-visible:z-10",
-				"data-[spacing=0]:rounded-none data-[spacing=0]:shadow-none data-[spacing=0]:first:rounded-l-md data-[spacing=0]:last:rounded-r-md data-[spacing=0]:data-[variant=outline]:border-l-0 data-[spacing=0]:data-[variant=outline]:first:border-l",
-				"aria-checked:bg-accent aria-checked:text-accent-foreground",
 				read(props.class),
 			)}"
 		@click="${() => group.toggle(props.value)}"

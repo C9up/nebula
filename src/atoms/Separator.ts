@@ -29,7 +29,7 @@ export const Separator = component<SeparatorProps>((props) => {
 		aria-orientation="${() => (readOr(props.decorative, true) ? undefined : orientation())}"
 		class="${() =>
 			cn(
-				"bg-border shrink-0 data-[orientation=horizontal]:h-px data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-px",
+				"shrink-0 bg-border data-horizontal:h-px data-horizontal:w-full data-vertical:w-px data-vertical:self-stretch",
 				read(props.class),
 			)}"
 	></div>`;

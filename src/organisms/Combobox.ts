@@ -17,9 +17,9 @@
 
 import { component, html, signal, type TemplateResult } from "@c9up/aurora";
 import { cn } from "../lib/cn.js";
-import { ChevronsUpDownIcon } from "../lib/icons.js";
+import { ChevronDownIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
-import { zoomInOut } from "../lib/motion.js";
+import { slideInFromSide, zoomInOut } from "../lib/motion.js";
 import { accessor, type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
@@ -139,6 +139,7 @@ export const Combobox = component<ComboboxProps>((props) => {
 											children: option.label,
 											keywords: option.keywords,
 											disabled: option.disabled,
+											checked: () => selection.current() === option.value,
 										}),
 									),
 							}),
@@ -164,7 +165,8 @@ export const Combobox = component<ComboboxProps>((props) => {
 				data-slot="combobox-content"
 				id="${contentId}"
 				class="${cn(
-					"bg-popover text-popover-foreground z-50 min-w-(--nebula-anchor-width) overflow-hidden rounded-md border shadow-md",
+					"group/combobox-content relative z-50 min-w-(--nebula-anchor-width) origin-(--nebula-transform-origin) overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100",
+					slideInFromSide,
 					zoomInOut,
 					read(props.contentClass),
 				)}"
@@ -186,6 +188,7 @@ export const Combobox = component<ComboboxProps>((props) => {
 			aria-expanded="${() => (open() ? "true" : "false")}"
 			aria-controls="${() => (open() ? contentId : undefined)}"
 			aria-invalid="${() => (read(props.invalid) === true ? "true" : undefined)}"
+			data-size="default"
 			data-placeholder="${() => (selection.current() === undefined ? "" : undefined)}"
 			?disabled="${() => readOr(props.disabled, false)}"
 			class="${() => cn(selectTriggerClasses, "justify-between")}"
@@ -194,7 +197,7 @@ export const Combobox = component<ComboboxProps>((props) => {
 			<span class="truncate"
 				>${() => labelFor(selection.current()) ?? props.placeholder ?? "Select…"}</span
 			>
-			${ChevronsUpDownIcon({ class: "size-4 opacity-50" })}
+			${ChevronDownIcon({ class: "pointer-events-none size-4 text-muted-foreground" })}
 		</button>
 		<input type="hidden" name="${props.name}" .value="${() => selection.current() ?? ""}" />
 	</div>`;

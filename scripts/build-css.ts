@@ -18,6 +18,10 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+	tailwindStateVariants,
+	tailwindThemeLines,
+} from "../src/adapters/shadcnTheme.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const output = join(root, "nebula.css");
@@ -41,9 +45,11 @@ writeFileSync(
 	entry,
 	`@import "tailwindcss";
 @import "tw-animate-css";
+@import "${join(root, "shadcn.css")}";
 @import "${join(root, "theme.css")}";
 @source "${join(root, "src")}";
 @custom-variant dark (&:is(.dark *));
+${tailwindStateVariants()}
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -77,10 +83,7 @@ writeFileSync(
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+${tailwindThemeLines()}
 }
 
 /*

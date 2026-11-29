@@ -8,36 +8,65 @@
  * about it.
  */
 
-import { styledDiv } from "../lib/styled.js";
+import { component, html } from "@c9up/aurora";
+import { slot } from "../lib/children.js";
+import { cva, type VariantProps } from "../lib/cva.js";
+import { read } from "../lib/props.js";
+import { type StyledProps, styledDiv } from "../lib/styled.js";
 
 export type { StyledProps as EmptyProps } from "../lib/styled.js";
 
 export const Empty = styledDiv(
 	"empty",
-	"flex min-w-0 flex-1 flex-col items-center justify-center gap-6 rounded-lg border-dashed p-6 text-center text-balance md:p-12",
+	"flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-4 rounded-xl border-dashed p-6 text-center text-balance",
 );
 
 export const EmptyHeader = styledDiv(
 	"empty-header",
-	"flex max-w-sm flex-col items-center gap-2 text-center",
+	"flex max-w-sm flex-col items-center gap-2",
 );
 
-export const EmptyMedia = styledDiv(
-	"empty-media",
-	"bg-muted text-muted-foreground mb-2 flex size-10 shrink-0 items-center justify-center rounded-lg [&_svg:not([class*='size-'])]:size-5",
+export const emptyMediaVariants = cva(
+	"mb-2 flex shrink-0 items-center justify-center [&_svg]:pointer-events-none [&_svg]:shrink-0",
+	{
+		variants: {
+			variant: {
+				default: "bg-transparent",
+				icon: "flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground [&_svg:not([class*='size-'])]:size-4",
+			},
+		},
+		defaultVariants: { variant: "default" },
+	},
 );
+
+export type EmptyMediaVariants = VariantProps<typeof emptyMediaVariants>;
+
+export interface EmptyMediaProps extends StyledProps {
+	/** `"icon"` sets the icon on a small tile. Default `"default"`. */
+	variant?: EmptyMediaVariants["variant"];
+}
+
+export const EmptyMedia = component<EmptyMediaProps>((props) => {
+	const variant = props.variant ?? "default";
+	return html`<div
+		data-slot="empty-media"
+		data-variant="${variant}"
+		id="${props.id}"
+		class="${() => emptyMediaVariants({ variant, class: read(props.class) })}"
+	>${slot(props.children)}</div>`;
+});
 
 export const EmptyTitle = styledDiv(
 	"empty-title",
-	"text-lg font-medium tracking-tight",
+	"font-heading text-sm font-medium tracking-tight",
 );
 
 export const EmptyDescription = styledDiv(
 	"empty-description",
-	"text-muted-foreground text-sm/relaxed [&>a]:underline [&>a]:underline-offset-4",
+	"text-sm/relaxed text-muted-foreground [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
 );
 
 export const EmptyContent = styledDiv(
 	"empty-content",
-	"flex w-full max-w-sm min-w-0 flex-col items-center gap-4 text-sm text-balance",
+	"flex w-full max-w-sm min-w-0 flex-col items-center gap-2.5 text-sm text-balance",
 );

@@ -33,13 +33,22 @@ import { MinusIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
 
+/**
+ * Each box is a real `<input>`, so `text-center` stands in for the centring a
+ * drawn cell gets from flex, and the platform caret replaces a drawn one.
+ * `data-active` follows focus.
+ */
 const slotClasses =
-	"border-input relative flex size-9 items-center justify-center border-y border-r text-center text-sm shadow-xs transition-all outline-none first:rounded-l-md first:border-l last:rounded-r-md focus:border-ring focus:ring-ring/50 focus:z-10 focus:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50";
+	"relative flex size-8 items-center justify-center border-y border-r border-input text-sm transition-all outline-none first:rounded-l-lg first:border-l last:rounded-r-lg aria-invalid:border-destructive data-[active=true]:z-10 data-[active=true]:border-ring data-[active=true]:ring-3 data-[active=true]:ring-ring/50 data-[active=true]:aria-invalid:border-destructive data-[active=true]:aria-invalid:ring-destructive/20 dark:bg-input/30 dark:data-[active=true]:aria-invalid:ring-destructive/40 text-center disabled:cursor-not-allowed";
 
 interface InputOTPApi {
 	readonly length: number;
 	readonly inputMode: "numeric" | "text";
 	readonly disabled: () => boolean;
+	readonly invalid: () => boolean;
+	/** The index of the focused box, or `-1`. */
+	readonly active: () => number;
+	setActive(index: number): void;
 	readonly slotLabel: (position: number, length: number) => string;
 	/** Claim the next box's index, in the order the slots are built. */
 	claimSlot(): number;
@@ -70,6 +79,8 @@ export interface InputOTPProps {
 	slotLabel?: (position: number, length: number) => string;
 	name?: string;
 	disabled?: Reactive<boolean>;
+	/** Sets `aria-invalid` on every box, which the borders and rings key off. */
+	invalid?: Reactive<boolean>;
 	class?: Reactive<string>;
 	onValueChange?: (value: string) => void;
 	/** Fired once every box is filled. */
@@ -81,6 +92,7 @@ export const InputOTP = component<InputOTPProps>((props) => {
 	const length = props.length ?? 6;
 	const groupId = uid("input-otp");
 	const characters = signal<readonly string[]>(new Array(length).fill(""));
+	const active = signal(-1);
 	let claimed = 0;
 
 	function boxes(): HTMLInputElement[] {
@@ -155,6 +167,11 @@ export const InputOTP = component<InputOTPProps>((props) => {
 		length,
 		inputMode: props.inputMode ?? "numeric",
 		disabled: () => readOr(props.disabled, false),
+		invalid: () => readOr(props.invalid, false),
+		active: () => active(),
+		setActive(index) {
+			active(index);
+		},
 		slotLabel:
 			props.slotLabel ??
 			((position, total) => `Character ${position} of ${total}`),
@@ -223,7 +240,7 @@ export const InputOTP = component<InputOTPProps>((props) => {
 	return html`<div
 		data-slot="input-otp"
 		id="${groupId}"
-		class="${() => cn("flex items-center gap-2", read(props.class))}"
+		class="${() => cn("flex items-center gap-2 has-disabled:opacity-50", read(props.class))}"
 	>${props.children?.()}<input
 			type="hidden"
 			name="${props.name}"
@@ -240,7 +257,11 @@ export interface InputOTPGroupProps {
 export const InputOTPGroup = component<InputOTPGroupProps>(
 	(props) => html`<div
 		data-slot="input-otp-group"
-		class="${() => cn("flex items-center", read(props.class))}"
+		class="${() =>
+			cn(
+				"flex items-center rounded-lg has-aria-invalid:border-destructive has-aria-invalid:ring-3 has-aria-invalid:ring-destructive/20 dark:has-aria-invalid:ring-destructive/40",
+				read(props.class),
+			)}"
 	>${slot(props.children)}</div>`,
 );
 
@@ -262,13 +283,19 @@ export const InputOTPSlot = component<InputOTPSlotProps>((props) => {
 	return html`<input
 		data-slot="input-otp-slot"
 		data-otp-index="${index}"
+		data-active="${() => (otp.active() === index ? "true" : undefined)}"
 		type="text"
 		inputmode="${otp.inputMode}"
 		autocomplete="${index === 0 ? "one-time-code" : "off"}"
 		maxlength="${otp.length}"
 		aria-label="${otp.slotLabel(index + 1, otp.length)}"
 		?disabled="${() => otp.disabled()}"
+		aria-invalid="${() => (otp.invalid() ? "true" : undefined)}"
 		class="${() => cn(slotClasses, read(props.class))}"
+		@focus="${() => otp.setActive(index)}"
+		@blur="${() => {
+			if (otp.active() === index) otp.setActive(-1);
+		}}"
 		@input="${(event: Event) => otp.onInput(index, event)}"
 		@keydown="${(event: KeyboardEvent) => otp.onKeyDown(index, event)}"
 		@paste="${(event: ClipboardEvent) => otp.onPaste(index, event)}"
@@ -285,6 +312,10 @@ export const InputOTPSeparator = component<InputOTPSeparatorProps>(
 		data-slot="input-otp-separator"
 		role="separator"
 		aria-hidden="true"
-		class="${() => cn("text-muted-foreground mx-1", read(props.class))}"
-	>${MinusIcon({ class: "size-4" })}</div>`,
+		class="${() =>
+			cn(
+				"flex items-center [&_svg:not([class*='size-'])]:size-4",
+				read(props.class),
+			)}"
+	>${MinusIcon()}</div>`,
 );

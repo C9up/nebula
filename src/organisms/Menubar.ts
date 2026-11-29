@@ -33,14 +33,19 @@ import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
-import { slideInFromSide, zoomInOut } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
-import { menuPanelClasses, wireMenu } from "../primitives/menu.js";
+import { menubarClasses, wireMenu } from "../primitives/menu.js";
 import { createMenuParts, type MenuOwner } from "../primitives/menuParts.js";
 
+/**
+ * nova's trigger, plus two additions of ours. `focus-visible:bg-muted`: nova
+ * hides the outline and styles only hover and the open menu, so a trigger
+ * reached with Tab or the arrows showed no focus at all. The `disabled:` pair
+ * serves the `disabled` prop.
+ */
 const triggerClasses =
-	"focus:bg-accent focus:text-accent-foreground data-[state=open]:bg-accent data-[state=open]:text-accent-foreground flex items-center rounded-sm px-2 py-1 text-sm font-medium outline-hidden select-none disabled:pointer-events-none disabled:opacity-50";
+	"flex items-center rounded-sm px-1.5 py-[2px] text-sm font-medium outline-hidden select-none hover:bg-muted aria-expanded:bg-muted focus-visible:bg-muted disabled:pointer-events-none disabled:opacity-50";
 
 interface MenuRegistration {
 	readonly triggerId: string;
@@ -153,7 +158,7 @@ export const Menubar = component<MenubarProps>((props) => {
 		open: () => openIndex() !== -1,
 		onClose: close,
 		placement: "bottom-start",
-		offset: 4,
+		offset: 8,
 		content: () => renderPanel(menus[openIndex()], contentId),
 		onOpened: (panel) => {
 			const enterItems = focusFirstOnOpen;
@@ -182,7 +187,7 @@ export const Menubar = component<MenubarProps>((props) => {
 		role="menubar"
 		class="${() =>
 			cn(
-				"bg-background flex h-9 items-center gap-1 rounded-md border p-1 shadow-xs",
+				"flex h-8 items-center gap-0.5 rounded-lg border p-[3px]",
 				read(props.class),
 			)}"
 	>${parts}</div>`;
@@ -276,7 +281,7 @@ export const MenubarContent = component<MenubarContentProps>((props) => {
 	return html``;
 });
 
-const parts = createMenuParts("menubar", MenubarContext);
+const parts = createMenuParts("menubar", MenubarContext, menubarClasses);
 
 export const MenubarGroup = parts.Group;
 export const MenubarItem = parts.Item;
@@ -317,11 +322,6 @@ function renderPanel(
 		aria-labelledby="${entry?.triggerId}"
 		aria-orientation="vertical"
 		tabindex="-1"
-		class="${cn(
-			menuPanelClasses,
-			zoomInOut,
-			slideInFromSide,
-			read(entry?.panelClass),
-		)}"
+		class="${cn(menubarClasses.panel, read(entry?.panelClass))}"
 	>${entry?.body}</div>`;
 }

@@ -114,7 +114,13 @@ export function Form<T>(props: FormProps<T>): ReturnType<typeof html> {
 		method="${props.method ?? "post"}"
 		action="${props.action}"
 		enctype="${props.enctype}"
-		class="${() => cn("flex flex-col gap-6", read(props.class))}"
+		class="${() =>
+			cn(
+				// FieldGroup's layout: the form is the group its fields sit in, and
+				// `@container/field-group` is what a responsive Field reads.
+				"group/field-group @container/field-group flex w-full flex-col gap-5 *:data-[slot=field-group]:gap-4",
+				read(props.class),
+			)}"
 		@submit="${(event: Event) => {
 			// A DOM listener returns nothing, so this promise is nobody's to
 			// await. `command.run` always resolves — failures route to
@@ -254,7 +260,7 @@ export function SubmitButton<T>(
 		class: props.class,
 		children: () =>
 			props.form.submitting()
-				? [Spinner({ class: "mr-2" }), props.pendingLabel ?? props.label]
+				? [Spinner({}), props.pendingLabel ?? props.label]
 				: props.label,
 	});
 }

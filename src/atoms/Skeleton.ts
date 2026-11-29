@@ -19,6 +19,6 @@ export const Skeleton = component<SkeletonProps>((props) => {
 	return html`<div
 		data-slot="skeleton"
 		aria-hidden="true"
-		class="${() => cn("bg-accent animate-pulse rounded-md", read(props.class))}"
+		class="${() => cn("animate-pulse rounded-md bg-muted", read(props.class))}"
 	></div>`;
 });

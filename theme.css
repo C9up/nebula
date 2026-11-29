@@ -19,7 +19,16 @@
  */
 
 :root {
+	/*
+	 * The base radius. Surfaces round by multiples of it, as shadcn's scale
+	 * does: `rounded-sm` 0.6x up to `rounded-4xl` 2.6x.
+	 */
 	--radius: 0.625rem;
+
+	/*
+	 * The titles' font family, `font-heading`. Unset, titles keep the body's;
+	 * set `--heading-font` to give them another.
+	 */
 
 	--background: oklch(1 0 0);
 	--foreground: oklch(0.145 0 0);

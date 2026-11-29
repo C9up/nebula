@@ -660,9 +660,12 @@ const CLOSE_HOVER: Themed = {
 const TOAST_LAYOUT =
 	"absolute box-border outline-none touch-none [overflow-wrap:anywhere] transition-[transform,opacity,height,box-shadow] duration-400 motion-reduce:transition-none";
 
-/** sonner's styled toast, with shadcn's colours in place of its own. */
+/**
+ * sonner's styled toast, with shadcn's colours in place of its own. nova
+ * rounds the toast to `rounded-2xl` through `toastOptions.classNames.toast`.
+ */
 const TOAST_STYLED =
-	"flex items-center gap-1.5 rounded-lg border p-4 text-[13px] shadow-[0_4px_12px_rgba(0,0,0,0.1)] focus-visible:shadow-[0_4px_12px_rgba(0,0,0,0.1),0_0_0_2px_rgba(0,0,0,0.2)] [&>*]:transition-opacity [&>*]:duration-400 data-[expanded=false]:data-[front=false]:[&>*]:opacity-0";
+	"flex items-center gap-1.5 rounded-2xl border p-4 text-[13px] shadow-[0_4px_12px_rgba(0,0,0,0.1)] focus-visible:shadow-[0_4px_12px_rgba(0,0,0,0.1),0_0_0_2px_rgba(0,0,0,0.2)] [&>*]:transition-opacity [&>*]:duration-400 data-[expanded=false]:data-[front=false]:[&>*]:opacity-0";
 
 const BUTTON =
 	"ms-auto me-0 flex h-6 shrink-0 cursor-pointer items-center rounded-[4px] border-none px-2 text-xs font-medium outline-none transition-opacity focus-visible:shadow-[0_0_0_2px_rgba(0,0,0,0.4)]";

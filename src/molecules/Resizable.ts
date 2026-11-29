@@ -31,7 +31,6 @@ import {
 import type { Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
-import { GripVerticalIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 
@@ -93,10 +92,10 @@ export const ResizablePanelGroup = component<ResizablePanelGroupProps>(
 			data-slot="resizable-panel-group"
 			id="${rootId}"
 			data-direction="${horizontal ? "horizontal" : "vertical"}"
+			aria-orientation="${horizontal ? "horizontal" : "vertical"}"
 			class="${() =>
 				cn(
-					"flex h-full w-full",
-					horizontal ? "flex-row" : "flex-col",
+					"flex h-full w-full aria-[orientation=vertical]:flex-col",
 					read(props.class),
 				)}"
 		>${props.children?.()}</div>`;
@@ -216,18 +215,19 @@ export const ResizableHandle = component<ResizableHandleProps>((props) => {
 		aria-label="${props.label ?? "Resize panes"}"
 		class="${() =>
 			cn(
-				"bg-border relative flex shrink-0 items-center justify-center outline-none",
-				"focus-visible:ring-ring focus-visible:ring-1 focus-visible:ring-offset-1",
-				group.horizontal ? "w-px cursor-col-resize" : "h-px cursor-row-resize",
+				"relative flex w-px items-center justify-center bg-border ring-offset-background after:absolute after:inset-y-0 after:left-1/2 after:w-1 after:-translate-x-1/2 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden aria-[orientation=horizontal]:h-px aria-[orientation=horizontal]:w-full aria-[orientation=horizontal]:after:left-0 aria-[orientation=horizontal]:after:h-1 aria-[orientation=horizontal]:after:w-full aria-[orientation=horizontal]:after:translate-x-0 aria-[orientation=horizontal]:after:-translate-y-1/2 [&[aria-orientation=horizontal]>div]:rotate-90",
+				// The panes are sized by flex here, so the handle must not shrink;
+				// the cursor says which way it drags.
+				group.horizontal
+					? "shrink-0 cursor-col-resize"
+					: "shrink-0 cursor-row-resize",
 				read(props.class),
 			)}"
 		@pointerdown="${onPointerDown}"
 		@keydown="${onKeyDown}"
 	>${
 		props.withHandle === true
-			? html`<span
-					class="bg-border z-10 flex h-4 w-3 items-center justify-center rounded-xs border"
-				>${GripVerticalIcon({ class: "size-2.5" })}</span>`
+			? html`<div class="z-10 flex h-6 w-1 shrink-0 rounded-lg bg-border"></div>`
 			: null
 	}</div>`;
 });

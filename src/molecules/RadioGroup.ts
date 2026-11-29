@@ -14,7 +14,9 @@
  * NAMED DEVIATION — upstream renders a `button` with `role="radio"`, because
  * Radix needs one element it fully controls. Everything above is what that
  * costs, so nebula keeps the native input and styles it with `appearance-none`.
- * The `data-slot` names and the indicator are upstream's.
+ * The `data-slot` names and the indicator are upstream's, and the input
+ * carries the `data-state` Radix puts on its button, so the checked styles
+ * read the same.
  */
 
 import { component, createContext, html, inject, provide } from "@c9up/aurora";
@@ -23,9 +25,10 @@ import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
+import { controllable } from "../primitives/controllable.js";
 
 const radioClasses =
-	"peer border-input dark:bg-input/30 checked:border-primary focus-visible:border-ring focus-visible:ring-ring/50 aspect-square size-4 shrink-0 appearance-none rounded-full border bg-transparent shadow-xs transition-[color,box-shadow] outline-none focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50";
+	"group/radio-group-item peer relative flex aspect-square size-4 shrink-0 rounded-full border border-input outline-none group-has-[:focus-visible]/field-label:ring-0 group-has-[:focus-visible]/field-label:not-data-checked:border-input after:absolute after:-inset-x-3 after:-inset-y-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 aria-invalid:aria-checked:border-primary dark:bg-input/30 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 data-checked:border-primary data-checked:bg-primary data-checked:text-primary-foreground group-has-[:focus-visible]/field-label:data-checked:border-primary dark:data-checked:bg-primary appearance-none";
 
 interface RadioGroupApi {
 	readonly name: string;
@@ -49,14 +52,21 @@ export interface RadioGroupProps {
 }
 
 export const RadioGroup = component<RadioGroupProps>((props) => {
+	// Tracked even when uncontrolled: the browser checks the input on its own,
+	// and `data-state` has to follow it.
+	const state = controllable<string | undefined>({
+		value: props.value,
+		initial: props.defaultValue,
+	});
+
 	provide<RadioGroupApi>(RadioGroupContext, {
 		name: props.name,
-		selected: () => {
-			const controlled = read(props.value);
-			return controlled === undefined ? props.defaultValue : controlled;
-		},
+		selected: () => state.current(),
 		disabled: () => readOr(props.disabled, false),
-		choose: (value) => props.onValueChange?.(value),
+		choose: (value) => {
+			state.set(value);
+			props.onValueChange?.(value);
+		},
 	});
 
 	return html`<div
@@ -65,7 +75,7 @@ export const RadioGroup = component<RadioGroupProps>((props) => {
 		aria-orientation="${props.orientation ?? "vertical"}"
 		class="${() =>
 			cn(
-				"grid gap-3",
+				"grid w-full gap-2",
 				props.orientation === "horizontal" ? "grid-flow-col auto-cols-max" : "",
 				read(props.class),
 			)}"
@@ -95,14 +105,17 @@ export const RadioGroupItem = component<RadioGroupItemProps>((props) => {
 				name="${group.name}"
 				value="${props.value}"
 				aria-describedby="${descriptionId}"
+				data-state="${() => (group.selected() === props.value ? "checked" : "unchecked")}"
 				?disabled="${() => props.disabled === true || group.disabled()}"
 				.checked="${() => group.selected() === props.value}"
 				class="${() => cn(radioClasses, read(props.class))}"
 				@change="${() => group.choose(props.value)}"
 			/><span
 				data-slot="radio-group-indicator"
-				class="bg-primary pointer-events-none absolute size-2 rounded-full opacity-0 transition-opacity peer-checked:opacity-100"
-			></span></span><div class="grid gap-1 leading-none"><label
+				class="pointer-events-none absolute inset-0 flex size-4 items-center justify-center opacity-0 peer-checked:opacity-100"
+			><span
+					class="absolute top-1/2 left-1/2 size-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary-foreground"
+				></span></span></span><div class="grid gap-1 leading-none"><label
 				for="${id}"
 				class="text-sm leading-none font-medium select-none peer-disabled:cursor-not-allowed peer-disabled:opacity-50"
 			>${slot(props.children)}</label>${

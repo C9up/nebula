@@ -9,20 +9,26 @@
  * form submission and reset on its own, `:checked` and `:indeterminate` drive
  * the visuals with no state to synchronise, and the label association through
  * `for` works without a click forwarder. The tick and dash are siblings shown
- * by `peer-checked:` / `peer-indeterminate:`, so the whole component is
- * declarative — no JavaScript runs when the box is toggled.
+ * by `peer-checked:` / `peer-indeterminate:`, so the visuals are declarative:
+ * no JavaScript draws the tick.
  *
  * `indeterminate` is bound as a property because there is no attribute for it;
  * it exists only in the DOM.
+ *
+ * NAMED DEVIATION: the box's own classes say `checked:` where shadcn's say
+ * `data-checked:` and `aria-checked:`. The native state is always right: it
+ * follows a click, a form reset and an uncontrolled box alike. The input
+ * still carries Radix's `data-state`, set from `checked` and again on every
+ * change, so a wrapper keyed on it (Field's `has-data-checked:`) lights up.
  */
 
 import { component, html } from "@c9up/aurora";
 import { cn } from "../lib/cn.js";
 import { CheckIcon, MinusIcon } from "../lib/icons.js";
-import { accessor, type Reactive, read } from "../lib/props.js";
+import { accessor, type Reactive, read, readOr } from "../lib/props.js";
 
 export const checkboxClasses =
-	"peer size-4 shrink-0 appearance-none rounded-[4px] border border-input bg-transparent shadow-xs outline-none transition-shadow dark:bg-input/30 checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 dark:checked:bg-primary dark:indeterminate:bg-primary";
+	"peer relative flex size-4 shrink-0 appearance-none items-center justify-center rounded-[4px] border border-input transition-colors outline-none group-has-disabled/field:opacity-50 group-has-[:focus-visible]/field-label:ring-0 group-has-[:focus-visible]/field-label:not-checked:border-input after:absolute after:-inset-x-3 after:-inset-y-2 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 aria-invalid:checked:border-primary dark:bg-input/30 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 checked:border-primary checked:bg-primary checked:text-primary-foreground group-has-[:focus-visible]/field-label:checked:border-primary dark:checked:bg-primary indeterminate:border-primary indeterminate:bg-primary indeterminate:text-primary-foreground dark:indeterminate:bg-primary";
 
 export interface CheckboxProps {
 	id?: string;
@@ -46,14 +52,30 @@ export interface CheckboxProps {
 	onCheckedChange?: (checked: boolean, event: Event) => void;
 }
 
+type CheckedState = "checked" | "unchecked" | "indeterminate";
+
+function stateOf(checked: boolean, indeterminate: boolean): CheckedState {
+	if (indeterminate) return "indeterminate";
+	return checked ? "checked" : "unchecked";
+}
+
 function inputChecked(event: Event): boolean {
 	const target = event.target;
 	return target instanceof HTMLInputElement ? target.checked : false;
 }
 
+/** A click changes the box without touching any prop, so the attribute follows here. */
+function syncState(event: Event): void {
+	const target = event.target;
+	if (target instanceof HTMLInputElement) {
+		target.dataset.state = stateOf(target.checked, target.indeterminate);
+	}
+}
+
 export const Checkbox = component<CheckboxProps>((props) => {
+	// The indicator's glyph: 14px, centred in the 16px box.
 	const marker =
-		"pointer-events-none absolute inset-0 size-4 p-px text-primary-foreground opacity-0 transition-opacity";
+		"pointer-events-none absolute inset-0 m-auto size-3.5 text-primary-foreground opacity-0 transition-none";
 
 	return html`<span data-slot="checkbox" class="relative inline-flex size-4 shrink-0">
 		<input
@@ -67,8 +89,12 @@ export const Checkbox = component<CheckboxProps>((props) => {
 			?required="${accessor(props.required, false)}"
 			.checked="${accessor(props.checked, false)}"
 			.indeterminate="${accessor(props.indeterminate, false)}"
+			data-state="${() => stateOf(readOr(props.checked, false), readOr(props.indeterminate, false))}"
 			class="${() => cn(checkboxClasses, read(props.class))}"
-			@change="${(event: Event) => props.onCheckedChange?.(inputChecked(event), event)}"
+			@change="${(event: Event) => {
+				syncState(event);
+				props.onCheckedChange?.(inputChecked(event), event);
+			}}"
 		/>
 		${CheckIcon({ class: cn(marker, "peer-checked:opacity-100 peer-indeterminate:opacity-0") })}
 		${MinusIcon({ class: cn(marker, "peer-indeterminate:opacity-100") })}

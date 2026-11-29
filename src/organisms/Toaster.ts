@@ -44,7 +44,13 @@
 import { component, html, onMount, signal } from "@c9up/aurora";
 import type { Child } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
-import { LoaderIcon, XIcon } from "../lib/icons.js";
+import {
+	CircleCheckIcon,
+	LoaderIcon,
+	OctagonXIcon,
+	TriangleAlertIcon,
+	XIcon,
+} from "../lib/icons.js";
 import { fadeInOut } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 
@@ -329,15 +335,37 @@ export const toast = {
 	},
 };
 
-const variantClasses: Record<ToastVariant, string> = {
-	default: "bg-popover text-popover-foreground border",
-	loading: "bg-popover text-muted-foreground border",
-	success:
-		"bg-popover text-popover-foreground border-l-4 border-l-primary border",
-	error: "bg-popover text-destructive border-l-4 border-l-destructive border",
-	warning:
-		"bg-popover text-popover-foreground border-l-4 border-l-chart-4 border",
-};
+/**
+ * The surface `Sonner` draws, so both toasters look alike: popover colours,
+ * `rounded-2xl`, sonner's shadow and type size. The variant shows as sonner's
+ * icon rather than as a colour.
+ */
+const TOAST_SURFACE =
+	"pointer-events-auto mt-2 flex w-full items-center gap-1.5 rounded-2xl border border-border bg-popover p-4 text-[13px] text-popover-foreground shadow-[0_4px_12px_rgba(0,0,0,0.1)]";
+
+function variantIcon(variant: ToastVariant): Child {
+	switch (variant) {
+		case "success":
+			return CircleCheckIcon({ class: "size-4" });
+		case "error":
+			return OctagonXIcon({ class: "size-4" });
+		case "warning":
+			return TriangleAlertIcon({ class: "size-4" });
+		case "loading":
+			return LoaderIcon({ class: "size-4 animate-spin" });
+		default:
+			return null;
+	}
+}
+
+function renderIcon(variant: ToastVariant): Child {
+	const icon = variantIcon(variant);
+	if (icon === null) return null;
+	return html`<div
+		data-icon
+		class="relative flex size-4 shrink-0 items-center justify-start -ms-[3px] me-1"
+	>${icon}</div>`;
+}
 
 export interface ToasterProps {
 	/** Which corner. Default `"bottom-right"`. */
@@ -407,23 +435,18 @@ function renderToast(entry: ActiveToast, closeLabel: string): Child {
 		data-slot="toast"
 		data-variant="${entry.variant}"
 		data-state="open"
-		class="${cn(
-			"pointer-events-auto mt-2 flex w-full items-start gap-3 rounded-md p-4 shadow-lg",
-			variantClasses[entry.variant],
-			fadeInOut,
-		)}"
+		class="${cn(TOAST_SURFACE, fadeInOut)}"
 	>
-		${
-			entry.variant === "loading"
-				? LoaderIcon({ class: "size-4 mt-0.5 shrink-0 animate-spin" })
-				: null
-		}
-		<div class="flex-1 text-sm">
-			<div class="font-medium">${entry.title}</div>
+		${renderIcon(entry.variant)}
+		<div data-content class="flex min-w-0 flex-1 flex-col gap-0.5">
+			<div data-title class="font-medium leading-normal">${entry.title}</div>
 			${
 				entry.description === undefined
 					? null
-					: html`<div class="text-muted-foreground mt-1">${entry.description}</div>`
+					: html`<div
+							data-description
+							class="font-normal leading-[1.4] text-muted-foreground"
+						>${entry.description}</div>`
 			}
 		</div>
 		${
@@ -431,7 +454,8 @@ function renderToast(entry: ActiveToast, closeLabel: string): Child {
 				? null
 				: html`<button
 					type="button"
-					class="text-sm font-medium underline-offset-4 hover:underline"
+					data-button
+					class="ms-auto me-0 flex h-6 shrink-0 cursor-pointer items-center rounded-[4px] border-none bg-popover-foreground px-2 text-xs font-medium text-popover outline-none transition-opacity focus-visible:shadow-[0_0_0_2px_rgba(0,0,0,0.4)]"
 					@click="${() => {
 						entry.action?.onClick();
 						dismiss(entry.id);
@@ -441,7 +465,7 @@ function renderToast(entry: ActiveToast, closeLabel: string): Child {
 		<button
 			type="button"
 			aria-label="${closeLabel}"
-			class="opacity-60 transition-opacity hover:opacity-100"
+			class="shrink-0 opacity-60 transition-opacity hover:opacity-100"
 			@click="${() => dismiss(entry.id)}"
 		>${XIcon({ class: "size-4" })}</button>
 	</div>`;

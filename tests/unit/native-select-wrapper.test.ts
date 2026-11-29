@@ -1,7 +1,7 @@
 /**
  * A width given to a NativeSelect sizes the whole control.
  *
- * The chevron is positioned against the wrapper (`absolute end-3`), and the
+ * The chevron is positioned against the wrapper (`absolute right-2.5`), and the
  * wrapper was `w-full` unconditionally. Narrowing the `<select>` through
  * `class`, the obvious way to size a filter, left the arrow at the far end of
  * a full-width box with empty space between the control and its own
@@ -48,7 +48,7 @@ describe("nebula > NativeSelect sized as one control", () => {
 		expect(wrapper.classList.contains("w-full")).toBe(false);
 		// And the chevron is still inside it, against its end.
 		expect(wrapper.querySelector("svg")?.getAttribute("class")).toContain(
-			"end-3",
+			"right-2.5",
 		);
 		host.remove();
 	});

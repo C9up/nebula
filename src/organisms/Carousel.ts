@@ -27,11 +27,11 @@ import {
 	provide,
 	signal,
 } from "@c9up/aurora";
-import { buttonVariants } from "../atoms/Button.js";
+import { type ButtonVariants, buttonVariants } from "../atoms/Button.js";
 import type { Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
-import { ArrowLeftIcon, ArrowRightIcon } from "../lib/icons.js";
+import { ChevronLeftIcon, ChevronRightIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 
@@ -152,20 +152,30 @@ export interface CarouselContentProps {
 	class?: Reactive<string>;
 }
 
-/** The scroll container. */
+/**
+ * The viewport and, inside it, the scroll track.
+ *
+ * The track is pulled out by `-ml-4` and every slide pads itself by `pl-4`:
+ * the gutter between slides is part of each slide, so one slide is exactly
+ * one track width and a page of scrolling lands on the next slide's edge.
+ * The viewport clips the pulled-out gutter.
+ */
 export const CarouselContent = component<CarouselContentProps>((props) => {
 	const carousel = inject(CarouselContext);
-	return html`<div
-		data-slot="carousel-content"
-		id="${carousel.trackId}"
-		tabindex="0"
-		class="${() =>
-			cn(
-				"flex snap-mandatory gap-4 overflow-auto scroll-smooth outline-none motion-reduce:scroll-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-				carousel.horizontal ? "snap-x flex-row" : "snap-y max-h-96 flex-col",
-				read(props.class),
-			)}"
-	>${slot(props.children)}</div>`;
+	return html`<div data-slot="carousel-content" class="overflow-hidden">
+		<div
+			id="${carousel.trackId}"
+			tabindex="0"
+			class="${() =>
+				cn(
+					"flex",
+					carousel.horizontal ? "-ml-4" : "-mt-4 flex-col",
+					"snap-mandatory overflow-auto scroll-smooth outline-none motion-reduce:scroll-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+					carousel.horizontal ? "snap-x" : "snap-y max-h-96",
+					read(props.class),
+				)}"
+		>${slot(props.children)}</div>
+	</div>`;
 });
 
 export interface CarouselItemProps {
@@ -193,7 +203,12 @@ export const CarouselItem = component<CarouselItemProps>((props) => {
 		aria-roledescription="${props.roleDescription ?? "slide"}"
 		aria-label="${() => (props.label ?? slideOf)(position, carousel.slideCount())}"
 		class="${() =>
-			cn("min-w-0 shrink-0 grow-0 basis-full snap-start", read(props.class))}"
+			cn(
+				"min-w-0 shrink-0 grow-0 basis-full",
+				carousel.horizontal ? "pl-4" : "pt-4",
+				"snap-start",
+				read(props.class),
+			)}"
 	>${slot(props.children)}</div>`;
 });
 
@@ -204,10 +219,14 @@ function slideOf(position: number, count: number): string {
 export interface CarouselButtonProps {
 	/** The arrow's accessible name. Default `"Previous slide"` / `"Next slide"`. */
 	label?: string;
+	/** Default `"outline"`. */
+	variant?: ButtonVariants["variant"];
+	/** Default `"icon-sm"`. */
+	size?: ButtonVariants["size"];
 	class?: Reactive<string>;
 }
 
-const arrowClasses = "absolute size-8 rounded-full";
+const arrowClasses = "absolute touch-manipulation rounded-full";
 
 export const CarouselPrevious = component<CarouselButtonProps>((props) => {
 	const carousel = inject(CarouselContext);
@@ -218,15 +237,18 @@ export const CarouselPrevious = component<CarouselButtonProps>((props) => {
 		?disabled="${() => carousel.atStart()}"
 		class="${() =>
 			cn(
-				buttonVariants({ variant: "outline", size: "icon" }),
+				buttonVariants({
+					variant: props.variant ?? "outline",
+					size: props.size ?? "icon-sm",
+				}),
 				arrowClasses,
 				carousel.horizontal
-					? "top-1/2 -left-12 -translate-y-1/2"
+					? "inset-y-0 -left-12 my-auto"
 					: "-top-12 left-1/2 -translate-x-1/2 rotate-90",
 				read(props.class),
 			)}"
 		@click="${() => carousel.scrollByPage(-1)}"
-	>${ArrowLeftIcon({ class: "size-4" })}</button>`;
+	>${ChevronLeftIcon({ class: "rtl:rotate-180" })}</button>`;
 });
 
 export const CarouselNext = component<CarouselButtonProps>((props) => {
@@ -238,13 +260,16 @@ export const CarouselNext = component<CarouselButtonProps>((props) => {
 		?disabled="${() => carousel.atEnd()}"
 		class="${() =>
 			cn(
-				buttonVariants({ variant: "outline", size: "icon" }),
+				buttonVariants({
+					variant: props.variant ?? "outline",
+					size: props.size ?? "icon-sm",
+				}),
 				arrowClasses,
 				carousel.horizontal
-					? "top-1/2 -right-12 -translate-y-1/2"
+					? "inset-y-0 -right-12 my-auto"
 					: "-bottom-12 left-1/2 -translate-x-1/2 rotate-90",
 				read(props.class),
 			)}"
 		@click="${() => carousel.scrollByPage(1)}"
-	>${ArrowRightIcon({ class: "size-4" })}</button>`;
+	>${ChevronRightIcon({ class: "rtl:rotate-180" })}</button>`;
 });

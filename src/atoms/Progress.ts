@@ -59,7 +59,7 @@ export const Progress = component<ProgressProps>((props) => {
 		aria-label="${() => read(props.label)}"
 		class="${() =>
 			cn(
-				"bg-primary/20 relative h-2 w-full overflow-hidden rounded-full",
+				"relative flex h-1 w-full items-center overflow-x-hidden rounded-full bg-muted",
 				read(props.class),
 			)}"
 	>
@@ -69,12 +69,12 @@ export const Progress = component<ProgressProps>((props) => {
 			focusable="false"
 			viewBox="0 0 100 1"
 			preserveAspectRatio="none"
-			class="fill-primary block h-full w-full"
+			class="block size-full flex-1 fill-primary"
 		><rect
 				width="100"
 				height="1"
 				transform="${() => `translate(${percent() - 100} 0)`}"
-				class="transition-transform"
+				class="transition-all"
 			/></svg>
 	</div>`;
 });

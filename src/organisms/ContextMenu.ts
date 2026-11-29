@@ -32,10 +32,9 @@ import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
-import { slideInFromSide, zoomInOut } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
-import { menuPanelClasses, wireMenu } from "../primitives/menu.js";
+import { contextMenuClasses, wireMenu } from "../primitives/menu.js";
 import { createMenuParts, type MenuOwner } from "../primitives/menuParts.js";
 
 const LONG_PRESS_MS = 500;
@@ -150,7 +149,7 @@ export const ContextMenuTrigger = component<ContextMenuTriggerProps>(
 		return html`<div
 			data-slot="context-menu-trigger"
 			data-state="${() => (menu.open() ? "open" : "closed")}"
-			class="${() => cn(read(props.class))}"
+			class="${() => cn("select-none", read(props.class))}"
 			@contextmenu="${onContextMenu}"
 			@pointerdown="${(event: PointerEvent) => menu.startLongPress(event)}"
 			@pointerup="${() => menu.cancelLongPress()}"
@@ -177,7 +176,11 @@ export const ContextMenuContent = component<ContextMenuContentProps>(
 	},
 );
 
-const parts = createMenuParts("context-menu", ContextMenuContext);
+const parts = createMenuParts(
+	"context-menu",
+	ContextMenuContext,
+	contextMenuClasses,
+);
 
 export const ContextMenuGroup = parts.Group;
 export const ContextMenuItem = parts.Item;
@@ -217,11 +220,6 @@ function renderPanel(
 		role="menu"
 		aria-orientation="vertical"
 		tabindex="-1"
-		class="${cn(
-			menuPanelClasses,
-			zoomInOut,
-			slideInFromSide,
-			read(registered.class),
-		)}"
+		class="${cn(contextMenuClasses.panel, read(registered.class))}"
 	>${registered.body}</div>`;
 }

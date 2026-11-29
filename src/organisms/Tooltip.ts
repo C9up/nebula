@@ -325,8 +325,12 @@ export const TooltipContent = component<TooltipContentProps>((props) => {
 /** `size-2.5` in pixels — what the positioner centres on the anchor. */
 const ARROW_SIZE_PX = 10;
 
+/**
+ * nova's `data-[state=delayed-open]` classes are kept: Radix writes that state
+ * after the delay; nebula writes `open`, which the `data-open:` ones cover.
+ */
 const CONTENT_CLASSES =
-	"bg-foreground text-background z-50 w-fit origin-(--nebula-transform-origin) rounded-md px-3 py-1.5 text-xs text-balance";
+	"z-50 inline-flex w-fit max-w-xs origin-(--nebula-transform-origin) items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-xs text-background has-data-[slot=kbd]:pr-1.5 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-50 **:data-[slot=kbd]:rounded-sm data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-[state=delayed-open]:zoom-in-95";
 
 /**
  * NAMED DEVIATION — the arrow is placed per side here, where shadcn writes one
@@ -337,7 +341,7 @@ const CONTENT_CLASSES =
  * The look is upstream's: a 10px square, rotated, softly rounded.
  */
 const ARROW_CLASSES = [
-	"bg-foreground fill-foreground absolute z-50 size-2.5 rotate-45 rounded-[2px]",
+	"absolute z-50 size-2.5 rotate-45 rounded-[2px] bg-foreground fill-foreground",
 	"data-[side=top]:bottom-0 data-[side=top]:translate-y-[calc(50%_-_2px)]",
 	"data-[side=bottom]:top-0 data-[side=bottom]:translate-y-[calc(-50%_+_2px)]",
 	"data-[side=left]:right-0 data-[side=left]:translate-x-[calc(50%_-_2px)]",

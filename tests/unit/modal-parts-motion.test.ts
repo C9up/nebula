@@ -170,7 +170,8 @@ describe("nebula > Drawer from another edge", () => {
 		const panel = one("[data-slot='drawer-content']");
 		expect(panel?.dataset.direction).toBe("right");
 		expect(panel?.className).toContain("right-0");
-		expect(panel?.className).toContain("data-[state=open]:slide-in-from-right");
+		expect(panel?.dataset.vaulDrawerDirection).toBe("right");
+		expect(panel?.className).toContain("data-open:slide-in-from-right");
 		expect(one("[data-slot='drawer-handle']")).toBeNull();
 	});
 });

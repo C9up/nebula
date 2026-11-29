@@ -37,9 +37,10 @@ import {
 import type { Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
-import { SearchIcon } from "../lib/icons.js";
+import { CheckIcon, SearchIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
+import { InputGroup, InputGroupAddon } from "../molecules/InputGroup.js";
 
 /** What the filter is given. */
 export interface CommandCandidate {
@@ -271,7 +272,7 @@ export const Command = component<CommandProps>((props) => {
 		data-slot="command"
 		class="${() =>
 			cn(
-				"bg-popover text-popover-foreground flex size-full flex-col overflow-hidden rounded-md",
+				"flex size-full flex-col overflow-hidden rounded-xl! bg-popover p-1 text-popover-foreground",
 				read(props.class),
 			)}"
 	>${props.children?.()}</div>`;
@@ -284,10 +285,7 @@ export interface CommandInputProps {
 
 export const CommandInput = component<CommandInputProps>((props) => {
 	const command = inject(CommandContext);
-	return html`<div
-		data-slot="command-input-wrapper"
-		class="flex h-9 items-center gap-2 border-b px-3"
-	>${SearchIcon({ class: "size-4 shrink-0 opacity-50" })}<input
+	const input = html`<input
 			data-slot="command-input"
 			id="${command.inputId}"
 			type="text"
@@ -302,12 +300,21 @@ export const CommandInput = component<CommandInputProps>((props) => {
 			placeholder="${props.placeholder ?? "Type a command or search…"}"
 			class="${() =>
 				cn(
-					"placeholder:text-muted-foreground flex h-10 w-full rounded-md bg-transparent py-3 text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
+					"w-full text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
 					read(props.class),
 				)}"
 			@input="${(event: Event) => command.onInput(event)}"
 			@keydown="${(event: KeyboardEvent) => command.onKeyDown(event)}"
-		/></div>`;
+		/>`;
+	return html`<div data-slot="command-input-wrapper" class="p-1 pb-0">${InputGroup(
+		{
+			class:
+				"h-8! rounded-lg! border-input/30 bg-input/30 shadow-none! *:data-[slot=input-group-addon]:pl-2!",
+			children: html`${input}${InputGroupAddon({
+				children: SearchIcon({ class: "size-4 shrink-0 opacity-50" }),
+			})}`,
+		},
+	)}</div>`;
 });
 
 export interface CommandListProps {
@@ -323,7 +330,7 @@ export const CommandList = component<CommandListProps>((props) => {
 		role="listbox"
 		class="${() =>
 			cn(
-				"max-h-[300px] scroll-py-1 overflow-x-hidden overflow-y-auto p-1",
+				"no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto outline-none",
 				read(props.class),
 			)}"
 	>${props.children?.()}</div>`;
@@ -360,13 +367,17 @@ export const CommandGroup = component<CommandGroupProps>((props) => {
 		data-slot="command-group"
 		role="group"
 		?hidden="${() => !command.groupHasMatches(groupId)}"
-		class="${() => cn("text-foreground overflow-hidden p-1", read(props.class))}"
+		class="${() =>
+			cn(
+				"overflow-hidden p-1 text-foreground **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-muted-foreground",
+				read(props.class),
+			)}"
 	>${
 		props.heading === undefined
 			? null
 			: html`<div
 					role="presentation"
-					class="text-muted-foreground px-2 py-1.5 text-xs font-medium"
+					cmdk-group-heading=""
 				>${slot(props.heading)}</div>`
 	}${rows}</div>`;
 });
@@ -379,6 +390,8 @@ export interface CommandItemProps {
 	/** Extra terms that should match this item. */
 	keywords?: readonly string[];
 	disabled?: boolean;
+	/** Shows the trailing check, for an item that stands for a chosen value. */
+	checked?: Reactive<boolean>;
 	onSelect?: () => void;
 	class?: Reactive<string>;
 }
@@ -405,6 +418,9 @@ export const CommandItem = component<CommandItemProps>((props) => {
 	onUnmount(() => registration.unregister());
 
 	const chosen = (): boolean => command.active() === props.value;
+	// `in-data-[slot=command-dialog]:rounded-lg!` is nova's
+	// `in-data-[slot=dialog-content]` rule for nebula's palette, whose panel
+	// keeps its own `command-dialog` slot.
 	return html`<div
 		data-slot="command-item"
 		id="${id}"
@@ -413,15 +429,20 @@ export const CommandItem = component<CommandItemProps>((props) => {
 		aria-selected="${() => (chosen() ? "true" : "false")}"
 		aria-disabled="${props.disabled === true ? "true" : undefined}"
 		data-active="${() => (chosen() ? "" : undefined)}"
-		data-disabled="${props.disabled === true ? "" : undefined}"
+		data-selected="${() => (chosen() ? "true" : "false")}"
+		data-disabled="${props.disabled === true ? "true" : undefined}"
+		data-checked="${() => (read(props.checked) === true ? "true" : undefined)}"
 		class="${() =>
 			cn(
-				"relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[active]:bg-accent data-[active]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4",
+				"group/command-item relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-lg! in-data-[slot=command-dialog]:rounded-lg! data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-muted data-selected:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-foreground",
 				read(props.class),
 			)}"
 		@click="${() => registration.select()}"
 		@pointerenter="${() => command.setActive(props.value)}"
-	>${slot(children)}</div>`;
+	>${slot(children)}${CheckIcon({
+		class:
+			"ml-auto opacity-0 group-has-data-[slot=command-shortcut]/command-item:hidden group-data-[checked=true]/command-item:opacity-100",
+	})}</div>`;
 });
 
 export interface CommandSeparatorProps {
@@ -432,7 +453,7 @@ export const CommandSeparator = component<CommandSeparatorProps>(
 	(props) => html`<div
 		data-slot="command-separator"
 		role="separator"
-		class="${() => cn("bg-border -mx-1 h-px", read(props.class))}"
+		class="${() => cn("-mx-1 h-px bg-border", read(props.class))}"
 	></div>`,
 );
 
@@ -446,7 +467,7 @@ export const CommandShortcut = component<CommandShortcutProps>(
 		data-slot="command-shortcut"
 		class="${() =>
 			cn(
-				"text-muted-foreground ml-auto text-xs tracking-widest",
+				"ml-auto text-xs tracking-widest text-muted-foreground group-data-selected/command-item:text-foreground",
 				read(props.class),
 			)}"
 	>${slot(props.children)}</span>`,

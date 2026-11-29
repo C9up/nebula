@@ -21,7 +21,7 @@ import { buttonVariants } from "../atoms/Button.js";
 import { cn } from "../lib/cn.js";
 import { CalendarIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
-import { zoomInOut } from "../lib/motion.js";
+import { slideInFromSide, zoomInOut } from "../lib/motion.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
@@ -48,6 +48,18 @@ export interface DatePickerProps {
 	class?: Reactive<string>;
 	onValueChange?: (date: Date) => void;
 }
+
+/**
+ * The popup both date pickers open: nova's popover surface, with the
+ * `w-auto overflow-hidden p-0` shadcn's date-picker examples put on it, so the
+ * calendar sets the width and its own padding.
+ */
+export const datePickerSurface = cn(
+	"z-50 flex w-72 origin-(--nebula-transform-origin) flex-col gap-2.5 rounded-lg bg-popover p-2.5 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden duration-100",
+	slideInFromSide,
+	zoomInOut,
+	"w-auto overflow-hidden p-0",
+);
 
 /** `YYYY-MM-DD` from a local date, without a timezone round-trip. */
 export function toISODate(date: Date): string {
@@ -94,10 +106,7 @@ export const DatePicker = component<DatePickerProps>((props) => {
 				id="${contentId}"
 				role="dialog"
 				aria-label="${props.labels?.dialog ?? "Choose a date"}"
-				class="${cn(
-					"bg-popover text-popover-foreground z-50 rounded-md border p-0 shadow-md outline-none",
-					zoomInOut,
-				)}"
+				class="${datePickerSurface}"
 			>
 				${Calendar({
 					value: () => selection.current(),
@@ -125,7 +134,7 @@ export const DatePicker = component<DatePickerProps>((props) => {
 			class="${buttonVariants({
 				variant: "outline",
 				class:
-					"w-full justify-start gap-2 font-normal data-[placeholder]:text-muted-foreground",
+					"w-full justify-start gap-2 text-left font-normal data-[placeholder]:text-muted-foreground",
 			})}"
 			@click="${() => open(!open())}"
 		>
