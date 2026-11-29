@@ -63,9 +63,10 @@ function collapsible(options: { disabled?: boolean } = {}) {
 }
 
 describe("Collapsible", () => {
-	it("starts closed, with the panel inert and flattened", () => {
-		// Inert matters: the panel stays in the DOM so the grid transition can
-		// run, and without it a keyboard user tabs into content off screen.
+	it("starts closed, with the panel hidden", () => {
+		// `hidden`, as Radix: not painted, not tabbable, not read. An attribute
+		// the server writes, so the panel is closed before hydration, and no
+		// `style` attribute a strict CSP would block.
 		const view = mount(collapsible());
 		const trigger = document.querySelector("[data-slot='collapsible-trigger']");
 		const panel = document.querySelector<HTMLElement>(
@@ -73,21 +74,33 @@ describe("Collapsible", () => {
 		);
 
 		expect(trigger?.getAttribute("aria-expanded")).toBe("false");
-		expect(panel?.hasAttribute("inert")).toBe(true);
-		// Flattened by a class keyed on `data-state`, which the server writes:
-		// a `style` attribute would be blocked by a strict CSP, and a `.style`
-		// property is not in the server's markup, so the panel would show open
-		// until hydration.
+		expect(panel?.hidden).toBe(true);
 		expect(panel?.dataset.state).toBe("closed");
-		expect(panel?.classList.contains("grid-rows-[0fr]")).toBe(true);
-		expect(panel?.classList.contains("data-[state=open]:grid-rows-[1fr]")).toBe(
-			true,
-		);
 		expect(panel?.hasAttribute("style")).toBe(false);
 		view.dispose();
 	});
 
-	it("opens on click and drops inert", () => {
+	it("puts the caller's classes on the panel itself", () => {
+		// They used to sit on an inner wrapper squeezed to 0fr, whose border
+		// and padding cannot shrink: a closed panel showed as a line.
+		const view = mount(
+			Collapsible({
+				children: () =>
+					html`${CollapsibleTrigger({ children: "More" })}${CollapsibleContent({
+						class: "rounded-md border px-4 py-2",
+						children: "Details",
+					})}`,
+			}),
+		);
+		const panel = document.querySelector<HTMLElement>(
+			"[data-slot='collapsible-content']",
+		);
+		expect(panel?.className).toContain("border");
+		expect(panel?.textContent).toBe("Details");
+		view.dispose();
+	});
+
+	it("opens on click and shows the panel", () => {
 		const view = mount(collapsible());
 		document
 			.querySelector<HTMLElement>("[data-slot='collapsible-trigger']")
@@ -98,7 +111,7 @@ describe("Collapsible", () => {
 			"[data-slot='collapsible-content']",
 		);
 		expect(trigger?.getAttribute("aria-expanded")).toBe("true");
-		expect(panel?.hasAttribute("inert")).toBe(false);
+		expect(panel?.hidden).toBe(false);
 		expect(panel?.dataset.state).toBe("open");
 		view.dispose();
 	});
@@ -108,7 +121,6 @@ describe("Collapsible", () => {
 		const trigger = document.querySelector("[data-slot='collapsible-trigger']");
 		const panel = document.querySelector("[data-slot='collapsible-content']");
 		expect(trigger?.getAttribute("aria-controls")).toBe(panel?.id);
-		expect(panel?.getAttribute("aria-labelledby")).toBe(trigger?.id);
 		view.dispose();
 	});
 
@@ -679,7 +691,6 @@ describe("Accordion parts", () => {
 		const trigger = document.querySelector("[data-slot='accordion-trigger']");
 		const panel = document.querySelector("[data-slot='accordion-content']");
 		expect(trigger?.getAttribute("aria-controls")).toBe(panel?.id);
-		expect(panel?.getAttribute("aria-labelledby")).toBe(trigger?.id);
 		view.dispose();
 	});
 

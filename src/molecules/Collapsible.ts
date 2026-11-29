@@ -6,20 +6,13 @@
  *     ${CollapsibleContent({ children: "…" })}
  *   ` })
  *
- * One deviation from upstream remains, and it is the animation. Radix measures
- * the content and publishes its height as
- * `--radix-collapsible-content-height` for the keyframes to interpolate,
- * because `height: auto` is not animatable. A CSS grid whose single row goes
- * from `0fr` to `1fr` animates the same transition with no measurement, no
- * resize observer, and no stale height when the content changes while closed.
+ * As Radix's, the closed panel is not shown: it carries `hidden`, which the
+ * server writes too, so it is neither painted, tabbable nor read, and the
+ * caller's classes sit on the panel itself. shadcn gives it no animation.
  *
  * The root and the trigger carry no classes of their own, as upstream: what
- * they look like depends on where they sit.
- *
- * The closed panel stays in the DOM — that is what makes the transition
- * possible — so it is marked `inert`. Without it the panel keeps its tab stops
- * and stays in the accessibility tree, and a keyboard user tabs into content
- * that is not on screen.
+ * they look like depends on where they sit. A trigger styled as a button takes
+ * `buttonVariants` in its `class`.
  */
 
 import { component, createContext, html, inject, provide } from "@c9up/aurora";
@@ -73,6 +66,7 @@ export const Collapsible = component<CollapsibleProps>((props) => {
 	return html`<div
 		data-slot="collapsible"
 		data-state="${() => (state.current() ? "open" : "closed")}"
+		data-disabled="${() => (readOr(props.disabled, false) ? "" : undefined)}"
 		class="${() => cn(read(props.class))}"
 	>${props.children?.()}</div>`;
 });
@@ -92,6 +86,7 @@ export const CollapsibleTrigger = component<CollapsibleTriggerProps>(
 			data-state="${() => (collapsible.open() ? "open" : "closed")}"
 			aria-expanded="${() => (collapsible.open() ? "true" : "false")}"
 			aria-controls="${collapsible.contentId}"
+			data-disabled="${() => (collapsible.disabled() ? "" : undefined)}"
 			?disabled="${() => collapsible.disabled()}"
 			class="${() => cn(read(props.class))}"
 			@click="${() => collapsible.toggle()}"
@@ -110,13 +105,10 @@ export const CollapsibleContent = component<CollapsibleContentProps>(
 		return html`<div
 			data-slot="collapsible-content"
 			id="${collapsible.contentId}"
-			role="region"
 			data-state="${() => (collapsible.open() ? "open" : "closed")}"
-			aria-labelledby="${collapsible.triggerId}"
-			?inert="${() => !collapsible.open()}"
-			class="grid grid-rows-[0fr] transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none data-[state=open]:grid-rows-[1fr]"
-		><div class="${() => cn("overflow-hidden", read(props.class))}">${slot(
-			props.children,
-		)}</div></div>`;
+			data-disabled="${() => (collapsible.disabled() ? "" : undefined)}"
+			?hidden="${() => !collapsible.open()}"
+			class="${() => cn(read(props.class))}"
+		>${slot(props.children)}</div>`;
 	},
 );

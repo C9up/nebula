@@ -23,7 +23,11 @@ import { component, html, signal } from "@c9up/aurora";
 import { buttonVariants } from "../atoms/Button.js";
 import type { Child } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
-import { ChevronLeftIcon, ChevronRightIcon } from "../lib/icons.js";
+import {
+	ChevronDownIcon,
+	ChevronLeftIcon,
+	ChevronRightIcon,
+} from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 
@@ -48,6 +52,10 @@ export interface CalendarLabels {
 	previousMonth: string;
 	/** The next-month arrow. Default `"Next month"`. */
 	nextMonth: string;
+	/** The month dropdown. Default `"Choose the Month"`. */
+	monthDropdown: string;
+	/** The year dropdown. Default `"Choose the Year"`. */
+	yearDropdown: string;
 }
 
 export interface CalendarProps {
@@ -75,6 +83,14 @@ export interface CalendarProps {
 	disabled?: (date: Date) => boolean;
 	/** `0` Sunday, `1` Monday. Defaults to the locale's own first day. */
 	weekStartsOn?: number;
+	/**
+	 * The month's title: `"label"` (default), or dropdowns to jump to a month,
+	 * a year, or both, as react-day-picker's `captionLayout`. Without `min`,
+	 * the years run from a hundred years back; without `max`, to this year.
+	 */
+	captionLayout?: "label" | "dropdown" | "dropdown-months" | "dropdown-years";
+	/** Always six weeks, so the height never changes. Default `false`. */
+	fixedWeeks?: boolean;
 	locale?: string;
 	labels?: Partial<CalendarLabels>;
 	class?: Reactive<string>;
@@ -123,17 +139,40 @@ export function addMonths(date: Date, months: number): Date {
 }
 
 /**
- * The six-week grid covering a month.
+ * The weeks covering a month.
  *
- * Always six weeks, always 42 cells, even when five would do. A grid that
- * changes height between months makes the whole popover jump as you page
- * through it.
+ * Six weeks, 42 cells, when `fixedWeeks` holds (the default here): a grid that
+ * never changes height. Otherwise only the weeks the month touches, four to
+ * six, as react-day-picker draws them by default.
  */
-export function monthGrid(month: Date, weekStartsOn: number): Date[] {
+export function monthGrid(
+	month: Date,
+	weekStartsOn: number,
+	fixedWeeks = true,
+): Date[] {
 	const first = new Date(month.getFullYear(), month.getMonth(), 1);
 	const lead = (first.getDay() - weekStartsOn + 7) % 7;
 	const start = addDays(first, -lead);
-	return Array.from({ length: 42 }, (_unused, index) => addDays(start, index));
+	const length = new Date(
+		month.getFullYear(),
+		month.getMonth() + 1,
+		0,
+	).getDate();
+	const cells = fixedWeeks ? 42 : Math.ceil((lead + length) / 7) * 7;
+	return Array.from({ length: cells }, (_unused, index) =>
+		addDays(start, index),
+	);
+}
+
+/**
+ * A weekday's name in two letters, as react-day-picker writes it (`cccccc`):
+ * `Mo`, `lu`, `Mo`. Intl has no such width; its short name trimmed of its
+ * period and cut to two letters gives the same in the locales we checked
+ * (en `Mon`, fr `lun.`, de `Mo.`, es `lun`). The full name goes to the
+ * header's accessible name.
+ */
+function twoLetters(short: string): string {
+	return [...short.replace(/\.$/u, "")].slice(0, 2).join("");
 }
 
 /**
@@ -285,6 +324,10 @@ export const Calendar = component<CalendarProps>((props) => {
 		year: "numeric",
 	});
 	const weekdayLabel = new Intl.DateTimeFormat(locale, { weekday: "short" });
+	const weekdayName = new Intl.DateTimeFormat(locale, { weekday: "long" });
+	// shadcn's calendar formats the month dropdown short (`nov.`), the title long.
+	const monthShort = new Intl.DateTimeFormat(locale, { month: "short" });
+	const yearLabel = new Intl.DateTimeFormat(locale, { year: "numeric" });
 	const fullDate = new Intl.DateTimeFormat(locale, { dateStyle: "full" });
 
 	function isDisabled(date: Date): boolean {
@@ -377,8 +420,9 @@ export const Calendar = component<CalendarProps>((props) => {
 		}
 	}
 
-	const weekdayNames = Array.from({ length: 7 }, (_unused, index) =>
-		weekdayLabel.format(new Date(2024, 0, 7 + ((weekStartsOn + index) % 7))),
+	const weekdays = Array.from(
+		{ length: 7 },
+		(_unused, index) => new Date(2024, 0, 7 + ((weekStartsOn + index) % 7)),
 	);
 
 	/** The day whose button holds focus, for the cell's `data-focused` ring. */
@@ -388,16 +432,127 @@ export const Calendar = component<CalendarProps>((props) => {
 		date === undefined
 			? undefined
 			: new Date(date.getFullYear(), date.getMonth(), 1);
-	// The arrows stop at the months holding `min` and `max`, as
-	// react-day-picker's `startMonth`/`endMonth` do.
-	const atStart = (): boolean => {
-		const bound = firstMonth(props.min);
-		return bound !== undefined && month() <= bound;
+	const layout = props.captionLayout ?? "label";
+	const yearDropdown = layout === "dropdown" || layout === "dropdown-years";
+	// The months the calendar can show, as react-day-picker's `getNavMonths`:
+	// `min` and `max`, or, with a year dropdown, a hundred years back to the
+	// end of this year.
+	const navStart =
+		firstMonth(props.min) ??
+		(yearDropdown ? new Date(today.getFullYear() - 100, 0, 1) : undefined);
+	const navEnd =
+		firstMonth(props.max) ??
+		(yearDropdown ? new Date(today.getFullYear(), 11, 1) : undefined);
+	// The arrows stop at those months.
+	const atStart = (): boolean => navStart !== undefined && month() <= navStart;
+	const atEnd = (): boolean => navEnd !== undefined && month() >= navEnd;
+
+	/** `month`, kept between the first and the last month there is. */
+	function clampMonth(next: Date): Date {
+		if (navStart !== undefined && next < navStart) return navStart;
+		if (navEnd !== undefined && next > navEnd) return navEnd;
+		return next;
+	}
+
+	/**
+	 * The day Tab lands on: the cursor while its month shows, else the first
+	 * day of the month on screen. Paging with the arrows leaves the cursor
+	 * behind, and a grid whose only tabbable day is off screen has none.
+	 */
+	const tabStop = (): Date => {
+		const day = cursor();
+		const shown = month();
+		return day.getFullYear() === shown.getFullYear() &&
+			day.getMonth() === shown.getMonth()
+			? day
+			: shown;
 	};
-	const atEnd = (): boolean => {
-		const bound = firstMonth(props.max);
-		return bound !== undefined && month() >= bound;
-	};
+
+	/**
+	 * A native `<select>` laid invisibly over its label, as react-day-picker's
+	 * dropdowns are: the browser's own picker, keyboard and screen reader
+	 * support, and a label drawn like the rest of the calendar.
+	 */
+	function dropdown(
+		label: string,
+		options: readonly { value: number; text: string; disabled: boolean }[],
+		current: () => number,
+		onPick: (value: number) => void,
+	): Child {
+		return html`<span
+			data-slot="calendar-dropdown-root"
+			class="relative rounded-(--cell-radius) border border-input has-focus:border-ring has-focus:ring-3 has-focus:ring-ring/50"
+		><select
+				aria-label="${label}"
+				class="absolute inset-0 bg-popover opacity-0"
+				.value="${() => String(current())}"
+				@change="${(event: Event) => {
+					const target = event.target;
+					if (target instanceof HTMLSelectElement) onPick(Number(target.value));
+				}}"
+			>${options.map(
+				(option) =>
+					html`<option value="${String(option.value)}" ?disabled="${option.disabled}">${option.text}</option>`,
+			)}</select><span
+				aria-hidden="true"
+				class="flex h-6 items-center gap-1 rounded-(--cell-radius) pr-1 pl-1.5 text-sm font-medium select-none [&>svg]:size-3.5 [&>svg]:text-muted-foreground"
+			>${() => options.find((option) => option.value === current())?.text}${ChevronDownIcon({ class: "size-4" })}</span></span>`;
+	}
+
+	function monthDropdown(): Child {
+		const options = Array.from({ length: 12 }, (_unused, index) => {
+			const first = new Date(month().getFullYear(), index, 1);
+			return {
+				value: index,
+				text: monthShort.format(first),
+				disabled:
+					(navStart !== undefined && first < navStart) ||
+					(navEnd !== undefined && first > navEnd),
+			};
+		});
+		return dropdown(
+			props.labels?.monthDropdown ?? "Choose the Month",
+			options,
+			() => month().getMonth(),
+			(index) => month(clampMonth(new Date(month().getFullYear(), index, 1))),
+		);
+	}
+
+	function yearsDropdown(): Child {
+		const from = (navStart ?? month()).getFullYear();
+		const to = (navEnd ?? month()).getFullYear();
+		const options = Array.from({ length: to - from + 1 }, (_unused, index) => ({
+			value: from + index,
+			text: yearLabel.format(new Date(from + index, 0, 1)),
+			disabled: false,
+		}));
+		return dropdown(
+			props.labels?.yearDropdown ?? "Choose the Year",
+			options,
+			() => month().getFullYear(),
+			(year) => month(clampMonth(new Date(year, month().getMonth(), 1))),
+		);
+	}
+
+	/** The month's title: a label, or react-day-picker's dropdowns. */
+	function caption(): Child {
+		const title = html`<span
+			id="${labelId}"
+			aria-live="polite"
+			class="${layout === "label" ? "font-medium select-none text-sm" : "sr-only"}"
+		>${() => monthLabel.format(month())}</span>`;
+		if (layout === "label") return title;
+		return html`${title}<div
+			data-slot="calendar-dropdowns"
+			class="flex h-(--cell-size) w-full items-center justify-center gap-1.5 text-sm font-medium"
+		>${() =>
+			layout === "dropdown-years"
+				? html`<span>${monthShort.format(month())}</span>`
+				: monthDropdown()}${() =>
+			layout === "dropdown-months"
+				? html`<span>${yearLabel.format(month())}</span>`
+				: yearsDropdown()}</div>`;
+	}
 
 	const navButton = (): string =>
 		cn(
@@ -436,13 +591,7 @@ export const Calendar = component<CalendarProps>((props) => {
 				>${ChevronRightIcon({ class: "rtl:rotate-180 size-4" })}</button>
 			</div>
 			<div class="flex w-full flex-col gap-4">
-				<div class="flex h-(--cell-size) w-full items-center justify-center px-(--cell-size)">
-					<span
-						id="${labelId}"
-						aria-live="polite"
-						class="font-medium select-none text-sm"
-					>${() => monthLabel.format(month())}</span>
-				</div>
+				<div class="flex h-(--cell-size) w-full items-center justify-center px-(--cell-size)">${caption()}</div>
 				<div
 					role="grid"
 					id="${gridId}"
@@ -451,15 +600,18 @@ export const Calendar = component<CalendarProps>((props) => {
 					@keydown="${onKeyDown}"
 				>
 					<div role="row" class="flex">
-						${weekdayNames.map(
-							(name) => html`<div
+						${weekdays.map(
+							(day) => html`<div
 								role="columnheader"
-								aria-label="${name}"
+								aria-label="${weekdayName.format(day)}"
 								class="flex-1 rounded-(--cell-radius) text-[0.8rem] font-normal text-muted-foreground select-none"
-							>${name}</div>`,
+							>${twoLetters(weekdayLabel.format(day))}</div>`,
 						)}
 					</div>
-					${() => weeksOf(monthGrid(month(), weekStartsOn)).map(renderWeek)}
+					${() =>
+						weeksOf(
+							monthGrid(month(), weekStartsOn, props.fixedWeeks === true),
+						).map(renderWeek)}
 				</div>
 			</div>
 		</div>
@@ -486,7 +638,7 @@ export const Calendar = component<CalendarProps>((props) => {
 			const current = selected();
 			return current !== undefined && isSameDay(current, date);
 		};
-		const onCursor = (): boolean => isSameDay(cursor(), date);
+		const onCursor = (): boolean => isSameDay(tabStop(), date);
 		const hasFocus = (): boolean => {
 			const day = focused();
 			return day !== undefined && isSameDay(day, date);
@@ -564,7 +716,7 @@ const CELL_POSITION: Record<RangePosition, string> = {
 	end: "relative isolate z-0 rounded-r-(--cell-radius) bg-muted after:absolute after:inset-y-0 after:left-0 after:w-4 after:bg-muted",
 };
 
-/** The 42-day grid as six rows of seven. */
+/** The grid's days, a row of seven per week. */
 function weeksOf(days: Date[]): Date[][] {
 	return Array.from({ length: days.length / 7 }, (_unused, week) =>
 		days.slice(week * 7, week * 7 + 7),
