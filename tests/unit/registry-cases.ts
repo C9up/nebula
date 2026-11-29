@@ -185,6 +185,23 @@ export const cases: readonly Case[] = [
 		build: () => molecules.Attachment({ name: "report.pdf", size: 2048 }),
 	},
 	{
+		name: "bento",
+		slot: "bento-grid",
+		build: () =>
+			molecules.BentoGrid({
+				children: molecules.BentoItem({
+					children: () =>
+						molecules.BentoItemHeader({
+							children: html`${molecules.BentoItemTitle({
+								children: "Reports",
+							})}${molecules.BentoItemDescription({
+								children: "Weekly figures.",
+							})}`,
+						}),
+				}),
+			}),
+	},
+	{
 		name: "breadcrumb",
 		slot: "breadcrumb",
 		build: () =>
@@ -733,6 +750,328 @@ export const cases: readonly Case[] = [
 			}),
 	},
 
+	// ─── AI elements ───────────────────────────────────────────────────
+	{
+		name: "chain-of-thought",
+		slot: "trace",
+		build: () =>
+			organisms.ChainOfThought({
+				children: () =>
+					html`${organisms.ChainOfThoughtHeader({
+						children: "Researched in 2 steps",
+					})}${organisms.ChainOfThoughtContent({
+						children: html`${organisms.ChainOfThoughtStep({
+							label: "Read the log",
+						})}${organisms.ChainOfThoughtStep({ label: "Searched the web" })}`,
+					})}`,
+			}),
+	},
+	{
+		name: "checkpoint",
+		slot: "marker",
+		build: () =>
+			organisms.Checkpoint({
+				children: html`${organisms.CheckpointIcon({})}Button renamed${organisms.CheckpointTrigger(
+					{ label: "Restore to Button renamed", children: "Restore" },
+				)}`,
+			}),
+	},
+	{
+		name: "confirmation",
+		slot: "confirmation",
+		build: () =>
+			organisms.Confirmation({
+				state: "approval-requested",
+				approval: { id: "a1" },
+				children: () =>
+					html`${organisms.ConfirmationTitle({
+						children: organisms.ConfirmationRequest({
+							children: "Run rm -rf dist?",
+						}),
+					})}${organisms.ConfirmationActions({
+						children: html`${organisms.ConfirmationAction({
+							variant: "outline",
+							children: "Deny",
+						})}${organisms.ConfirmationAction({ children: "Approve" })}`,
+					})}`,
+			}),
+	},
+	{
+		name: "context",
+		slot: "hover-card-trigger",
+		build: () =>
+			organisms.Context({
+				usedTokens: 12_000,
+				maxTokens: 128_000,
+				usage: { inputTokens: 9_000, outputTokens: 3_000 },
+				children: () =>
+					html`${organisms.ContextTrigger({})}${organisms.ContextContent({
+						children: html`${organisms.ContextContentHeader({})}${organisms.ContextContentBody(
+							{
+								children: html`${organisms.ContextInputUsage({})}${organisms.ContextOutputUsage({})}`,
+							},
+						)}`,
+					})}`,
+			}),
+	},
+	{
+		name: "conversation",
+		slot: "message-scroller",
+		build: () =>
+			organisms.Conversation({
+				children: () =>
+					organisms.ConversationContent({
+						children: organisms.MessageScrollerItem({
+							messageId: "m1",
+							children: "Hello",
+						}),
+					}),
+			}),
+	},
+	{
+		name: "file-tree",
+		slot: "file-tree",
+		build: () =>
+			organisms.FileTree({
+				defaultExpanded: new Set(["app"]),
+				children: () => [
+					organisms.FileTreeFolder({
+						path: "app",
+						name: "app",
+						children: () => [
+							organisms.FileTreeFile({
+								path: "app/page.tsx",
+								name: "page.tsx",
+							}),
+						],
+					}),
+				],
+			}),
+	},
+	{
+		name: "inline-citation",
+		slot: "inline-citation",
+		build: () =>
+			organisms.InlineCitation({
+				children: html`${organisms.InlineCitationText({
+					children: "React suspends while data loads.",
+				})}${organisms.InlineCitationCard({
+					children: () =>
+						html`${organisms.InlineCitationCardTrigger({
+							sources: ["https://react.dev/reference/react/Suspense"],
+						})}${organisms.InlineCitationCardBody({
+							children: organisms.InlineCitationSource({
+								title: "Suspense",
+								url: "https://react.dev/reference/react/Suspense",
+							}),
+						})}`,
+				})}`,
+			}),
+	},
+	{
+		name: "model-selector",
+		slot: "dropdown-menu-trigger",
+		build: () =>
+			organisms.ModelSelector({
+				children: () =>
+					html`${organisms.ModelSelectorTrigger({
+						label: "Model:",
+						children: "GPT-5",
+					})}${organisms.ModelSelectorContent({
+						children: () =>
+							organisms.ModelSelectorList({
+								value: "gpt-5",
+								children: () =>
+									organisms.ModelSelectorItem({
+										value: "gpt-5",
+										children: "GPT-5",
+									}),
+							}),
+					})}`,
+			}),
+	},
+	{
+		name: "plan",
+		slot: "trace",
+		build: () =>
+			organisms.Plan({
+				children: () =>
+					html`${organisms.PlanHeader({
+						children: html`${organisms.PlanTitle({
+							children: "Plan: migrate",
+						})}${organisms.PlanDescription({ children: "1 of 2 done" })}`,
+					})}${organisms.PlanContent({ children: "Install" })}`,
+			}),
+	},
+	{
+		name: "prompt-input",
+		slot: "prompt-input",
+		build: () =>
+			organisms.PromptInput({
+				onSubmit: () => {},
+				children: () =>
+					html`${organisms.PromptInputTextarea({
+						label: "Message",
+					})}${organisms.PromptInputSubmit({})}`,
+			}),
+	},
+	{
+		name: "queue",
+		slot: "trace",
+		build: () =>
+			organisms.Queue({
+				children: organisms.QueueSection({
+					children: () =>
+						html`${organisms.QueueSectionTrigger({
+							children: organisms.QueueSectionLabel({
+								count: 1,
+								label: "to do",
+							}),
+						})}${organisms.QueueSectionContent({
+							children: organisms.QueueList({
+								children: organisms.QueueItem({
+									children: html`${organisms.QueueItemIndicator()}${organisms.QueueItemContent(
+										{ children: "Write the tests" },
+									)}`,
+								}),
+							}),
+						})}`,
+				}),
+			}),
+	},
+	{
+		name: "reasoning",
+		slot: "trace",
+		build: () =>
+			organisms.Reasoning({
+				duration: 3,
+				children: () =>
+					html`${organisms.ReasoningTrigger({})}${organisms.ReasoningContent({
+						children: "The user wants a summary.",
+					})}`,
+			}),
+	},
+	{
+		name: "sources",
+		slot: "trace",
+		build: () =>
+			organisms.Sources({
+				children: () =>
+					html`${organisms.SourcesTrigger({ count: 1 })}${organisms.SourcesContent(
+						{
+							children: organisms.Source({
+								href: "https://react.dev",
+								title: "React",
+							}),
+						},
+					)}`,
+			}),
+	},
+	{
+		name: "stack-trace",
+		slot: "trace",
+		build: () =>
+			organisms.StackTrace({
+				trace: "TypeError: x is undefined\n    at load (/app/src/load.ts:4:10)",
+				children: () =>
+					html`${organisms.StackTraceHeader({
+						children: organisms.StackTraceError({}),
+					})}${organisms.StackTraceContent({
+						children: organisms.StackTraceFrames({}),
+					})}`,
+			}),
+	},
+	{
+		name: "subagent",
+		slot: "trace",
+		build: () =>
+			organisms.Subagent({
+				children: () =>
+					html`${organisms.SubagentHeader({
+						name: "Ran the research agent",
+						model: "gpt-5",
+					})}${organisms.SubagentContent({
+						children: organisms.SubagentInstructions({
+							children: "Find the cache key.",
+						}),
+					})}`,
+			}),
+	},
+	{
+		name: "suggestion",
+		slot: "suggestions",
+		build: () =>
+			organisms.Suggestions({
+				label: "Suggestions",
+				children: html`${organisms.Suggestion({
+					suggestion: "Summarise this page",
+				})}${organisms.Suggestion({ suggestion: "Draft a reply" })}`,
+			}),
+	},
+	{
+		name: "task",
+		slot: "trace",
+		build: () =>
+			organisms.Task({
+				children: () =>
+					html`${organisms.TaskTrigger({
+						title: "Found the project files",
+					})}${organisms.TaskContent({
+						children: organisms.TaskItem({
+							children: html`Read ${organisms.TaskItemFile({
+								children: "app/page.tsx",
+							})}`,
+						}),
+					})}`,
+			}),
+	},
+	{
+		name: "terminal",
+		slot: "terminal",
+		build: () => organisms.Terminal({ output: "v24.18.0" }),
+	},
+	{
+		name: "test-results",
+		slot: "trace",
+		build: () =>
+			organisms.TestResults({
+				summary: { passed: 1, failed: 0, skipped: 0, total: 1, duration: 45 },
+				children: () =>
+					html`${organisms.TestResultsHeader({})}${organisms.TestResultsContent(
+						{
+							children: organisms.TestSuite({
+								name: "payment.test.ts",
+								status: "passed",
+								children: () =>
+									html`${organisms.TestSuiteName({})}${organisms.TestSuiteContent(
+										{
+											children: organisms.Test({
+												name: "charges",
+												status: "passed",
+												duration: 45,
+											}),
+										},
+									)}`,
+							}),
+						},
+					)}`,
+			}),
+	},
+	{
+		name: "tool",
+		slot: "tool",
+		build: () =>
+			organisms.Tool({
+				state: "input-available",
+				children: () =>
+					html`${organisms.ToolHeader({
+						title: "pnpm --version",
+					})}${organisms.ToolContent({
+						children: organisms.ToolInput({ input: { command: "pnpm" } }),
+					})}`,
+			}),
+	},
+
 	// ─── templates ─────────────────────────────────────────────────────
 	{
 		name: "app-shell",
@@ -743,6 +1082,16 @@ export const cases: readonly Case[] = [
 		name: "auth-layout",
 		slot: "auth-layout",
 		build: () => templates.AuthLayout({ title: "Sign in", children: "form" }),
+	},
+	{
+		name: "chat",
+		slot: "chat",
+		build: () =>
+			templates.Chat({
+				title: "New Thread",
+				children: "thread",
+				composer: "composer",
+			}),
 	},
 	{
 		name: "settings-layout",

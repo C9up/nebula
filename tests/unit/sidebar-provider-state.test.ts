@@ -45,6 +45,30 @@ describe("Sidebar > parts inside a provider", () => {
 		view.dispose();
 	});
 
+	it("toggles from the controlled value, not from the cookie", () => {
+		// The cookie says open, the caller says closed: the first click opens.
+		sidebarState()(true);
+		const open = signal(false);
+		const onOpenChange = vi.fn((next: boolean) => open(next));
+		const view = mount(
+			SidebarProvider({
+				open,
+				onOpenChange,
+				children: () => html`${SidebarTrigger({})}${Sidebar({})}`,
+			}),
+		);
+		view.host
+			.querySelector<HTMLButtonElement>("button[aria-label='Toggle sidebar']")
+			?.click();
+		expect(onOpenChange).toHaveBeenLastCalledWith(true);
+		expect(
+			view.host
+				.querySelector("[data-slot='sidebar']")
+				?.getAttribute("data-state"),
+		).toBe("expanded");
+		view.dispose();
+	});
+
 	it("wraps a menu button in its tooltip when the controlled provider is collapsed", () => {
 		// The page-wide state says open; the provider says closed.
 		sidebarState()(true);

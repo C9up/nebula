@@ -118,6 +118,10 @@ export const Menubar = component<MenubarProps>((props) => {
 	}
 
 	function onPanelKeyDown(event: KeyboardEvent): void {
+		// `wireMenu` listens on the same panel and runs first. When it used the
+		// key, to open a submenu from its row or to close one, it prevented the
+		// default; `stopPropagation` would not stop a listener on the same node.
+		if (event.defaultPrevented) return;
 		if (event.key === "ArrowRight") {
 			event.preventDefault();
 			move(1);
@@ -180,9 +184,8 @@ export const Menubar = component<MenubarProps>((props) => {
 			// steals focus back from the item `autoFocusFirst` just landed on, and
 			// opening a menu with the keyboard would never reach its first entry.
 			if (!enterItems) panel.focus({ preventScroll: true });
-			// Left/right walk the bar from inside the open panel. `menu.js` claims
-			// ArrowLeft for closing a submenu and stops propagation when it does,
-			// so this only fires at the top level.
+			// Left/right walk the bar from inside the open panel. Added after
+			// `wireMenu`, so it runs second and skips a key `wireMenu` used.
 			panel.addEventListener("keydown", onPanelKeyDown);
 		},
 		onClosed: () => {

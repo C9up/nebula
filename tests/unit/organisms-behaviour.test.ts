@@ -23,6 +23,9 @@ import {
 	MenubarContent,
 	MenubarItem,
 	MenubarMenu,
+	MenubarSub,
+	MenubarSubContent,
+	MenubarSubTrigger,
 	MenubarTrigger,
 } from "../../src/organisms/Menubar.js";
 import {
@@ -511,6 +514,49 @@ describe("Questionnaire", () => {
 		view.dispose();
 	});
 
+	it("points aria-describedby at the counter only when it is shown", () => {
+		const shown = mount(Questionnaire({ questions, onComplete: () => {} }));
+		const section = one("[data-slot='questionnaire']");
+		const counter = one("[data-slot='questionnaire-progress']");
+		expect(section?.getAttribute("aria-describedby")).toBe(counter?.id);
+		shown.dispose();
+
+		const hidden = mount(
+			Questionnaire({ questions, onComplete: () => {}, showProgress: false }),
+		);
+		expect(
+			one("[data-slot='questionnaire']")?.hasAttribute("aria-describedby"),
+		).toBe(false);
+		hidden.dispose();
+	});
+
+	it("mints its error ids, so two questionnaires with one question id do not collide", () => {
+		// The caller's id can repeat across surveys or hold a space; neither is
+		// a usable element id.
+		const shared = [
+			{
+				id: "full name",
+				type: "text" as const,
+				prompt: "Name?",
+				required: true,
+			},
+		];
+		const view = mount(
+			html`${Questionnaire({ questions: shared, onComplete: () => {} })}${Questionnaire(
+				{ questions: shared, onComplete: () => {} },
+			)}`,
+		);
+		const ids = all("[data-slot='questionnaire-error']").map(
+			(error) => error.id,
+		);
+		expect(ids).toHaveLength(2);
+		expect(new Set(ids).size).toBe(2);
+		expect(ids.every((id) => !/\s/.test(id))).toBe(true);
+		const input = document.querySelector<HTMLInputElement>("input");
+		expect(input?.getAttribute("aria-describedby")).toBe(ids[0]);
+		view.dispose();
+	});
+
 	it("offers Skip only where the question allows it", () => {
 		const view = mount(Questionnaire({ questions, onComplete: () => {} }));
 		const skipOnRequired = all("button").some(
@@ -631,6 +677,43 @@ describe("Menubar", () => {
 		triggers[0]?.focus();
 		triggers[0]?.dispatchEvent(press("ArrowRight"));
 		expect(document.activeElement).toBe(triggers[1]);
+		view.dispose();
+	});
+
+	it("opens a submenu with ArrowRight on its row, staying in the same menu", () => {
+		// The panel's own listener walks the bar on ArrowRight. It must leave
+		// alone a key the menu already used to open the submenu.
+		const view = mount(
+			Menubar({
+				children: () =>
+					html`${MenubarMenu({
+						children: () =>
+							html`${MenubarTrigger({ children: "File" })}${MenubarContent({
+								children: () =>
+									MenubarSub({
+										children: () =>
+											html`${MenubarSubTrigger({ children: "Share" })}${MenubarSubContent(
+												{ children: () => MenubarItem({ children: "Email" }) },
+											)}`,
+									}),
+							})}`,
+					})}${MenubarMenu({
+						children: () =>
+							html`${MenubarTrigger({ children: "Edit" })}${MenubarContent({
+								children: () => MenubarItem({ children: "Undo" }),
+							})}`,
+					})}`,
+			}),
+		);
+		const [file] = all("[data-slot='menubar-trigger']");
+		file?.dispatchEvent(press("ArrowDown"));
+		const row = one("[data-slot='menubar-sub-trigger']");
+		expect(document.activeElement).toBe(row);
+
+		row?.dispatchEvent(press("ArrowRight", { cancelable: true }));
+		expect(file?.getAttribute("aria-expanded")).toBe("true");
+		expect(row?.getAttribute("aria-expanded")).toBe("true");
+		expect(document.activeElement?.textContent?.trim()).toBe("Email");
 		view.dispose();
 	});
 
@@ -764,6 +847,34 @@ describe("NavigationMenu", () => {
 				}),
 		});
 	}
+
+	it("moves between the bar's entries with the arrows, stopping at the ends", () => {
+		const view = mount(navigation());
+		const docs = one("[data-slot='navigation-menu-link']");
+		const products = one("[data-slot='navigation-menu-trigger']");
+		docs?.focus();
+		docs?.dispatchEvent(press("ArrowRight", { cancelable: true }));
+		expect(document.activeElement).toBe(products);
+		products?.dispatchEvent(press("ArrowRight", { cancelable: true }));
+		expect(document.activeElement).toBe(products);
+		products?.dispatchEvent(press("ArrowLeft", { cancelable: true }));
+		expect(document.activeElement).toBe(docs);
+		docs?.dispatchEvent(press("End", { cancelable: true }));
+		expect(document.activeElement).toBe(products);
+		products?.dispatchEvent(press("Home", { cancelable: true }));
+		expect(document.activeElement).toBe(docs);
+		view.dispose();
+	});
+
+	it("mirrors the arrows in a right-to-left page", () => {
+		const view = mount(html`<div dir="rtl">${navigation()}</div>`);
+		const docs = one("[data-slot='navigation-menu-link']");
+		const products = one("[data-slot='navigation-menu-trigger']");
+		docs?.focus();
+		docs?.dispatchEvent(press("ArrowLeft", { cancelable: true }));
+		expect(document.activeElement).toBe(products);
+		view.dispose();
+	});
 
 	it("is a nav of links, never a menu", () => {
 		// A menu is a list of commands; this is a list of links, and announcing

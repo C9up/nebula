@@ -36,7 +36,9 @@ export interface InputGroupProps {
  * control: an input with its own border inside a bordered group draws two
  * rectangles, and a focus ring around the input alone leaves the addons
  * outside it. So the control gives all of that up — that is the whole of
- * `inputGroupControlClasses` — and `focus-within` moves the ring to the group.
+ * `inputGroupControlClasses` — and the group's
+ * `has-[[data-slot=input-group-control]:focus-visible]:` classes draw the ring
+ * on the group instead.
  */
 export const InputGroup = component<InputGroupProps>(
 	(props) => html`<div
@@ -103,17 +105,23 @@ export interface InputGroupAddonProps {
 }
 
 /**
- * A click on the addon's own surface focuses the input, so a prefix or an
+ * A click on the addon's own surface focuses the control, so a prefix or an
  * icon behaves as part of the field. A click on a button inside it is left
  * to that button.
+ *
+ * NAMED DEVIATION — nova looks for an `input` only, so an addon above an
+ * `InputGroupTextarea` focused nothing. The group's control is looked up by
+ * its slot instead, which covers the input and the textarea alike.
  */
 function focusGroupInput(event: MouseEvent): void {
 	const target = event.target;
 	if (target instanceof Element && target.closest("button") !== null) return;
 	const addon = event.currentTarget;
 	if (!(addon instanceof HTMLElement)) return;
-	const input = addon.parentElement?.querySelector("input");
-	input?.focus();
+	const control = addon.parentElement?.querySelector<HTMLElement>(
+		"[data-slot=input-group-control]",
+	);
+	control?.focus();
 }
 
 /** An icon, a unit, a button — anything beside the control. */

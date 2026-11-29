@@ -18,8 +18,10 @@
  * held here and unwound together.
  *
  * The keyboard model is the WAI-ARIA menu pattern: arrows move, Home and End
- * jump, typing seeks, ArrowRight opens a submenu, ArrowLeft closes it, Escape
- * closes one level, and activating an item closes everything.
+ * jump, typing seeks, ArrowRight opens a submenu, ArrowLeft closes it, and
+ * Escape or activating an item closes everything. Escape closes the whole
+ * menu even from a submenu, as Radix's `MenuSubContent` does: its
+ * `onEscapeKeyDown` calls the root's `onClose`.
  */
 
 import { component, html, onMount, type TemplateResult } from "@c9up/aurora";
@@ -385,12 +387,11 @@ export interface WireMenuOptions {
 	/**
 	 * Close *this* panel and return focus to whatever opened it.
 	 *
-	 * Supplied only when wiring a submenu, and it is what makes ArrowLeft and
-	 * Escape work inside one. A submenu is portalled, so its keydowns never
-	 * bubble to the parent panel's listener — the parent hands down a way to be
-	 * called instead. Without it the two keys fall through: ArrowLeft does
-	 * nothing at all, and Escape reaches the document and closes the entire
-	 * stack rather than one level.
+	 * Supplied only when wiring a submenu, and it is what makes ArrowLeft work
+	 * inside one. A submenu is portalled, so its keydowns never bubble to the
+	 * parent panel's listener — the parent hands down a way to be called
+	 * instead. Without it ArrowLeft does nothing at all. Escape is not handled
+	 * here: `dismissable` sees it first, at the document.
 	 */
 	onCloseSelf?: () => void;
 }
@@ -466,7 +467,9 @@ export function wireMenu(
 			element: () => element,
 			exclude: () => [trigger, panel],
 			onDismiss: () => closeSubmenusFrom(0),
-			// Escape in a submenu closes the whole menu, as Radix's does.
+			// Escape in a submenu closes the whole menu, as Radix's does: this
+			// layer hands Escape to the root menu's layer below it. That listener
+			// captures at the document, so the panel's own keydown never sees it.
 			escapeKey: "passthrough",
 		});
 
@@ -507,11 +510,12 @@ export function wireMenu(
 			return;
 		}
 
-		// One level per press for both keys: a submenu three deep takes three
-		// Escapes, not one. Closing a child we opened comes first; with none
-		// open, this panel is itself the child and asks its parent to close it.
-		// `dismissable` handles the last level, closing the root menu.
-		if (event.key === "ArrowLeft" || event.key === "Escape") {
+		// One level per ArrowLeft, as Radix's `SUB_CLOSE_KEYS`: a submenu three
+		// deep takes three presses. Closing a child we opened comes first; with
+		// none open, this panel is itself the child and asks its parent to close
+		// it. Escape never gets here with a menu open: `dismissable` captures it
+		// at the document and closes the whole menu.
+		if (event.key === "ArrowLeft") {
 			if (open.length > 0) {
 				event.preventDefault();
 				event.stopPropagation();
@@ -524,8 +528,8 @@ export function wireMenu(
 				options.onCloseSelf();
 				return;
 			}
-			// A root menu ignores ArrowLeft and lets `dismissable` see Escape.
-			if (event.key === "ArrowLeft") return;
+			// A root menu ignores ArrowLeft.
+			return;
 		}
 
 		if (event.key === "Tab") {

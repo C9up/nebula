@@ -66,8 +66,9 @@ function spacingOf(
 
 interface ToggleGroupApi {
 	readonly type: "single" | "multiple";
-	readonly variant: ToggleVariants["variant"];
-	readonly size: ToggleVariants["size"];
+	/** Accessors, so the items follow a reactive `variant` or `size`. */
+	readonly variant: () => ToggleVariants["variant"];
+	readonly size: () => ToggleVariants["size"];
 	readonly spacing: ToggleGroupSpacing;
 	readonly disabled: () => boolean;
 	isOn(value: string): boolean;
@@ -183,8 +184,8 @@ export const ToggleGroup = component<ToggleGroupProps>((props) => {
 
 	provide<ToggleGroupApi>(ToggleGroupContext, {
 		type,
-		variant: read(props.variant),
-		size: read(props.size),
+		variant: () => read(props.variant),
+		size: () => read(props.size),
 		spacing,
 		disabled: () => readOr(props.disabled, false),
 		isOn: (value) => selected().includes(value),
@@ -244,8 +245,8 @@ export const ToggleGroupItem = component<ToggleGroupItemProps>((props) => {
 		data-slot="toggle-group-item"
 		data-state="${() => (on() ? "on" : "off")}"
 		data-value="${props.value}"
-		data-variant="${group.variant ?? props.variant ?? "default"}"
-		data-size="${group.size ?? props.size ?? "default"}"
+		data-variant="${() => group.variant() ?? props.variant ?? "default"}"
+		data-size="${() => group.size() ?? props.size ?? "default"}"
 		data-spacing="${group.spacing}"
 		role="${single ? "radio" : undefined}"
 		aria-checked="${() => (single ? (on() ? "true" : "false") : undefined)}"
@@ -257,8 +258,8 @@ export const ToggleGroupItem = component<ToggleGroupItemProps>((props) => {
 			cn(
 				"shrink-0 group-data-[spacing=0]/toggle-group:rounded-none group-data-[spacing=0]/toggle-group:px-2 focus:z-10 focus-visible:z-10 group-data-[spacing=0]/toggle-group:has-data-[icon=inline-end]:pr-1.5 group-data-[spacing=0]/toggle-group:has-data-[icon=inline-start]:pl-1.5 group-data-horizontal/toggle-group:data-[spacing=0]:first:rounded-l-lg group-data-vertical/toggle-group:data-[spacing=0]:first:rounded-t-lg group-data-horizontal/toggle-group:data-[spacing=0]:last:rounded-r-lg group-data-vertical/toggle-group:data-[spacing=0]:last:rounded-b-lg group-data-horizontal/toggle-group:data-[spacing=0]:data-[variant=outline]:border-l-0 group-data-vertical/toggle-group:data-[spacing=0]:data-[variant=outline]:border-t-0 group-data-horizontal/toggle-group:data-[spacing=0]:data-[variant=outline]:first:border-l group-data-vertical/toggle-group:data-[spacing=0]:data-[variant=outline]:first:border-t",
 				toggleVariants({
-					variant: group.variant ?? props.variant,
-					size: group.size ?? props.size,
+					variant: group.variant() ?? props.variant,
+					size: group.size() ?? props.size,
 				}),
 				read(props.class),
 			)}"

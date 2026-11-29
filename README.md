@@ -1,14 +1,14 @@
 # @c9up/nebula
 
-> shadcn/ui, ported to Aurora, organised as atomic design. Zero runtime dependencies, copy-the-source registry, swappable CSS engine.
+> shadcn/ui, ported to Aurora, organised as atomic design. Components with no runtime dependency, a copy-the-source registry, a swappable CSS engine.
 
 Part of **[Ream](https://github.com/C9up/ream)** — a Rust-powered Node.js framework. Independent, publishable package.
 
 ## What this is
 
-shadcn/ui is React. [Aurora](https://github.com/C9up/aurora) is a tagged-template DOM runtime with signals and no build step. nebula is the shadcn component set — the same markup, the same Tailwind classes, the same behaviour — written for Aurora.
+shadcn/ui is React. [Aurora](https://github.com/C9up/aurora) is a tagged-template DOM runtime with signals and no build step. nebula is the shadcn component set — the same markup, the same Tailwind classes, the same behaviour — written for Aurora. It follows shadcn's **radix-nova** style, the one shadcn's site shows: class strings, variants, sizes and parts are read from the radix-nova registry, component by component.
 
-Seventy-eight components across four atomic layers, plus the headless behaviour layer Radix would otherwise provide. Every component in shadcn's registry has a counterpart; several are deliberately narrower, and the [parity section](#parity-with-shadcn) says exactly which. Two have none upstream: `PasswordInput`, a password field with an eye to show it, and `PasswordStrength`, the five bars that rate it.
+Eighty-two components across four atomic layers, plus the headless behaviour layer that Radix provides to shadcn. Every component in the radix-nova registry has a counterpart, and so does the Toast of shadcn's Base UI flavour. Some are narrower, and the [parity section](#parity-with-shadcn) says which. Seventeen are not components in shadcn's registry, among them `PasswordInput`, a password field with an eye to show it, and `PasswordStrength`, the five bars that rate it.
 
 ## Installation
 
@@ -41,6 +41,7 @@ ream nebula:list --layer organisms
 ream nebula:add dialog data-table   # copies both, plus what they depend on
 ream nebula:diff                    # which copies the package has since changed
 ream nebula:add button --force      # overwrite your edited copy
+ream nebula:add dialog --dry-run    # print what would be copied, write nothing
 ```
 
 Command classes shipped by this package and registered in `reamrc.commands` by
@@ -55,55 +56,69 @@ kernel dispatches against rather than importing it.
 
 Copies mirror the package's own layout, so `atoms/Button` finds `../lib/cva.js` for the same reason it does inside nebula. **No import is ever rewritten** — that is where a copy-the-source CLI usually accumulates its edge cases.
 
-**JavaScript by default.** An Aurora app serves `resources/pages` to the browser unbuilt — that zero-build-step promise is the framework's premise — so TypeScript dropped into that tree does not run. `ream nebula:add` copies the compiled output instead: valid ESM, `.js` specifiers already correct, and every doc comment intact, so what you own is still readable source. The language is inferred from what your components directory already holds; `--ts` and `--js` override it.
+**JavaScript by default.** An Aurora app serves `resources/pages` to the browser unbuilt — that zero-build-step promise is the framework's premise — so TypeScript dropped into that tree does not run. `ream nebula:add` copies the compiled output instead: valid ESM, `.js` specifiers already correct, and every doc comment intact, so what you own is still readable source. The language is inferred from what your components directory already holds, then from `language` in `config/nebula.ts`; `--ts` and `--js` override both.
 
 ## Zero runtime dependencies
 
-shadcn stands on Radix, `clsx`, `tailwind-merge`, `class-variance-authority`, `lucide-react`, `@floating-ui/dom`, `cmdk`, `sonner`, `recharts`, `@tanstack/react-table` and `react-day-picker`. None are React-agnostic, and this workspace had already decided `cn` was worth writing by hand rather than installing two packages. So:
+shadcn's radix-nova components stand on Radix, `class-variance-authority`, `lucide-react`, `cmdk`, `sonner`, `vaul`, `embla-carousel-react`, `input-otp`, `react-resizable-panels`, `recharts`, `react-day-picker`, Base UI and `@shadcn/react`. They are React libraries. nebula's components import none of them: a component copied with `ream nebula:add` needs only Aurora.
 
 | shadcn dependency | nebula |
 | --- | --- |
 | `clsx` + `tailwind-merge` | `cn` from `@c9up/aurora` — already written from scratch there |
 | `class-variance-authority` | `lib/cva.ts` — reimplemented, and it runs its result through `cn` |
 | Radix UI | `primitives/` — focus trap, dismissable layers, roving focus, type-ahead, presence, portals |
-| `@floating-ui/dom` | `primitives/floating.ts` — offset, flip, shift, arrow, available height |
-| `lucide-react` | `lib/icons.ts` — the twenty-six glyphs the set needs, inlined |
+| Radix's positioning (Floating UI) | `primitives/floating.ts` — offset, flip, shift, arrow, available height |
+| `lucide-react` | `lib/icons.ts` — the seventy-four Lucide icons the components and their examples use, inlined and exported |
 | `cmdk` | `organisms/Command.ts` |
 | `sonner` | `organisms/Sonner.ts` |
+| Base UI | `organisms/Combobox.ts`, `organisms/Toast.ts` |
+| `@shadcn/react` | `organisms/MessageScroller.ts`, `organisms/Questionnaire.ts` |
+| `vaul` | `organisms/Drawer.ts` |
+| `embla-carousel-react` | `organisms/Carousel.ts` — CSS scroll-snap |
+| `input-otp` | `molecules/InputOTP.ts` |
+| `react-resizable-panels` | `molecules/Resizable.ts` — two panes, one handle |
 | `react-day-picker` + `date-fns` | `organisms/Calendar.ts` — `Date` and `Intl` |
-| `@tanstack/react-table` | `organisms/DataTable.ts` — sort, filter, page, select |
+| `@tanstack/react-table` (shadcn's data table example) | `organisms/DataTable.ts` — sort, filter, page, select, hide columns |
 | `recharts` | `organisms/Chart.ts` — line, area and bar, as inline SVG |
-| `react-hook-form` | `form()` from `@c9up/aurora`, bound by `organisms/Form.ts` |
-| `tw-animate-css` | **not replaced** — required by the `tailwind` and `unocss` adapters, see below |
+| `react-hook-form` (shadcn's form examples) | `form()` from `@c9up/aurora`, bound by `organisms/Form.ts` |
+| `tw-animate-css` | **not replaced** — an optional peer dependency, imported by the `tailwind` adapter, see below |
+
+The package itself depends on `@c9up/flare`, for the errors the CLI and `configure()` raise. The component layers never import it.
 
 Several of those are narrower than what they replace — see [parity with shadcn](#parity-with-shadcn) for the full list rather than a reassuring summary.
 
 ## Parity with shadcn
 
-Checked against shadcn's published component list, not from memory. Every one of its components has a counterpart here — including the conversational set (`Bubble`, `Message`, `MessageScroller`, `Attachment`, `Marker`), `NativeSelect` and `Questionnaire` — and the ~40 simple ones are faithful down to the class strings, the variants and the ARIA attributes.
-
-Two of shadcn's entries have no direct counterpart on purpose. `DirectionProvider` is React context. Aurora has context, and these components use it, but the direction belongs on `<html dir>` — what it was really buying is [RTL support](#right-to-left), which is handled in the placement engine instead. `Form` has been folded into `Field` upstream; nebula ships both, with `Form` binding Aurora's own form controller. The components shadcn builds by wrapping a third-party library are reimplementations, and they are narrower. Stated plainly, because "complete port" would not be true:
+Checked against the radix-nova registry, not from memory. The components that shadcn builds by wrapping a third-party library are reimplementations, and some are narrower:
 
 | Component | shadcn | nebula |
 | --- | --- | --- |
-| Chart | Recharts, in full | line, area and bar over one categorical axis |
-| DataTable | TanStack Table (column grouping, virtualisation, pinning, faceted filters, server-side) | sort, filter, page, select — in memory |
-| Sidebar | ~15 parts | the parts that are not re-skinned atoms — see below |
-| Carousel | embla (loop, autoplay, N slides per view) | scroll-snap, one slide per view, no loop or autoplay |
+| Chart | Recharts, in full, with `ChartContainer`, `ChartTooltip`, `ChartLegend` and their contents | one `Chart` that takes `data` and `series`: line, area and bar over one categorical axis |
+| DataTable | TanStack Table (column grouping, virtualisation, pinning, faceted filters, server-side) | sort, filter, page, select and hide columns, in memory |
+| Carousel | embla (loop, autoplay, plugins, `setApi`) | scroll-snap; several slides in view through `basis-*` classes, the arrows move one slide; no loop, no autoplay, no `useCarousel` |
+| Command | cmdk, which scores items with a fuzzy match and moves the best ones up | a substring match on the text and the keywords; the items keep their order; `filter` replaces the match |
+| Combobox | Base UI's Combobox | one value or several (chips), groups, a clear button, the input in the field or in the popup; no `ComboboxCollection`, no `useComboboxAnchor`, no type-ahead on a closed trigger |
+| Calendar | react-day-picker, every selection mode, several months side by side, `CalendarDayButton` | one month, a single date or a range, month and year dropdowns; clicking the chosen day again keeps it |
+| Drawer | vaul, in full (snap points, nested drawers) | the four edges and vaul's drag, timings and thresholds; no snap points, no nested drawers |
 | Sonner | sonner, in full | sonner's `toast` API and Toaster props, six positions, the stack that fans out on hover, rich colours, `Alt+T`; no swipe to dismiss, no `getHistory`, and `toast.promise` returns `{ id, unwrap }` |
 | Toast | Base UI's Toast, in full (anchored toasts included) | the manager and its four methods, the stack that fans out on hover, `limit`, timers held on hover, focus and window blur, swipe to dismiss, F6, priority; no anchored toasts (`positionerProps`), and `data` is `unknown` |
-| Resizable | arbitrary nesting, persisted layouts, collapse-to-zero | two panes, one handle |
-| Combobox | single, multi-select and creatable recipes | single-select |
-| ScrollArea | scrollbars redrawn by Radix | native scrollbars, styled |
-| Calendar | react-day-picker, every selection mode | single date and range; no multi-month, no multi-select |
-| Questionnaire | branching logic, validation schemas | linear steps; single, multiple, freeform, skippable |
-| Bubble / Message | rich composition slots | the parts nebula's own layout needs |
+| Resizable | react-resizable-panels: any number of panels, nesting, persisted layouts, collapse to zero | two panes, one handle |
+| ScrollArea | scrollbars redrawn by Radix, `ScrollBar` | native scrollbars, styled; no `ScrollBar` part |
+| Questionnaire | fifteen parts over `@shadcn/react`'s questionnaire | one component that takes a `questions` array: linear steps; single choice, multiple choice and free text; required and skippable questions |
 
-Two API-wide differences, both consequences of the runtime rather than choices about scope: there is no `asChild` (a compiled template has no element to clone), and compound components take data rather than children (Aurora's context lives on a stack during setup, so a part passed as a lazy slot is built after that frame has popped — see below).
+`NativeSelect` takes an `options` array where shadcn has `NativeSelectOption` and `NativeSelectOptGroup`, and `Marker` takes `icon` and `label` where shadcn has `MarkerIcon` and `MarkerContent`.
 
-**The Sidebar deserves its own note**, because porting it part-for-part would have fought the atomic taxonomy rather than following it. `SidebarInput`, `SidebarSeparator` and `SidebarMenuSkeleton` are the existing `Input`, `Separator` and `Skeleton` atoms with a prefix — redeclaring them would break the composition rule the whole library is organised on. `SidebarProvider` is React context, and nebula's sidebar owns its own shared signal instead. `SidebarInset` is the content column beside the rail, which is `AppShell`, a template. What was genuinely missing and has been added: `SidebarMenuSub`, `SidebarMenuSubItem`, `SidebarMenuAction`, a badge slot, and tooltips when the rail is collapsed.
+The radix-nova registry keeps a `form` entry with no files: shadcn folded it into `Field`. nebula ships both, with `Form` binding Aurora's own form controller.
+
+`Sidebar` has all of shadcn's parts, `SidebarProvider` and `useSidebar` included. It keeps its open state in a cookie named `nebula:sidebar` for a year, `collapsible` defaults to `"icon"`, the column is a `<nav>` landmark, and the mobile sheet keeps its close button.
+
+There is no `asChild`, a consequence of the runtime: a compiled template has no element to clone. See [the API difference](#the-api-difference).
 
 ## Right to left
+
+The direction is read from the page: `<html dir>`, a `dir` attribute, or a stylesheet that sets `direction`, through the computed style. `DirectionProvider` sets it for part of a page by writing `dir` on a wrapper with no box, and `useDirection(element)` reads it. Neither holds a context.
+
+The left and right arrows of `Tabs`, `Toolbar`, `ToggleGroup` and a horizontal `Accordion` follow it, as do the chip arrow of `Combobox` and the item-aligned `Select` popup. Submenus, `Menubar`, `Calendar`, `InputOTP`, `Carousel`, `ResizableHandle` and `Chart` still read their arrows physically.
 
 The placement engine mirrors itself. Placements are written physically —
 `"right-start"` for a submenu — because that is what reads clearly at the call
@@ -117,40 +132,15 @@ the *side* swaps and the alignment is untouched; for `top`/`bottom` the side
 stays and the *alignment* swaps. Mirroring both halves of `bottom-start` would
 land it back where it started.
 
-Components use logical properties (`ms-*`, `me-*`, `start-*`, `end-*`) wherever
-a side is meant relative to the text, so a `Bubble` aligned to the end sits
-right in English and left in Arabic. Where a side is a genuine layout choice —
-which edge a `Sheet` enters from, which side a `Sidebar` occupies — it stays
-physical, because that is what the caller means.
+The class strings are radix-nova's, and they mostly write physical sides
+(`pl-*`, `pr-*`, `left-*`, `text-left`). The chevrons that point a way turn round
+with `rtl:rotate-180`. Where a side is a layout choice — which edge a `Sheet`
+enters from, which side a `Sidebar` occupies — it is physical on purpose,
+because that is what the caller means.
 
 ## Choose your CSS engine
 
-nebula declares **no CSS engine dependency at all**. You install the engine you want; `config/nebula.ts` names it; nebula generates the matching stubs and build command. The engine stays the application's own dependency: nebula ships the stubs for it, never the engine.
-
-### The one thing you must install: `tw-animate-css`
-
-On the `tailwind` and `unocss` adapters, add it and import it next to the tokens:
-
-```css
-@import "tw-animate-css";
-@import "@c9up/nebula/theme.css";
-```
-
-Overlay enter and exit animations are `tw-animate-css`'s registered utilities —
-`animate-in` / `animate-out` and the `fade-*` / `zoom-*` / `slide-*` modifiers —
-the same ones shadcn uses. Without the import those classes are never emitted,
-so overlays appear and disappear with no animation. Closing still works: a
-surface that is not animating is removed at once, and one whose `animationend`
-never arrives is removed on a deadline.
-
-The `css` adapter needs nothing: `nebula.css` is compiled here and already
-carries them.
-
-Earlier versions inlined four bespoke keyframes in `theme.css` to avoid this
-dependency, referenced through Tailwind ARBITRARY values. That is the one
-arrangement that fails badly rather than cosmetically — Tailwind compiles an
-arbitrary value unconditionally, so `animation` was set while the keyframes
-behind it might exist nowhere. A registered utility is simply absent instead.
+nebula does not depend on a CSS engine. You install the engine you want; `config/nebula.ts` names it; nebula generates the matching stylesheet and build command. The engine stays the application's own dependency: nebula ships the stubs for it, never the engine.
 
 ```ts
 // config/nebula.ts
@@ -166,21 +156,43 @@ export default defineConfig({
 })
 ```
 
-| Adapter | What it does | You install |
+`language` (`'js'` or `'ts'`) is the other option: what `ream nebula:add` copies when the components folder holds neither.
+
+| Adapter | What it does | `configure()` asks you to install |
 | --- | --- | --- |
-| `tailwind` | Tailwind v4, configured in CSS. What shadcn itself targets. | `tailwindcss @tailwindcss/cli` |
-| `unocss` | `presetWind4` — same class syntax, no PostCSS, faster. | `unocss @unocss/cli` |
+| `tailwind` | Tailwind v4, configured in CSS. What shadcn itself targets. | `tailwindcss @tailwindcss/cli tw-animate-css` |
+| `unocss` | `presetWind4` — same class syntax, no PostCSS, faster. | `unocss @unocss/cli unocss-preset-animations` |
 | `css` | Nothing. nebula ships a prebuilt stylesheet. | — |
 
 All three consume the same class names, which is what lets one set of components serve all of them. Switching is a one-word change plus `ream configure @c9up/nebula`.
+
+The radix-nova classes rely on a few things beyond Tailwind's own utilities: the `data-open:` family of variants, the radius scale up to `rounded-4xl`, a `font-heading` family (set `--heading-font` to change it), and shadcn's own utilities and keyframes (`no-scrollbar`, `scroll-fade-*`, `shimmer`, the accordion keyframes), vendored as `shadcn.css` under its MIT notice. The `tailwind` and `css` adapters provide all of them. UnoCSS cannot load `shadcn.css`: under `unocss` those utilities do nothing, so a scrollbar shows, an edge does not fade, a placeholder does not shimmer and `Accordion` does not animate its height.
 
 **The `css` adapter's limit, stated plainly.** `nebula.css` is compiled at nebula's release time and covers the components as published. Edit a copied component to add a utility nebula never used and nothing emits it — the class silently does nothing. Use it when you take the components as they are; use `tailwind` or `unocss` when you intend to retune them.
 
 An engine with a different authoring model — Panda's recipes, StyleX — cannot go behind this interface. It would need a second version of every component.
 
+### Animations: `tw-animate-css`
+
+Overlay enter and exit animations are `tw-animate-css`'s registered utilities —
+`animate-in` / `animate-out` and the `fade-*` / `zoom-*` / `slide-*` modifiers —
+the same ones shadcn uses, and `unocss-preset-animations` under UnoCSS. The
+stylesheet the adapter writes imports them, and `configure()` lists the package
+among those to install. Without it those classes are never emitted, so overlays
+appear and disappear with no animation. Closing still works: a surface that is
+not animating is removed at once, and one whose `animationend` never arrives is
+removed on a deadline. The `css` adapter needs nothing: `nebula.css` already
+carries them.
+
+Earlier versions inlined four bespoke keyframes in `theme.css` to avoid this
+dependency, referenced through Tailwind ARBITRARY values. That is the one
+arrangement that fails badly rather than cosmetically — Tailwind compiles an
+arbitrary value unconditionally, so `animation` was set while the keyframes
+behind it might exist nowhere. A registered utility is simply absent instead.
+
 ## Atomic design
 
-shadcn is a flat `ui/` directory. nebula sorts the same components into layers, and the layer is a property of the component: `nebula add button` knows Button is an atom.
+shadcn is a flat `ui/` directory. nebula sorts the same components into layers, and the layer is a property of the component: `ream nebula:add button` knows Button is an atom.
 
 ```
 resources/pages/
@@ -195,15 +207,17 @@ resources/pages/
 The rule is composition, not complexity. Slider is an atom though it is interactive, because it is one input. Card is a molecule though it is trivial, because it assembles parts.
 
 <details>
-<summary><strong>All 77 components</strong></summary>
+<summary><strong>All 104 components</strong></summary>
 
-**atoms (22)** — AccessibleIcon, AspectRatio, Avatar, Badge, Button, Checkbox, Image, Input, Kbd, Label, Marker, NativeSelect, Progress, ScrollArea, Separator, Skeleton, Slider, Spinner, Switch, Textarea, Toggle, VisuallyHidden
+**atoms (24)** — AccessibleIcon, AspectRatio, Avatar, Badge, Button, Checkbox, Direction, Image, Input, Kbd, Label, Marker, NativeSelect, PasswordStrength, Progress, ScrollArea, Separator, Skeleton, Slider, Spinner, Switch, Textarea, Toggle, VisuallyHidden
 
-**molecules (24)** — Accordion, Alert, Attachment, Breadcrumb, Bubble, ButtonGroup, Card, Collapsible, Empty, Field, InputGroup, InputOTP, Item, Message, Pagination, Picture, PieceMap, RadioGroup, Resizable, Table, Tabs, ToggleGroup, Toolbar, Typography
+**molecules (28)** — Accordion, Alert, Attachment, Bento, Breadcrumb, Bubble, ButtonGroup, Card, CodeBlock, Collapsible, Empty, Field, InputGroup, InputOTP, Item, Message, Pagination, PasswordInput, Picture, PieceMap, RadioGroup, Resizable, Table, Tabs, ToggleGroup, Toolbar, Trace, Typography
 
 **organisms (28)** — Agenda, AlertDialog, Calendar, Carousel, Chart, Combobox, Command, CommandDialog, ContextMenu, DataTable, DatePicker, DateRangePicker, Dialog, Drawer, DropdownMenu, Form, HoverCard, Menubar, MessageScroller, NavigationMenu, Popover, Questionnaire, Select, Sheet, Sidebar, Sonner, Toast, Tooltip
 
 **templates (3)** — AppShell, AuthLayout, SettingsLayout
+
+**AI Elements (21)** — ChainOfThought, Chat (template), Checkpoint, Confirmation, Context, Conversation, FileTree, InlineCitation, ModelSelector, Plan, PromptInput, Queue, Reasoning, Sources, StackTrace, Subagent, Suggestion, Task, Terminal, TestResults, Tool
 
 </details>
 
@@ -218,37 +232,46 @@ shadcn composes through React context:
 </Tabs>
 ```
 
-Aurora **does** have context — `createContext` / `provide` / `inject` — and these components use it: `Tabs` provides a `TabsApi` that `TabsTrigger` and `TabsContent` inject. What they do not do is take their parts as children.
-
-Context here lives on a stack during a component's **setup**, which is synchronous. A part handed in as a `Slot` thunk is built later, by the renderer, when that frame has already popped — so the shadcn shape, where a child reads the parent it was nested inside, cannot read anything. Taking data keeps every part built during setup, while the context is still there. So compound components take data:
+nebula has the same parts, with the same names and the same markup. Aurora has context — `createContext` / `provide` / `inject` — and these components use it: `Tabs` provides what `TabsTrigger` and `TabsContent` inject. The difference is when the parts are built. Context reaches only what a provider builds during its own **setup**, and Aurora evaluates eagerly, so a provider takes its parts as a function it calls during setup. Its `children` prop is typed `Parts`:
 
 ```ts
 Tabs({
   defaultValue: 'account',
-  items: [
-    { value: 'account', label: 'Account', content: html`…` },
-    { value: 'password', label: 'Password', content: html`…` },
-  ],
+  children: () => html`
+    ${TabsList({ children: () => html`
+      ${TabsTrigger({ value: 'account', children: 'Account' })}
+      ${TabsTrigger({ value: 'password', children: 'Password' })}
+    ` })}
+    ${TabsContent({ value: 'account', children: 'Your profile.' })}
+    ${TabsContent({ value: 'password', children: 'Change your password.' })}
+  `,
 })
 ```
 
-The rendered markup is unchanged, so shadcn's CSS and its examples still read across. Free-form containers take named slots instead:
+A part that the surface has to know about at setup is passed as a value. `DialogTitle` names the panel, so `DialogHeader` takes it built:
 
 ```ts
-Dialog({
-  trigger: 'Edit profile',
-  title: 'Edit profile',
-  description: "Make changes here. Click save when you're done.",
-  children: [TextField({ bind: bind(profile, 'name'), label: 'Name' })],
-  footer: SubmitButton({ form: profile, label: 'Save' }),
-})
+Dialog({ children: () => html`
+  ${DialogTrigger({ children: 'Edit profile' })}
+  ${DialogContent({ children: () => html`
+    ${DialogHeader({ children: html`
+      ${DialogTitle({ children: 'Edit profile' })}
+      ${DialogDescription({ children: "Make changes here. Click save when you're done." })}
+    ` })}
+    ${DialogFooter({ children: Button({ children: 'Save' }) })}
+  ` })}
+` })
 ```
+
+A few components take data instead of parts: `NativeSelect` (`options`), `Chart`, `DataTable`, `Agenda`, `Questionnaire`, `PieceMap`, and `Combobox` when given `options` and no children.
 
 There is no `asChild`. React's Slot clones an element and merges props into it; Aurora templates are compiled markup with nothing to clone. Where shadcn writes `<Button asChild><a/></Button>`, nebula exports the variants:
 
 ```ts
 html`<a href="/docs" class="${buttonVariants({ variant: 'outline' })}">Docs</a>`
 ```
+
+Where shadcn puts `asChild` around a link inside a part, the part takes an `href` instead: `Item`, `BreadcrumbLink`, `PaginationLink`, `NavigationMenuLink`, `HoverCardTrigger`, `SidebarMenuButton`.
 
 ## Reactive props
 
@@ -271,12 +294,12 @@ The headless layer is most of this package, and it is where shadcn's behaviour a
 - **Roving focus** — a menu, tab list or toolbar is one tab stop.
 - **Type-ahead** — accumulating buffer, and a repeated letter cycles.
 - **Charts** — the same data is emitted as a visually hidden `<table>`. No ARIA makes an SVG readable.
-- **Live regions** — `polite` for toasts, `assertive` for errors, mounted empty before anything arrives.
+- **Live regions** — mounted empty before anything arrives. `Sonner` announces a toast politely and an error assertively; a `Toast` with `priority: "high"` is announced at once.
 
 ## Development
 
 ```bash
-pnpm test        # 593 unit tests
+pnpm test        # unit tests (vitest, jsdom)
 pnpm typecheck
 pnpm lint
 pnpm registry    # regenerate registry.json from the source tree
@@ -286,7 +309,7 @@ pnpm build
 
 `registry.json` is derived from the imports rather than maintained by hand, and a test asserts that every file an item ships actually resolves — the failure it guards is otherwise silent, showing up in a user's build rather than here.
 
-Coverage sits around 83% of statements. The shape matters more than the number: every component is mounted and unmounted by `render-smoke.test.ts`, the shared surfaces and the headless primitives are tested directly, and the overlays are opened rather than only rendered closed. What the suite cannot reach is pointer-drag — jsdom has no `setPointerCapture`, so Drawer's swipe-to-dismiss and Resizable's drag are covered by their keyboard paths only.
+Every component is mounted and unmounted by `render-smoke.test.ts`, the shared surfaces and the headless primitives are tested directly, and the overlays are opened rather than only rendered closed.
 
 ## Licence
 

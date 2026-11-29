@@ -130,6 +130,7 @@ export const CommandDialog = component<CommandDialogProps>((props) => {
 					<p id="${descriptionId}" class="sr-only">${props.description ?? "Search for a command to run..."}</p>
 					${Command({
 						filter: props.filter,
+						loop: props.loop,
 						onSelect: runAndClose,
 						// Passed straight through: `Command` calls it inside its own
 						// setup, which is where the parts find its context.

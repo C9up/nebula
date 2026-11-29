@@ -90,6 +90,11 @@ export interface QuestionnaireProps {
 	progressLabel?: string;
 	/** The counter under the bar. Default `"Question 2 of 5"`. */
 	counterLabel?: (position: number, total: number) => string;
+	/**
+	 * The message after Next on an unanswered required question. Default
+	 * `"This question needs an answer before you can continue."`.
+	 */
+	requiredLabel?: string;
 	class?: Reactive<string>;
 }
 
@@ -123,6 +128,9 @@ export function isAnswered(
 	return asValue(answer).trim() !== "";
 }
 
+const REQUIRED_MESSAGE =
+	"This question needs an answer before you can continue.";
+
 function questionOf(position: number, total: number): string {
 	return `Question ${position} of ${total}`;
 }
@@ -134,6 +142,12 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 	/** Set only after a blocked Next, so the survey does not open scolding. */
 	const attempted = signal(false);
 	const counterId = uid("questionnaire-counter");
+	/**
+	 * One minted error id per question. A question's own `id` is the caller's
+	 * key: it can repeat across two questionnaires or hold spaces, and neither
+	 * is a valid, unique element id.
+	 */
+	const errorIds = props.questions.map(() => uid("questionnaire-error"));
 
 	const current = (): Question | undefined => props.questions[step()];
 
@@ -189,7 +203,7 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 
 	return html`<section
 		data-slot="questionnaire"
-		aria-describedby="${counterId}"
+		aria-describedby="${props.showProgress === false ? undefined : counterId}"
 		class="${() => cn("flex w-full min-w-0 flex-col gap-4", read(props.class))}"
 	>
 		${
@@ -269,7 +283,7 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 		if (question === undefined) return null;
 
 		const blocked = attempted() && !canAdvance();
-		const errorId = `${question.id}-required`;
+		const errorId = errorIds[step()] ?? uid("questionnaire-error");
 
 		return html`<fieldset
 			data-slot="questionnaire-item"
@@ -299,7 +313,7 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 				data-slot="questionnaire-error"
 				role="alert"
 				class="mt-2 text-sm text-destructive empty:hidden"
-			>${blocked ? "This question needs an answer before you can continue." : ""}</p>
+			>${blocked ? (props.requiredLabel ?? REQUIRED_MESSAGE) : ""}</p>
 		</fieldset>`;
 	}
 

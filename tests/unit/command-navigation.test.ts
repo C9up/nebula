@@ -14,6 +14,7 @@ import {
 	CommandItem,
 	CommandList,
 } from "../../src/organisms/Command.js";
+import { CommandDialog } from "../../src/organisms/CommandDialog.js";
 import { mount, press, tick } from "./helpers.js";
 
 afterEach(() => {
@@ -119,5 +120,29 @@ describe("Command > keyboard and disabled items", () => {
 		expect(highlighted()).toBe("Search Emoji");
 		input()?.dispatchEvent(press("Home"));
 		expect(highlighted()).toBe("Calendar");
+	});
+});
+
+describe("CommandDialog > loop", () => {
+	it("hands loop to its palette", async () => {
+		// The props extend Command's, so `loop` type-checks here: dropping it
+		// on the way down would leave the dialog's arrows stopped at the ends.
+		const view = mount(
+			CommandDialog({
+				defaultOpen: true,
+				loop: true,
+				children: () =>
+					html`${CommandInput({})}${CommandList({
+						children: () =>
+							html`${CommandItem({ value: "calendar", children: "Calendar" })}${CommandItem(
+								{ value: "emoji", children: "Search Emoji" },
+							)}`,
+					})}`,
+			}),
+		);
+		await tick();
+		input()?.dispatchEvent(press("ArrowUp"));
+		expect(highlighted()).toBe("Search Emoji");
+		view.dispose();
 	});
 });

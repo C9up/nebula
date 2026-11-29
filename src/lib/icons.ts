@@ -522,3 +522,130 @@ export const CircleAlertIcon = (props?: IconProps): TemplateResult =>
 /** Lucide's `loader-circle`. */
 export const LoaderCircleIcon = (props?: IconProps): TemplateResult =>
 	svg(html`<path d="M21 12a9 9 0 1 1-6.219-8.56" />`, props);
+
+/** Lucide's `circle-dashed`. */
+export const CircleDashedIcon = (props?: IconProps): TemplateResult =>
+	svg(
+		html`<path d="M10.1 2.182a10 10 0 0 1 3.8 0" /> <path d="M13.9 21.818a10 10 0 0 1-3.8 0" /> <path d="M17.609 3.721a10 10 0 0 1 2.69 2.7" /> <path d="M2.182 13.9a10 10 0 0 1 0-3.8" /> <path d="M20.279 17.609a10 10 0 0 1-2.7 2.69" /> <path d="M21.818 10.1a10 10 0 0 1 0 3.8" /> <path d="M3.721 6.391a10 10 0 0 1 2.7-2.69" /> <path d="M6.391 20.279a10 10 0 0 1-2.69-2.7" />`,
+		props,
+	);
+
+/** Lucide's `circle-x`. */
+export const CircleXIcon = (props?: IconProps): TemplateResult =>
+	svg(
+		html`<circle cx="12" cy="12" r="10" /> <path d="m15 9-6 6" /> <path d="m9 9 6 6" />`,
+		props,
+	);
+
+/** Lucide's `file`. */
+export const FileIcon = (props?: IconProps): TemplateResult =>
+	svg(
+		html`<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" />`,
+		props,
+	);
+
+/** Lucide's `flask-conical`. */
+export const FlaskConicalIcon = (props?: IconProps): TemplateResult =>
+	svg(
+		html`<path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2" /> <path d="M6.453 15h11.094" /> <path d="M8.5 2h7" />`,
+		props,
+	);
+
+/** Lucide's `folder-open`. */
+export const FolderOpenIcon = (props?: IconProps): TemplateResult =>
+	svg(
+		html`<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />`,
+		props,
+	);
+
+/** Lucide's `layers`. */
+export const LayersIcon = (props?: IconProps): TemplateResult =>
+	svg(
+		html`<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /> <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /> <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" />`,
+		props,
+	);
+
+/** Lucide's `terminal`. */
+export const TerminalIcon = (props?: IconProps): TemplateResult =>
+	svg(html`<path d="M12 19h8" /> <path d="m4 17 6-6-6-6" />`, props);
+
+/** Lucide's `wrench`. */
+export const WrenchIcon = (props?: IconProps): TemplateResult =>
+	svg(
+		html`<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z" />`,
+		props,
+	);
+
+/** Lucide's `file-text`. */
+export const FileTextIcon = (props?: IconProps): TemplateResult =>
+	svg(
+		html`<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M10 9H8" /> <path d="M16 13H8" /> <path d="M16 17H8" />`,
+		props,
+	);
+
+/** Lucide's `pencil`. */
+export const PencilIcon = (props?: IconProps): TemplateResult =>
+	svg(
+		html`<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /> <path d="m15 5 4 4" />`,
+		props,
+	);
+
+/** Lucide's `refresh-ccw`. */
+export const RefreshCcwIcon = (props?: IconProps): TemplateResult =>
+	svg(
+		html`<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /> <path d="M3 3v5h5" /> <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" /> <path d="M16 16h5v5" />`,
+		props,
+	);
+
+/** Lucide's `square`. */
+export const SquareIcon = (props?: IconProps): TemplateResult =>
+	svg(html`<rect width="18" height="18" x="3" y="3" rx="2" />`, props);
+
+/** Lucide's `thumbs-down`. */
+export const ThumbsDownIcon = (props?: IconProps): TemplateResult =>
+	svg(
+		html`<path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z" /> <path d="M17 14V2" />`,
+		props,
+	);
+
+/** Lucide's `thumbs-up`. */
+export const ThumbsUpIcon = (props?: IconProps): TemplateResult =>
+	svg(
+		html`<path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" /> <path d="M7 10v12" />`,
+		props,
+	);
+
+/** Lucide's `brain`. */
+export const BrainIcon = (props?: IconProps): TemplateResult =>
+	svg(
+		html`<path d="M12 18V5" /> <path d="M15 13a4.17 4.17 0 01-3-4 4.17 4.17 0 01-3 4" /> <path d="M17.707 6.294A3 3 0 1012 5a3 3 0 10-5.707 1.294" /> <path d="M17.996 5.125a4 4 0 012.526 5.77" /> <path d="M18 18a4 4 0 002-7.465" /> <path d="M19.967 17.482a4 4 0 11-7.967.517 4 4 0 11-7.967-.517" /> <path d="M6 18a4 4 0 01-2-7.465" /> <path d="M6.004 5.125a4 4 0 00-2.526 5.77" />`,
+		props,
+	);
+
+/** Lucide's `circle-dot`. */
+export const CircleDotIcon = (props?: IconProps): TemplateResult =>
+	svg(
+		html`<circle cx="12" cy="12" r="1" /> <circle cx="12" cy="12" r="10" />`,
+		props,
+	);
+
+/** Lucide's `list-checks`. */
+export const ListChecksIcon = (props?: IconProps): TemplateResult =>
+	svg(
+		html`<path d="M13 5h8" /> <path d="M13 12h8" /> <path d="M13 19h8" /> <path d="m3 17 2 2 4-4" /> <path d="m3 7 2 2 4-4" />`,
+		props,
+	);
+
+/** Lucide's `list-todo`. */
+export const ListTodoIcon = (props?: IconProps): TemplateResult =>
+	svg(
+		html`<path d="M13 5h8" /> <path d="M13 12h8" /> <path d="M13 19h8" /> <path d="m3 17 2 2 4-4" /> <rect x="3" y="4" width="6" height="6" rx="1" />`,
+		props,
+	);
+
+/** Lucide's `route`. */
+export const RouteIcon = (props?: IconProps): TemplateResult =>
+	svg(
+		html`<path d="M9 5h8.5a1 1 0 010 7h-11a1 1 0 000 7H15" /> <circle cx="18" cy="19" r="3" /> <circle cx="6" cy="5" r="3" />`,
+		props,
+	);

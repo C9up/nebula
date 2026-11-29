@@ -864,6 +864,54 @@ describe("Tooltip parts", () => {
 		view.dispose();
 	});
 
+	it("skips the delay for a neighbour reached before the first has closed", () => {
+		// The pointer goes straight from one trigger to the next, inside the
+		// first tooltip's close delay: the window started when it opened.
+		vi.useFakeTimers();
+		const view = mount(
+			TooltipProvider({
+				delayDuration: 500,
+				children: () => html`${tooltip("a", "First")}${tooltip("b", "Second")}`,
+			}),
+		);
+		const [first, second] = all("[data-slot='tooltip-trigger']");
+
+		hover(first, "pointerenter");
+		vi.advanceTimersByTime(500);
+		hover(first, "pointerleave");
+		hover(second, "pointerenter");
+		// The second is up at once, and the first gave way to it.
+		const shown = all("[data-slot='tooltip-content']");
+		expect(shown.map((tip) => tip.textContent?.trim())).toEqual(["Second"]);
+		view.dispose();
+	});
+
+	it("puts the description on the focusable control, keeping its own", () => {
+		// A screen reader reads the description of the focused element, and the
+		// wrapper span never takes focus.
+		vi.useFakeTimers();
+		const view = mount(
+			Tooltip({
+				children: () =>
+					html`${TooltipTrigger({
+						children: html`<button type="button" aria-describedby="hint">Save</button>`,
+					})}${TooltipContent({ children: "Saves and closes" })}`,
+			}),
+		);
+		const button = one("[data-slot='tooltip-trigger'] button");
+		button?.focus();
+		const tip = one("[data-slot='tooltip-content']");
+		expect(button?.getAttribute("aria-describedby")).toBe(`hint ${tip?.id}`);
+		expect(
+			one("[data-slot='tooltip-trigger']")?.hasAttribute("aria-describedby"),
+		).toBe(false);
+
+		button?.blur();
+		vi.runOnlyPendingTimers();
+		expect(button?.getAttribute("aria-describedby")).toBe("hint");
+		view.dispose();
+	});
+
 	it("refuses a part used outside its Tooltip", () => {
 		// The failure a compound component must not have is silent: a trigger
 		// rendered with no state behind it looks fine and never opens.
@@ -907,6 +955,35 @@ describe("Popover parts", () => {
 			"Set the box size.",
 		);
 		view.dispose();
+	});
+
+	it("slides the panel along its aligned edge by alignOffset", () => {
+		const trigger = new DOMRect(100, 100, 80, 30);
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+			function (this: HTMLElement) {
+				return this.dataset.slot === "popover-trigger"
+					? trigger
+					: new DOMRect(0, 0, 0, 0);
+			},
+		);
+		const view = mount(
+			Popover({
+				children: () =>
+					html`${PopoverTrigger({ children: "Open" })}${PopoverContent({
+						align: "start",
+						alignOffset: 10,
+						children: "Panel",
+					})}`,
+			}),
+		);
+		clickTrigger("popover-trigger");
+		// The portal host carries the position, as Radix's popper wrapper.
+		const host = one("[data-slot='popover-content']")?.closest<HTMLElement>(
+			"[data-nebula-portal]",
+		);
+		expect(host?.style.left).toBe("110px");
+		view.dispose();
+		vi.restoreAllMocks();
 	});
 
 	it("positions against an explicit anchor rather than the trigger", () => {

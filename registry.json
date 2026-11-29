@@ -169,6 +169,20 @@
       "dependencies": []
     },
     {
+      "name": "bento",
+      "title": "Bento",
+      "layer": "molecules",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "lib/styled.ts",
+        "molecules/Bento.ts"
+      ],
+      "dependencies": []
+    },
+    {
       "name": "breadcrumb",
       "title": "Breadcrumb",
       "layer": "molecules",
@@ -269,6 +283,24 @@
       ]
     },
     {
+      "name": "chain-of-thought",
+      "title": "ChainOfThought",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/props.ts",
+        "lib/styled.ts",
+        "organisms/ChainOfThought.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": [
+        "badge",
+        "trace"
+      ]
+    },
+    {
       "name": "chart",
       "title": "Chart",
       "layer": "organisms",
@@ -277,6 +309,19 @@
         "lib/id.ts",
         "lib/props.ts",
         "organisms/Chart.ts"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "chat",
+      "title": "Chat",
+      "layer": "templates",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "templates/Chat.ts"
       ],
       "dependencies": []
     },
@@ -291,6 +336,23 @@
         "lib/props.ts"
       ],
       "dependencies": []
+    },
+    {
+      "name": "checkpoint",
+      "title": "Checkpoint",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/props.ts",
+        "organisms/Checkpoint.ts"
+      ],
+      "dependencies": [
+        "button",
+        "marker",
+        "tooltip"
+      ]
     },
     {
       "name": "code-block",
@@ -396,6 +458,37 @@
       ]
     },
     {
+      "name": "confirmation",
+      "title": "Confirmation",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/props.ts",
+        "organisms/Confirmation.ts"
+      ],
+      "dependencies": [
+        "button",
+        "item",
+        "tool"
+      ]
+    },
+    {
+      "name": "context",
+      "title": "Context",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/props.ts",
+        "organisms/Context.ts"
+      ],
+      "dependencies": [
+        "button",
+        "hover-card",
+        "progress"
+      ]
+    },
+    {
       "name": "context-menu",
       "title": "ContextMenu",
       "layer": "organisms",
@@ -420,6 +513,23 @@
         "primitives/typeahead.ts"
       ],
       "dependencies": []
+    },
+    {
+      "name": "conversation",
+      "title": "Conversation",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/props.ts",
+        "organisms/Conversation.ts"
+      ],
+      "dependencies": [
+        "button",
+        "empty",
+        "message-scroller"
+      ]
     },
     {
       "name": "data-table",
@@ -617,6 +727,25 @@
       ]
     },
     {
+      "name": "file-tree",
+      "title": "FileTree",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "lib/styled.ts",
+        "organisms/FileTree.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": [
+        "button",
+        "collapsible"
+      ]
+    },
+    {
       "name": "form",
       "title": "Form",
       "layer": "organisms",
@@ -668,6 +797,24 @@
         "lib/props.ts"
       ],
       "dependencies": []
+    },
+    {
+      "name": "inline-citation",
+      "title": "InlineCitation",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/props.ts",
+        "lib/styled.ts",
+        "organisms/InlineCitation.ts"
+      ],
+      "dependencies": [
+        "button",
+        "hover-card",
+        "sources"
+      ]
     },
     {
       "name": "input",
@@ -821,6 +968,23 @@
       ]
     },
     {
+      "name": "model-selector",
+      "title": "ModelSelector",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/props.ts",
+        "organisms/ModelSelector.ts"
+      ],
+      "dependencies": [
+        "button",
+        "dropdown-menu",
+        "input-group"
+      ]
+    },
+    {
       "name": "native-select",
       "title": "NativeSelect",
       "layer": "atoms",
@@ -924,6 +1088,22 @@
       "dependencies": []
     },
     {
+      "name": "plan",
+      "title": "Plan",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/props.ts",
+        "lib/styled.ts",
+        "organisms/Plan.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": [
+        "trace"
+      ]
+    },
+    {
       "name": "popover",
       "title": "Popover",
       "layer": "organisms",
@@ -958,6 +1138,28 @@
       "dependencies": []
     },
     {
+      "name": "prompt-input",
+      "title": "PromptInput",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/PromptInput.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": [
+        "attachment",
+        "button",
+        "dropdown-menu",
+        "input-group",
+        "textarea",
+        "tooltip"
+      ]
+    },
+    {
       "name": "questionnaire",
       "title": "Questionnaire",
       "layer": "organisms",
@@ -977,6 +1179,24 @@
       ]
     },
     {
+      "name": "queue",
+      "title": "Queue",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/props.ts",
+        "lib/styled.ts",
+        "organisms/Queue.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": [
+        "button",
+        "trace"
+      ]
+    },
+    {
       "name": "radio-group",
       "title": "RadioGroup",
       "layer": "molecules",
@@ -989,6 +1209,21 @@
         "primitives/controllable.ts"
       ],
       "dependencies": []
+    },
+    {
+      "name": "reasoning",
+      "title": "Reasoning",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/props.ts",
+        "organisms/Reasoning.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": [
+        "trace"
+      ]
     },
     {
       "name": "resizable",
@@ -1148,6 +1383,22 @@
       "dependencies": []
     },
     {
+      "name": "sources",
+      "title": "Sources",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/props.ts",
+        "organisms/Sources.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": [
+        "trace"
+      ]
+    },
+    {
       "name": "spinner",
       "title": "Spinner",
       "layer": "atoms",
@@ -1157,6 +1408,55 @@
         "lib/props.ts"
       ],
       "dependencies": []
+    },
+    {
+      "name": "stack-trace",
+      "title": "StackTrace",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/props.ts",
+        "organisms/StackTrace.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": [
+        "button",
+        "trace"
+      ]
+    },
+    {
+      "name": "subagent",
+      "title": "Subagent",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/props.ts",
+        "organisms/Subagent.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": [
+        "badge",
+        "code-block",
+        "trace"
+      ]
+    },
+    {
+      "name": "suggestion",
+      "title": "Suggestion",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/props.ts",
+        "organisms/Suggestion.ts"
+      ],
+      "dependencies": [
+        "button"
+      ]
     },
     {
       "name": "switch",
@@ -1198,6 +1498,58 @@
         "primitives/rovingFocus.ts"
       ],
       "dependencies": []
+    },
+    {
+      "name": "task",
+      "title": "Task",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/props.ts",
+        "lib/styled.ts",
+        "organisms/Task.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": [
+        "trace"
+      ]
+    },
+    {
+      "name": "terminal",
+      "title": "Terminal",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/Terminal.ts"
+      ],
+      "dependencies": [
+        "button",
+        "code-block",
+        "collapsible",
+        "trace"
+      ]
+    },
+    {
+      "name": "test-results",
+      "title": "TestResults",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/props.ts",
+        "organisms/TestResults.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": [
+        "code-block",
+        "trace"
+      ]
     },
     {
       "name": "textarea",
@@ -1255,6 +1607,23 @@
       ],
       "dependencies": [
         "toggle"
+      ]
+    },
+    {
+      "name": "tool",
+      "title": "Tool",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/props.ts",
+        "organisms/Tool.ts"
+      ],
+      "dependencies": [
+        "code-block",
+        "collapsible",
+        "trace"
       ]
     },
     {

@@ -77,6 +77,8 @@ export interface AttachmentFileProps extends AttachmentCommonProps {
 	previewSrc?: string;
 	/** Shows a remove button. */
 	onRemove?: () => void;
+	/** The remove button's accessible name. Default `"Remove <name>"`. */
+	removeLabel?: (name: string) => string;
 	children?: undefined;
 }
 
@@ -183,7 +185,7 @@ export const Attachment = component<AttachmentProps>((props) => {
 						children: html`<button
 							type="button"
 							data-slot="attachment-remove"
-							aria-label="${`Remove ${file.name}`}"
+							aria-label="${file.removeLabel?.(file.name) ?? `Remove ${file.name}`}"
 							class="${buttonVariants({ variant: "ghost", size: "icon-xs" })}"
 							@click="${() => file.onRemove?.()}"
 						>${XIcon()}</button>`,

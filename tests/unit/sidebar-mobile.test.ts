@@ -45,6 +45,21 @@ afterEach(() => {
 });
 
 describe("Sidebar > on a phone", () => {
+	it("renders a sidebar that never collapses as a plain column, not a drawer", () => {
+		// As shadcn: `collapsible: "none"` is checked before the phone branch.
+		screen(true);
+		const view = mount(
+			SidebarProvider({
+				children: () =>
+					html`${SidebarTrigger({})}${Sidebar({ collapsible: "none" })}`,
+			}),
+		);
+		trigger(view.host)?.click();
+		expect(drawer()).toBeNull();
+		expect(view.host.querySelector("nav[data-slot='sidebar']")).not.toBeNull();
+		view.dispose();
+	});
+
 	it("starts with the drawer closed, though the column's state is open", () => {
 		screen(true);
 		const view = mount(

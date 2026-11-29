@@ -27,6 +27,9 @@ export const itemVariants = cva(
 				outline: "border-border",
 				muted: "border-transparent bg-muted/50",
 			},
+			// `sm` pads like `default`, as nova's: it differs through
+			// `data-size`, which shrinks an image to `size-8` and tightens an
+			// `ItemGroup`'s gap.
 			size: {
 				default: "gap-2.5 px-3 py-2.5",
 				sm: "gap-2.5 px-3 py-2.5",

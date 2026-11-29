@@ -1,4 +1,4 @@
-import { html } from "@c9up/aurora";
+import { html, signal } from "@c9up/aurora";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Avatar, AvatarFallback, AvatarImage } from "../../src/atoms/Avatar.js";
 import {
@@ -353,6 +353,28 @@ describe("ToggleGroup", () => {
 		const buttons = all("[data-slot='toggle-group-item']");
 		expect(buttons[0]?.getAttribute("role")).toBe("radio");
 		expect(buttons[0]?.hasAttribute("aria-pressed")).toBe(false);
+		view.dispose();
+	});
+
+	it("restyles its items when a reactive variant or size changes", () => {
+		const variant = signal<"default" | "outline">("default");
+		const size = signal<"default" | "sm">("default");
+		const view = mount(
+			ToggleGroup({
+				type: "single",
+				variant,
+				size,
+				children: () => ToggleGroupItem({ value: "left", children: "L" }),
+			}),
+		);
+		const item = (): Element | null =>
+			document.querySelector("[data-slot='toggle-group-item']");
+		expect(item()?.getAttribute("data-variant")).toBe("default");
+		variant("outline");
+		size("sm");
+		expect(item()?.getAttribute("data-variant")).toBe("outline");
+		expect(item()?.getAttribute("data-size")).toBe("sm");
+		expect(item()?.className).toContain("border-input");
 		view.dispose();
 	});
 

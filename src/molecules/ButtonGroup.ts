@@ -17,6 +17,11 @@ import { cva, type VariantProps } from "../lib/cva.js";
 import { type Reactive, read } from "../lib/props.js";
 import { styledDiv } from "../lib/styled.js";
 
+/**
+ * The joins use physical sides (`rounded-l-none`, `border-l-0`), as shadcn's
+ * do, so in a right-to-left page the outer corners and borders land on the
+ * wrong ends. RTL mirroring is not handled here, as upstream.
+ */
 export const buttonGroupVariants = cva(
 	"group/button-group flex w-fit items-stretch *:focus-visible:relative *:focus-visible:z-10 has-[>[data-slot=button-group]]:gap-2 has-[select[aria-hidden=true]:last-child]:[&>[data-slot=select-trigger]:last-of-type]:rounded-r-lg [&>[data-slot=select-trigger]:not([class*='w-'])]:w-fit [&>input]:flex-1",
 	{

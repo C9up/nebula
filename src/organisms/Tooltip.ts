@@ -43,8 +43,10 @@
 import {
 	component,
 	createContext,
+	effect,
 	html,
 	inject,
+	onMount,
 	onUnmount,
 	provide,
 	signal,
@@ -58,6 +60,7 @@ import { slideInFromSide, zoomInOut } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import type { Align, Placement, Side } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
+import { FOCUSABLE_SELECTOR } from "../primitives/focusable.js";
 
 /** Upstream's default once shadcn has overridden Radix's 700ms. */
 const DEFAULT_DELAY_MS = 0;
@@ -67,11 +70,59 @@ const CLOSE_DELAY_MS = 150;
 
 interface TooltipGroup {
 	readonly delayDuration: number;
-	readonly skipDelayDuration: number;
 	readonly disableHoverableContent: boolean;
-	/** When the last tooltip in this group closed — the skip window. */
-	lastClosedAt: number;
+	/** `false` while a tooltip of the group is open and for the skip window after. */
+	isOpenDelayed(): boolean;
+	/** A tooltip of the group opened: the next one skips the delay. */
+	onOpen(): void;
+	/** A tooltip of the group closed: the skip window starts now. */
+	onClose(): void;
+	/** A tooltip unmounted while open: it stops counting, no window starts. */
+	onDrop(): void;
 }
+
+/**
+ * The skip window, as Radix's provider keeps it: the delay is off from the
+ * moment a tooltip opens until `skipDelayDuration` after it closes. Opening,
+ * not closing, starts the window, so moving straight to a neighbour skips the
+ * delay even while the first tooltip waits out its own close delay.
+ *
+ * A count and a timestamp where Radix keeps a flag and a timer. The count
+ * keeps the window open while any tooltip of the group is open, and the
+ * timestamp leaves no timer behind on the page-wide default group.
+ */
+function tooltipGroup(
+	delayDuration: number,
+	skipDelayDuration: number,
+	disableHoverableContent: boolean,
+): TooltipGroup {
+	let openCount = 0;
+	let closedAt = Number.NEGATIVE_INFINITY;
+	return {
+		delayDuration,
+		disableHoverableContent,
+		isOpenDelayed: () =>
+			skipDelayDuration <= 0 ||
+			(openCount === 0 && Date.now() - closedAt >= skipDelayDuration),
+		onOpen() {
+			openCount += 1;
+		},
+		onClose() {
+			openCount = Math.max(0, openCount - 1);
+			closedAt = Date.now();
+		},
+		onDrop() {
+			openCount = Math.max(0, openCount - 1);
+		},
+	};
+}
+
+/**
+ * The one tooltip showing on the page. Opening another closes it at once, as
+ * Radix's `tooltip.open` document event does, so two never overlap while the
+ * first waits out its close delay.
+ */
+let shown: { close(): void } | undefined;
 
 /**
  * NAMED DEVIATION — a default, where Radix throws without a `TooltipProvider`.
@@ -82,12 +133,10 @@ interface TooltipGroup {
  * Wrapping a toolbar in a provider still gives it a window of its own, so
  * nothing is lost — only the raise.
  */
-const TooltipProviderContext = createContext<TooltipGroup>("TooltipProvider", {
-	delayDuration: DEFAULT_DELAY_MS,
-	skipDelayDuration: DEFAULT_SKIP_DELAY_MS,
-	disableHoverableContent: false,
-	lastClosedAt: 0,
-});
+const TooltipProviderContext = createContext<TooltipGroup>(
+	"TooltipProvider",
+	tooltipGroup(DEFAULT_DELAY_MS, DEFAULT_SKIP_DELAY_MS, false),
+);
 
 interface RegisteredContent {
 	readonly render: () => Child;
@@ -139,12 +188,14 @@ export interface TooltipProviderProps {
  * one. `data-slot="tooltip-provider"` is inert upstream for the same reason.
  */
 export const TooltipProvider = component<TooltipProviderProps>((props) => {
-	provide<TooltipGroup>(TooltipProviderContext, {
-		delayDuration: props.delayDuration ?? DEFAULT_DELAY_MS,
-		skipDelayDuration: props.skipDelayDuration ?? DEFAULT_SKIP_DELAY_MS,
-		disableHoverableContent: props.disableHoverableContent ?? false,
-		lastClosedAt: 0,
-	});
+	provide<TooltipGroup>(
+		TooltipProviderContext,
+		tooltipGroup(
+			props.delayDuration ?? DEFAULT_DELAY_MS,
+			props.skipDelayDuration ?? DEFAULT_SKIP_DELAY_MS,
+			props.disableHoverableContent ?? false,
+		),
+	);
 	return html`${props.children?.()}`;
 });
 
@@ -181,11 +232,31 @@ export const Tooltip = component<TooltipProps>((props) => {
 		return external === undefined ? internal() : external;
 	}
 
+	const self = {
+		close(): void {
+			cancelPending();
+			setOpen(false);
+		},
+	};
+
+	/** Whether the group counts this tooltip as open. */
+	let counted = false;
+
 	function setOpen(next: boolean): void {
 		// Written even when controlled: the caller may ignore `onOpenChange` and
 		// leave its own state put, and the internal value has to stay in step for
 		// the moment it stops controlling.
 		internal(next);
+		if (next && !counted) {
+			counted = true;
+			if (shown !== undefined && shown !== self) shown.close();
+			shown = self;
+			group.onOpen();
+		} else if (!next && counted) {
+			counted = false;
+			if (shown === self) shown = undefined;
+			group.onClose();
+		}
 		props.onOpenChange?.(next);
 	}
 
@@ -196,10 +267,8 @@ export const Tooltip = component<TooltipProps>((props) => {
 
 	function requestOpen(immediate: boolean): void {
 		cancelPending();
-		const withinSkipWindow =
-			Date.now() - group.lastClosedAt < group.skipDelayDuration;
 		const delay =
-			immediate || withinSkipWindow
+			immediate || !group.isOpenDelayed()
 				? 0
 				: (props.delayDuration ?? group.delayDuration);
 		if (delay === 0) {
@@ -211,10 +280,7 @@ export const Tooltip = component<TooltipProps>((props) => {
 
 	function requestClose(): void {
 		cancelPending();
-		timer = setTimeout(() => {
-			setOpen(false);
-			group.lastClosedAt = Date.now();
-		}, CLOSE_DELAY_MS);
+		timer = setTimeout(() => setOpen(false), CLOSE_DELAY_MS);
 	}
 
 	/** Set from a press on the trigger until the pointer is released. */
@@ -225,6 +291,9 @@ export const Tooltip = component<TooltipProps>((props) => {
 
 	onUnmount(() => {
 		cancelPending();
+		if (shown === self) shown = undefined;
+		// Unmounted while open: the group must not count it as open forever.
+		if (counted) group.onDrop();
 		document.removeEventListener("pointerup", release);
 	});
 
@@ -305,14 +374,27 @@ export interface TooltipTriggerProps {
  * is rendered; a `<button>` wrapper would nest a button inside a button, which
  * is invalid and unfocusable. `inline-flex` keeps the wrapper out of the
  * layout. Focus still opens it because `focusin` bubbles out of the control.
+ *
+ * `aria-describedby` goes on the control itself, the first focusable element
+ * inside the wrapper, because a screen reader reads the description of the
+ * element that has focus. It falls back to the wrapper when nothing inside
+ * can take focus. The control's own ids are kept, as Radix's
+ * `concatAriaDescribedby`.
  */
 export const TooltipTrigger = component<TooltipTriggerProps>((props) => {
 	const tooltip = inject(TooltipContext);
+	onMount(() =>
+		effect(() => {
+			const open = tooltip.open();
+			const wrapper = document.getElementById(tooltip.triggerId);
+			if (wrapper === null) return;
+			describe(describedControl(wrapper), tooltip.contentId, open);
+		}),
+	);
 	return html`<span
 		data-slot="tooltip-trigger"
 		id="${tooltip.triggerId}"
 		data-state="${() => (tooltip.open() ? "open" : "closed")}"
-		aria-describedby="${() => (tooltip.open() ? tooltip.contentId : undefined)}"
 		class="${() => cn("inline-flex", read(props.class))}"
 		@pointerenter="${() => tooltip.requestOpen(false)}"
 		@pointerleave="${() => tooltip.requestClose()}"
@@ -322,6 +404,26 @@ export const TooltipTrigger = component<TooltipTriggerProps>((props) => {
 		@focusout="${() => tooltip.requestClose()}"
 	>${slot(props.children)}</span>`;
 });
+
+/** The element focus lands on: the wrapper's focusable child, or the wrapper. */
+function describedControl(wrapper: HTMLElement): HTMLElement {
+	for (const child of wrapper.children) {
+		if (child instanceof HTMLElement && child.matches(FOCUSABLE_SELECTOR)) {
+			return child;
+		}
+	}
+	return wrapper.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) ?? wrapper;
+}
+
+/** Add or remove one id in `aria-describedby`, leaving the others. */
+function describe(element: HTMLElement, id: string, on: boolean): void {
+	const ids = (element.getAttribute("aria-describedby") ?? "")
+		.split(/\s+/)
+		.filter((entry) => entry !== "" && entry !== id);
+	if (on) ids.push(id);
+	if (ids.length === 0) element.removeAttribute("aria-describedby");
+	else element.setAttribute("aria-describedby", ids.join(" "));
+}
 
 export interface TooltipContentProps {
 	children?: Child;

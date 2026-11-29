@@ -90,7 +90,6 @@ export interface MessageProps {
 	class?: Reactive<string>;
 }
 
-/** Accept both shapes without making every caller construct a `Date`. */
 /** No shorthand prop set, and children that are more than text. */
 function readsAsParts(props: MessageProps): boolean {
 	const shorthand =
@@ -112,6 +111,7 @@ function readsAsParts(props: MessageProps): boolean {
 	);
 }
 
+/** Accept both shapes without making every caller construct a `Date`. */
 function asDate(value: Date | string): Date | undefined {
 	const date = value instanceof Date ? value : new Date(value);
 	return Number.isNaN(date.getTime()) ? undefined : date;

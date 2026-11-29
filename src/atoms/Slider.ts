@@ -21,6 +21,11 @@
  *
  * Controlled with `value`, or left to itself with `defaultValue`, as Radix's.
  * A controlled slider the caller does not update snaps back to its value.
+ *
+ * `orientation: "vertical"` stands the native input up with
+ * `writing-mode: vertical-lr` and `direction: rtl`, so its minimum is at the
+ * bottom, as Radix's vertical slider. The arrows keep their meaning: Up and
+ * Right raise the value.
  */
 
 import { component, html } from "@c9up/aurora";
@@ -38,13 +43,23 @@ import { controllable } from "../primitives/controllable.js";
 //
 // The two vendor pseudo-elements cannot be folded into one selector either: a
 // browser drops an entire rule containing a pseudo-element it does not know.
-/** The native input's classes: a transparent overlay that shows only its thumb. */
-export const sliderClasses = cn(
-	"absolute inset-x-0 top-1/2 m-0 h-3 w-full -translate-y-1/2 cursor-pointer appearance-none bg-transparent outline-none select-none disabled:pointer-events-none",
+const THUMB_CLASSES = cn(
 	"[&::-webkit-slider-thumb]:block [&::-webkit-slider-thumb]:size-3 [&::-webkit-slider-thumb]:shrink-0 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border [&::-webkit-slider-thumb]:border-ring [&::-webkit-slider-thumb]:bg-white [&::-webkit-slider-thumb]:ring-ring/50 [&::-webkit-slider-thumb]:transition-[color,box-shadow]",
 	"[&::-moz-range-thumb]:block [&::-moz-range-thumb]:size-3 [&::-moz-range-thumb]:shrink-0 [&::-moz-range-thumb]:appearance-none [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border [&::-moz-range-thumb]:border-ring [&::-moz-range-thumb]:bg-white [&::-moz-range-thumb]:ring-ring/50 [&::-moz-range-thumb]:transition-[color,box-shadow]",
 	"hover:[&::-webkit-slider-thumb]:ring-3 focus-visible:[&::-webkit-slider-thumb]:ring-3 active:[&::-webkit-slider-thumb]:ring-3",
 	"hover:[&::-moz-range-thumb]:ring-3 focus-visible:[&::-moz-range-thumb]:ring-3 active:[&::-moz-range-thumb]:ring-3",
+);
+
+/** The native input's classes: a transparent overlay that shows only its thumb. */
+export const sliderClasses = cn(
+	"absolute inset-x-0 top-1/2 m-0 h-3 w-full -translate-y-1/2 cursor-pointer appearance-none bg-transparent outline-none select-none disabled:pointer-events-none",
+	THUMB_CLASSES,
+);
+
+/** The same overlay, stood up: the minimum at the bottom. */
+const VERTICAL_INPUT_CLASSES = cn(
+	"absolute inset-y-0 left-1/2 m-0 h-full w-3 -translate-x-1/2 cursor-pointer appearance-none bg-transparent outline-none select-none [direction:rtl] [writing-mode:vertical-lr] disabled:pointer-events-none",
+	THUMB_CLASSES,
 );
 
 export interface SliderProps {
@@ -59,6 +74,11 @@ export interface SliderProps {
 	step?: Reactive<number>;
 	disabled?: Reactive<boolean>;
 	label?: Reactive<string | undefined>;
+	/**
+	 * A row, or a column filled from the bottom. Default `"horizontal"`, as
+	 * Radix's. Written to `data-orientation`. Read once, at setup.
+	 */
+	orientation?: "horizontal" | "vertical";
 	/** Merged last into the root's classes: size the slider here. */
 	class?: Reactive<string>;
 	/** Every movement of the thumb. */
@@ -76,6 +96,8 @@ export const Slider = component<SliderProps>((props) => {
 	const min = accessor(props.min, 0);
 	const max = accessor(props.max, 100);
 	const disabled = accessor(props.disabled, false);
+	const orientation = props.orientation ?? "horizontal";
+	const vertical = orientation === "vertical";
 
 	// Each change is reported with its own event, so the handler is called here
 	// rather than handed to `controllable`.
@@ -104,32 +126,36 @@ export const Slider = component<SliderProps>((props) => {
 
 	return html`<span
 		data-slot="slider"
-		data-orientation="horizontal"
+		data-orientation="${orientation}"
 		data-disabled="${() => (disabled() ? "" : undefined)}"
 		aria-disabled="${() => (disabled() ? "true" : undefined)}"
 		class="${() =>
 			cn(
 				"relative flex w-full touch-none items-center select-none data-disabled:opacity-50 data-vertical:h-full data-vertical:min-h-40 data-vertical:w-auto data-vertical:flex-col",
-				// The thumb is the input's, out of the flow: this keeps its height.
-				"h-3",
+				// The thumb is the input's, out of the flow: this keeps its height,
+				// or its width when vertical.
+				vertical ? "data-vertical:w-3" : "h-3",
 				read(props.class),
 			)}"
 	><span
 			data-slot="slider-track"
-			data-orientation="horizontal"
+			data-orientation="${orientation}"
 			class="relative grow overflow-hidden rounded-full bg-muted data-horizontal:h-1 data-horizontal:w-full data-vertical:h-full data-vertical:w-1"
 		><svg
 				data-slot="slider-range"
-				data-orientation="horizontal"
+				data-orientation="${orientation}"
 				aria-hidden="true"
 				focusable="false"
-				viewBox="0 0 100 1"
+				viewBox="${vertical ? "0 0 1 100" : "0 0 100 1"}"
 				preserveAspectRatio="none"
 				class="absolute inset-0 block size-full fill-primary select-none"
 			><rect
-					width="100"
-					height="1"
-					transform="${() => `translate(${percent() - 100} 0)`}"
+					width="${vertical ? "1" : "100"}"
+					height="${vertical ? "100" : "1"}"
+					transform="${() =>
+						vertical
+							? `translate(0 ${100 - percent()})`
+							: `translate(${percent() - 100} 0)`}"
 				/></svg></span><input
 			type="range"
 			data-slot="slider-thumb"
@@ -140,9 +166,10 @@ export const Slider = component<SliderProps>((props) => {
 			step="${accessor(props.step, 1)}"
 			value="${() => String(current())}"
 			aria-label="${accessor(props.label, undefined)}"
+			aria-orientation="${vertical ? "vertical" : undefined}"
 			?disabled="${disabled}"
 			.value="${() => String(current())}"
-			class="${sliderClasses}"
+			class="${vertical ? VERTICAL_INPUT_CLASSES : sliderClasses}"
 			@input="${change}"
 			@change="${(event: Event) => props.onValueCommit?.(inputValue(event), event)}"
 		/></span>`;

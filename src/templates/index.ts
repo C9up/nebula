@@ -14,6 +14,7 @@
 
 export { AppShell, type AppShellProps } from "./AppShell.js";
 export { AuthLayout, type AuthLayoutProps } from "./AuthLayout.js";
+export { Chat, type ChatProps } from "./Chat.js";
 export {
 	SettingsLayout,
 	type SettingsLayoutProps,

@@ -11,6 +11,7 @@
 
 import { html } from "@c9up/aurora";
 import { afterEach, describe, expect, it } from "vitest";
+import { Attachment } from "../../src/molecules/Attachment.js";
 import {
 	Breadcrumb,
 	BreadcrumbEllipsis,
@@ -146,6 +147,16 @@ describe("nebula > Breadcrumb labels", () => {
 		);
 		expect(label(host, "nav")).toBe("fil d'Ariane");
 		expect(text(host, ".sr-only")).toBe("Plus");
+	});
+
+	it("lets a screen reader reach the ellipsis label, hiding only the icon", () => {
+		const host = show(BreadcrumbEllipsis({ label: "Plus" }));
+		const ellipsis = host.querySelector("[data-slot=breadcrumb-ellipsis]");
+		expect(ellipsis?.closest("[aria-hidden=true]")).toBeNull();
+		expect(ellipsis?.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
+			"true",
+		);
+		expect(ellipsis?.querySelector(".sr-only")?.textContent).toBe("Plus");
 	});
 });
 
@@ -349,6 +360,36 @@ describe("nebula > the remaining labels", () => {
 		);
 		expect(label(host, "[role=progressbar]")).toBe("Progression");
 		expect(host.textContent).toContain("Question 1 sur 2");
+	});
+
+	it("Questionnaire explains a required question in the app's words", () => {
+		const host = show(
+			Questionnaire({
+				questions: [{ id: "a", type: "text", prompt: "Nom ?", required: true }],
+				onComplete: () => {},
+				submitLabel: "Envoyer",
+				requiredLabel: "Répondez à cette question pour continuer.",
+			}),
+		);
+		[...host.querySelectorAll("button")]
+			.find((button) => button.textContent?.trim() === "Envoyer")
+			?.click();
+		expect(text(host, "[role=alert]")).toBe(
+			"Répondez à cette question pour continuer.",
+		);
+	});
+
+	it("Attachment names its remove button in the app's words", () => {
+		const host = show(
+			Attachment({
+				name: "devis.pdf",
+				onRemove: () => {},
+				removeLabel: (name) => `Retirer ${name}`,
+			}),
+		);
+		expect(label(host, "[data-slot=attachment-remove]")).toBe(
+			"Retirer devis.pdf",
+		);
 	});
 
 	it("SettingsLayout names its section list", () => {

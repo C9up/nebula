@@ -50,6 +50,7 @@ interface RegisteredContent {
 	readonly side: Side;
 	readonly align: Align;
 	readonly sideOffset: number;
+	readonly alignOffset: number;
 	readonly modal: boolean;
 	readonly class?: Reactive<string>;
 }
@@ -123,6 +124,7 @@ export const Popover = component<PopoverProps>((props) => {
 			onClose: () => state.set(false),
 			placement,
 			offset: registered.sideOffset,
+			alignOffset: registered.alignOffset,
 			trapFocus: registered.modal,
 			autoFocus: !registered.modal,
 			content: () => renderContent(registered, contentId, triggerId),
@@ -181,6 +183,8 @@ export interface PopoverContentProps {
 	side?: Side;
 	align?: Align;
 	sideOffset?: number;
+	/** Slide along the aligned edge, in px. `0`, as Radix's `alignOffset`. */
+	alignOffset?: number;
 	/** Trap focus inside. Use for panels holding form controls. */
 	modal?: boolean;
 	class?: Reactive<string>;
@@ -200,6 +204,7 @@ export const PopoverContent = component<PopoverContentProps>((props) => {
 		side: props.side ?? "bottom",
 		align: props.align ?? "center",
 		sideOffset: props.sideOffset ?? 4,
+		alignOffset: props.alignOffset ?? 0,
 		modal: props.modal === true,
 		class: props.class,
 	});

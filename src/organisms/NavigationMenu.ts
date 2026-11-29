@@ -22,6 +22,11 @@
  * longer, so travelling diagonally from a trigger into its panel does not
  * dismiss it halfway. A plain link closes an open panel on hover, because the
  * pointer has left that branch of the bar.
+ *
+ * The bar's triggers and links form one focus group, as Radix's `FocusGroup`:
+ * ArrowLeft and ArrowRight move to the previous and next one (mirrored in a
+ * right-to-left page), Home and End to the first and last. The arrows stop at
+ * the ends, and every entry stays in the tab order, as Radix's.
  */
 
 import {
@@ -40,6 +45,7 @@ import { cn } from "../lib/cn.js";
 import { ChevronDownIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
+import { forward } from "../primitives/direction.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 
 /** Radix's `delayDuration`. */
@@ -52,6 +58,10 @@ const CLOSE_DELAY_MS = 150;
  */
 const SKIP_DELAY_MS = 300;
 
+/**
+ * The trigger's classes: the same list `navigationMenuTriggerStyle()` returns.
+ * Prefer that name. This one is kept because 0.2.7 published it.
+ */
 export const triggerClasses =
 	"group/navigation-menu-trigger inline-flex h-9 w-max items-center justify-center rounded-lg px-2.5 py-1.5 text-sm font-medium transition-all outline-none hover:bg-muted focus:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-1 disabled:pointer-events-none disabled:opacity-50 data-popup-open:bg-muted/50 data-popup-open:hover:bg-muted data-open:bg-muted/50 data-open:hover:bg-muted data-open:focus:bg-muted";
 
@@ -211,6 +221,65 @@ export interface NavigationMenuListProps {
 	class?: Reactive<string>;
 }
 
+/** The bar's own triggers and links, in order, leaving out disabled ones. */
+function barEntries(list: HTMLElement): HTMLElement[] {
+	return [
+		...list.querySelectorAll<HTMLElement>(
+			"[data-slot=navigation-menu-trigger], [data-slot=navigation-menu-link]",
+		),
+	].filter(
+		(entry) =>
+			entry.closest("[data-slot=navigation-menu-list]") === list &&
+			!(entry instanceof HTMLButtonElement && entry.disabled),
+	);
+}
+
+/**
+ * Left/right and Home/End between the bar's entries. On the list, not on
+ * each entry: a trigger's own keydown runs first and keeps ArrowDown, and a
+ * panel is portalled, so its keys never bubble up here.
+ */
+function onListKeyDown(event: KeyboardEvent): void {
+	const list = event.currentTarget;
+	const target = event.target;
+	if (!(list instanceof HTMLElement) || !(target instanceof HTMLElement)) {
+		return;
+	}
+	const entries = barEntries(list);
+	const index = entries.indexOf(target);
+	if (index === -1) return;
+	// The candidates in the order they are tried, as Radix's `FocusGroupItem`:
+	// past the current entry for an arrow, from either end for Home and End.
+	let candidates: HTMLElement[];
+	if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+		candidates =
+			forward(event.key, list) === 1
+				? entries.slice(index + 1)
+				: entries.slice(0, index).reverse();
+	} else if (event.key === "Home") {
+		candidates = entries;
+	} else if (event.key === "End") {
+		candidates = [...entries].reverse();
+	} else {
+		return;
+	}
+	event.preventDefault();
+	focusFirst(candidates);
+}
+
+/**
+ * Focus the first candidate that takes it, as Radix's `focusFirst`. An entry
+ * hidden at this width (`hidden md:flex`) refuses focus, and is skipped.
+ */
+function focusFirst(candidates: readonly HTMLElement[]): void {
+	const before = document.activeElement;
+	for (const candidate of candidates) {
+		if (candidate === before) return;
+		candidate.focus();
+		if (document.activeElement !== before) return;
+	}
+}
+
 export const NavigationMenuList = component<NavigationMenuListProps>(
 	(props) => html`<ul
 		data-slot="navigation-menu-list"
@@ -219,6 +288,7 @@ export const NavigationMenuList = component<NavigationMenuListProps>(
 				"group flex flex-1 list-none items-center justify-center gap-0",
 				read(props.class),
 			)}"
+		@keydown="${onListKeyDown}"
 	>${slot(props.children)}</ul>`,
 );
 

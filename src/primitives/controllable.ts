@@ -35,7 +35,10 @@ export interface ControllableOptions<T> {
 export interface Controllable<T> {
 	/** Current value — the caller's when controlled, ours otherwise. */
 	readonly current: ReadSignal<T>;
-	/** Request a change. Always notifies; only writes internally when uncontrolled. */
+	/**
+	 * Request a change. Always notifies, and always writes the internal value
+	 * too; while controlled, `current` still reads the caller's value.
+	 */
 	set(next: T): void;
 }
 

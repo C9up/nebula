@@ -74,7 +74,7 @@ function round(refs: WeakRef<object>[], open: boolean): void {
 			new MouseEvent("pointerover", { bubbles: true }),
 		);
 		expect(one("[data-slot='dropdown-menu-sub-content']")).not.toBeNull();
-		pressEscape();
+		// One press: Escape in a submenu closes the whole menu, as Radix's.
 		pressEscape();
 		expect(one("[data-slot='dropdown-menu-content']")).toBeNull();
 	}

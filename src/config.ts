@@ -1,11 +1,13 @@
 /**
  * nebula's configuration — `config/nebula.ts` in a ream app.
  *
- * nebula declares **no CSS dependency at all**, not even a peer one. The app
- * installs whichever engine it wants and names it here; nebula generates the
- * stubs and the build command that match. That mirrors how AdonisJS treats its
- * asset bundler, and it is the reason `tailwindcss` does not appear in this
- * package's `package.json`.
+ * nebula declares **no CSS engine as a dependency**. The app installs whichever
+ * engine it wants and names it here; nebula generates the stubs and the build
+ * command that match. That mirrors how AdonisJS treats its asset bundler, and
+ * it is the reason `tailwindcss` does not appear in this package's
+ * `package.json`. The one CSS package it names is `tw-animate-css`, an
+ * OPTIONAL peer: the `tailwind` adapter's stylesheet imports it for the
+ * overlay animations, and the other two adapters do not need it.
  *
  *   // config/nebula.ts
  *   import { defineConfig } from '@c9up/nebula'
@@ -27,7 +29,7 @@
 export type AdapterName = "tailwind" | "unocss" | "css";
 
 /**
- * What `nebula add` writes into the project.
+ * What `ream nebula:add` writes into the project.
  *
  * `"js"` copies the compiled output — valid ESM with `.js` specifiers and every
  * doc comment intact, which a browser loads directly. That is the default,
@@ -36,7 +38,7 @@ export type AdapterName = "tailwind" | "unocss" | "css";
  * dropped into that tree simply do not run.
  *
  * `"ts"` copies the TypeScript sources, for a project that compiles its front
- * end. `nebula add` infers it from what the components directory already holds
+ * end. `ream nebula:add` infers it from what the components directory already holds
  * and only falls back to this setting when the directory is empty.
  */
 export type Language = "ts" | "js";
@@ -63,13 +65,6 @@ export interface NebulaConfig {
 	/** Overridden per-run by `--ts` / `--js`, and by what the tree already holds. */
 	language?: Language;
 	paths?: Partial<NebulaPaths>;
-	/**
-	 * Override design tokens. Anything omitted keeps nebula's default, so a
-	 * project can retune `--primary` without restating the palette.
-	 */
-	tokens?: Readonly<Record<string, string>>;
-	/** Same, for `.dark`. */
-	darkTokens?: Readonly<Record<string, string>>;
 }
 
 export interface ResolvedNebulaConfig extends NebulaConfig {

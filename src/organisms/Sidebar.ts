@@ -56,6 +56,13 @@ import { styledDiv } from "../lib/styled.js";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "./Sheet.js";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./Tooltip.js";
 
+/**
+ * NAMED DEVIATION — shadcn's cookie is `sidebar_state`, kept 7 days. nebula's
+ * is namespaced, so it cannot collide with a `sidebar_state` the app sets
+ * itself, and kept a year, because a layout choice is a standing preference
+ * a weekly expiry would forget. Both have been nebula's since its first
+ * version: renaming the cookie would reset every reader's saved state.
+ */
 const COOKIE_NAME = "nebula:sidebar";
 const COOKIE_MAX_AGE_DAYS = 365;
 const MOBILE_BREAKPOINT = 768;
@@ -148,9 +155,12 @@ export const SidebarProvider = component<SidebarProviderProps>((props) => {
 		props.onOpenChange?.(next);
 	}
 
+	// From the value the column shows, as shadcn's `setOpen((open) => !open)`:
+	// a controlled `open` may differ from the cookie, and toggling the cookie
+	// would then write back the value already shown.
 	function toggleSidebar(): void {
 		if (mobile()) openMobile(!openMobile());
-		else setOpen(!open());
+		else setOpen(!current());
 	}
 
 	function onKeyDown(event: KeyboardEvent): void {
@@ -215,7 +225,14 @@ export interface SidebarProps {
 	children?: Parts;
 	/** Which edge. Default `"left"`. */
 	side?: "left" | "right";
-	/** What collapsing does: shrink to icons, or disappear. Default `"icon"`. */
+	/**
+	 * What collapsing does: shrink to icons, slide away, or nothing, a plain
+	 * column on every screen. Default `"icon"`.
+	 *
+	 * NAMED DEVIATION — shadcn defaults to `"offcanvas"`. `"icon"` has been
+	 * nebula's default since its first version, and apps built on it rely on
+	 * it: changing it would make their collapsed sidebars vanish.
+	 */
 	collapsible?: "icon" | "offcanvas" | "none";
 	/**
 	 * `sidebar` against the edge, `floating` as a card, `inset` with the page
@@ -236,43 +253,45 @@ export const Sidebar = component<SidebarProps>((props) => {
 	const variant = props.variant ?? "sidebar";
 	const body = props.children?.();
 
+	// `none` first, before the phone branch, as shadcn: a sidebar that never
+	// collapses is a plain column on a phone too, not a drawer.
 	return html`<div data-slot="sidebar-root">${() =>
-		sidebar.isMobile()
-			? Sheet({
-					open: () => sidebar.openMobile(),
-					onOpenChange: (next) => sidebar.setOpenMobile(next),
-					children: () =>
-						SheetContent({
-							side,
-							closeLabel: props.closeLabel,
-							// NAMED DEVIATION — nova adds `[&>button]:hidden` to hide the
-							// sheet's close cross. nebula keeps it: `closeLabel` names it,
-							// and it is the one visible way out on a touch screen.
-							class:
-								"w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [--sidebar-width:18rem]",
-							children: () =>
-								html`${SheetHeader({
-									class: "sr-only",
-									// A VALUE: `SheetHeader` takes a `Slot`, and a part that
-									// reads context must be built while the context is still
-									// on the stack.
-									children: SheetTitle({
-										children: props.label ?? "Navigation",
-										srOnly: true,
-									}),
-								})}<div class="flex h-full w-full flex-col">${body}</div>`,
-						}),
-				})
-			: collapsible === "none"
-				? html`<nav
-						data-slot="sidebar"
-						aria-label="${props.label ?? "Sidebar"}"
-						class="${() =>
-							cn(
-								"bg-sidebar text-sidebar-foreground flex h-full w-(--sidebar-width) flex-col",
-								read(props.class),
-							)}"
-					>${body}</nav>`
+		collapsible === "none"
+			? html`<nav
+					data-slot="sidebar"
+					aria-label="${props.label ?? "Sidebar"}"
+					class="${() =>
+						cn(
+							"bg-sidebar text-sidebar-foreground flex h-full w-(--sidebar-width) flex-col",
+							read(props.class),
+						)}"
+				>${body}</nav>`
+			: sidebar.isMobile()
+				? Sheet({
+						open: () => sidebar.openMobile(),
+						onOpenChange: (next) => sidebar.setOpenMobile(next),
+						children: () =>
+							SheetContent({
+								side,
+								closeLabel: props.closeLabel,
+								// NAMED DEVIATION — nova adds `[&>button]:hidden` to hide the
+								// sheet's close cross. nebula keeps it: `closeLabel` names it,
+								// and it is the one visible way out on a touch screen.
+								class:
+									"w-(--sidebar-width) bg-sidebar p-0 text-sidebar-foreground [--sidebar-width:18rem]",
+								children: () =>
+									html`${SheetHeader({
+										class: "sr-only",
+										// A VALUE: `SheetHeader` takes a `Slot`, and a part that
+										// reads context must be built while the context is still
+										// on the stack.
+										children: SheetTitle({
+											children: props.label ?? "Navigation",
+											srOnly: true,
+										}),
+									})}<div class="flex h-full w-full flex-col">${body}</div>`,
+							}),
+					})
 				: desktop()}</div>`;
 
 	/**

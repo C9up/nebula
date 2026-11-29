@@ -103,17 +103,23 @@ export const BreadcrumbSeparator = component<BreadcrumbProps>(
 );
 
 export interface BreadcrumbEllipsisProps {
-	/** The hidden text. Default `"More"`. */
+	/** Read by a screen reader, not shown. Default `"More"`. */
 	label?: string;
 	class?: Reactive<string>;
 }
 
-/** Stands in for ancestors that did not fit. */
+/**
+ * Stands in for ancestors that did not fit.
+ *
+ * NAMED DEVIATION — shadcn puts `aria-hidden` on the whole span, its sr-only
+ * "More" included, so the text meant for a screen reader is never read, and
+ * a menu trigger wrapping the ellipsis has no name. Here only the icon is
+ * hidden (icons are `aria-hidden` unless labelled), and `label` reaches
+ * assistive technology.
+ */
 export const BreadcrumbEllipsis = component<BreadcrumbEllipsisProps>(
 	(props) => html`<span
 		data-slot="breadcrumb-ellipsis"
-		role="presentation"
-		aria-hidden="true"
 		class="${() =>
 			cn(
 				"flex size-5 items-center justify-center [&>svg]:size-4",

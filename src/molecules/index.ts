@@ -7,13 +7,13 @@
  * DOM position: nothing here portals, traps focus, or floats. Those are
  * organisms.
  *
- * Compound components are data-driven — `Accordion({ items: [...] })`, not
- * `<Accordion><AccordionItem>`. Not for want of context: Aurora has it and these
- * components use it. It lives on a stack during SETUP, so a part passed as a
- * `Slot` thunk is built after that frame has popped and has nothing to read —
- * which is exactly the shape `<Accordion><AccordionItem>` would need. Data keeps
- * every part built while the context is there. The rendered markup is unchanged,
- * so shadcn's CSS and its examples still read across.
+ * Compound components take their parts in a `() =>` —
+ * `Accordion({ children: () => AccordionItem(…) })` for
+ * `<Accordion><AccordionItem>`. Aurora's context lives on a stack only during
+ * SETUP, so the parent calls that function inside its own setup, where the
+ * parts can read it. Parts built beforehand, as a plain value, find no context
+ * and throw. The rendered markup is shadcn's, so its CSS and its examples still
+ * read across.
  */
 
 export {
@@ -58,6 +58,28 @@ export {
 	attachmentVariants,
 	formatBytes,
 } from "./Attachment.js";
+export {
+	type BentoColumns,
+	type BentoGap,
+	BentoGrid,
+	type BentoGridProps,
+	type BentoGridWide,
+	type BentoHeadingLevel,
+	BentoItem,
+	BentoItemDescription,
+	type BentoItemElement,
+	BentoItemFooter,
+	BentoItemHeader,
+	BentoItemIcon,
+	BentoItemMedia,
+	type BentoItemMediaProps,
+	type BentoItemProps,
+	BentoItemTitle,
+	type BentoItemTitleProps,
+	type BentoItemWide,
+	type BentoRowHeight,
+	type BentoRowSpan,
+} from "./Bento.js";
 export {
 	Breadcrumb,
 	BreadcrumbEllipsis,

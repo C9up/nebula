@@ -247,6 +247,37 @@ describe("nebula > Slider range", () => {
 		expect(root?.classList.contains("max-w-xs")).toBe(true);
 	});
 
+	it("stands up when vertical, filling from the bottom", () => {
+		const host = show(
+			Slider({ defaultValue: 25, orientation: "vertical", label: "Volume" }),
+		);
+		for (const slot of ["slider", "slider-track", "slider-range"]) {
+			expect(
+				host
+					.querySelector(`[data-slot='${slot}']`)
+					?.getAttribute("data-orientation"),
+			).toBe("vertical");
+		}
+		expect(fill(host)).toBe("translate(0 75)");
+		const input = find(host, "input", HTMLInputElement);
+		expect(input.getAttribute("aria-orientation")).toBe("vertical");
+		expect(input.className).toContain("[writing-mode:vertical-lr]");
+		slide(input, 60);
+		expect(fill(host)).toBe("translate(0 40)");
+	});
+
+	it("is horizontal by default", () => {
+		const host = show(Slider({ label: "Volume" }));
+		expect(
+			host
+				.querySelector("[data-slot='slider']")
+				?.getAttribute("data-orientation"),
+		).toBe("horizontal");
+		expect(
+			find(host, "input", HTMLInputElement).hasAttribute("aria-orientation"),
+		).toBe(false);
+	});
+
 	it("marks the root when disabled", () => {
 		const host = show(Slider({ disabled: true, label: "Volume" }));
 		const root = host.querySelector("[data-slot='slider']");

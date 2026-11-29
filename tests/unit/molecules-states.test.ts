@@ -6,6 +6,7 @@ import {
 	InputGroup,
 	InputGroupAddon,
 	InputGroupInput,
+	InputGroupTextarea,
 } from "../../src/molecules/InputGroup.js";
 import {
 	InputOTP,
@@ -38,6 +39,22 @@ describe("InputGroupAddon", () => {
 		const view = mount(group());
 		only("[data-testid='unit']", HTMLSpanElement).click();
 		expect(document.activeElement?.id).toBe("query");
+		view.dispose();
+	});
+
+	it("focuses a textarea control too", () => {
+		const view = mount(
+			InputGroup({
+				children: html`${InputGroupTextarea({ id: "message" })}${InputGroupAddon(
+					{
+						align: "block-end",
+						children: html`<span data-testid="count">0/280</span>`,
+					},
+				)}`,
+			}),
+		);
+		only("[data-testid='count']", HTMLSpanElement).click();
+		expect(document.activeElement?.id).toBe("message");
 		view.dispose();
 	});
 

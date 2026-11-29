@@ -1,12 +1,12 @@
 /**
- * Sonner — toasts, the way shadcn ships them now.
+ * Sonner — toasts, through shadcn's `sonner` component.
  *
- * shadcn deprecated its own `toast` component in favour of `sonner`, a thin
- * wrapper over Emil Kowalski's library of the same name. This is that pair in
- * one file, ported to aurora without the library: a `Toaster` region mounted
- * once near the root, and a `toast` function callable from anywhere in the
- * browser — a route handler's error branch included — with no reference to
- * the region. On the server a toast is not kept: the region renders empty
+ * shadcn's `sonner` is a thin wrapper over Emil Kowalski's library of the same
+ * name, and the toast its Radix styles ship. Its Base UI styles have a `toast`
+ * component as well, which is `Toast.ts` here. This file is the wrapper and
+ * the library in one, ported to aurora: a `Toaster` region mounted once near
+ * the root, and a `toast` function callable from anywhere in the browser — a
+ * route handler's error branch included — with no reference to the region. On the server a toast is not kept: the region renders empty
  * there, and page code that raises one runs again in the browser.
  *
  *     Toaster({ richColors: true, closeButton: true })
@@ -156,7 +156,10 @@ export interface ExternalToast {
 	duration?: number;
 	action?: Action;
 	cancel?: Action;
-	/** Called when it is dismissed: the close button, `cancel`, `toast.dismiss`. */
+	/**
+	 * Called when it is dismissed: the close button or `toast.dismiss`. Not
+	 * `cancel`, which removes it silently, as sonner's does.
+	 */
 	onDismiss?: (toast: ToastT) => void;
 	/** Called when its time runs out. */
 	onAutoClose?: (toast: ToastT) => void;
