@@ -168,6 +168,7 @@ export {
 	type PaginationStepProps,
 	pageWindow,
 } from "./Pagination.js";
+export { PasswordInput, type PasswordInputProps } from "./PasswordInput.js";
 export { Picture, type PictureProps } from "./Picture.js";
 export {
 	type Piece,

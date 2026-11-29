@@ -26,6 +26,13 @@ export interface InputProps {
 	value?: Reactive<string>;
 	placeholder?: Reactive<string>;
 	autocomplete?: string;
+	/**
+	 * `false` keeps the browser's spell checker off the field. Some send what is
+	 * typed to a remote service: never what a password field should allow.
+	 */
+	spellcheck?: boolean;
+	/** `off` keeps a phone keyboard from capitalising the first letter. */
+	autocapitalize?: "off" | "none" | "on" | "sentences" | "words" | "characters";
 	disabled?: Reactive<boolean>;
 	readonly?: Reactive<boolean>;
 	required?: Reactive<boolean>;
@@ -66,6 +73,8 @@ export const Input = component<InputProps>((props) => {
 		type="${accessor(props.type, "text")}"
 		placeholder="${accessor(props.placeholder, undefined)}"
 		autocomplete="${props.autocomplete}"
+		spellcheck="${props.spellcheck === undefined ? undefined : String(props.spellcheck)}"
+		autocapitalize="${props.autocapitalize}"
 		aria-invalid="${() => (read(props.invalid) === true ? "true" : undefined)}"
 		aria-describedby="${accessor(props.describedBy, undefined)}"
 		aria-label="${accessor(props.label, undefined)}"

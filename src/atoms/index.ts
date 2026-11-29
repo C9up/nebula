@@ -68,6 +68,12 @@ export {
 	type NativeSelectProps,
 	nativeSelectClasses,
 } from "./NativeSelect.js";
+export {
+	estimatePasswordStrength,
+	type PasswordScore,
+	PasswordStrength,
+	type PasswordStrengthProps,
+} from "./PasswordStrength.js";
 export { Progress, type ProgressProps } from "./Progress.js";
 export {
 	ScrollArea,

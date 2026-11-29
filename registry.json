@@ -824,6 +824,35 @@
       ]
     },
     {
+      "name": "password-input",
+      "title": "PasswordInput",
+      "layer": "molecules",
+      "files": [
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "molecules/PasswordInput.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": [
+        "button",
+        "input",
+        "input-group"
+      ]
+    },
+    {
+      "name": "password-strength",
+      "title": "PasswordStrength",
+      "layer": "atoms",
+      "files": [
+        "atoms/PasswordStrength.ts",
+        "lib/cn.ts",
+        "lib/props.ts"
+      ],
+      "dependencies": []
+    },
+    {
       "name": "picture",
       "title": "Picture",
       "layer": "molecules",

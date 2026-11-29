@@ -111,6 +111,11 @@ export const cases: readonly Case[] = [
 		build: () => atoms.NativeSelect({ options: OPTIONS, placeholder: "Pick" }),
 	},
 	{
+		name: "password-strength",
+		slot: "password-strength",
+		build: () => atoms.PasswordStrength({ password: "correct horse" }),
+	},
+	{
 		name: "progress",
 		slot: "progress",
 		build: () => atoms.Progress({ value: 40 }),
@@ -254,6 +259,11 @@ export const cases: readonly Case[] = [
 					children: molecules.InputGroupText({ children: ".com" }),
 				})}`,
 			}),
+	},
+	{
+		name: "password-input",
+		slot: "input-group",
+		build: () => molecules.PasswordInput({ name: "password" }),
 	},
 	{
 		name: "input-otp",
