@@ -45,7 +45,11 @@ export {
 	type ResolvedNebulaConfig,
 	resolveConfig,
 } from "./config.js";
-export * as errors from "./errors.js";
+
+// Not `export * as errors from`: React Native's Babel preset (what Metro runs
+// over node_modules) does not transform an export namespace, and the bundle fails.
+import * as errors from "./errors.js";
+
 export { type Child, type Slot, slot } from "./lib/children.js";
 export * from "./lib/icons.js";
 export * from "./lib/index.js";
@@ -55,3 +59,4 @@ export * from "./molecules/index.js";
 export * from "./organisms/index.js";
 export * from "./primitives/index.js";
 export * from "./templates/index.js";
+export { errors };

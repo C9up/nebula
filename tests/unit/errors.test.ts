@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Exception } from "@c9up/flare";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { errors } from "../../src/index.js";
 
@@ -41,5 +42,18 @@ describe("nebula > errors", () => {
 				expect(source, file).not.toMatch(/errors\.js|@c9up\/flare/);
 			}
 		}
+	});
+});
+
+describe("errors export", () => {
+	it("is exported without an export namespace, which Metro's Babel preset does not compile", () => {
+		// From the package root, where vitest runs: Vite rewrites
+		// `new URL(…, import.meta.url)` into an asset URL.
+		const sources = ts.sys.readDirectory(ts.sys.resolvePath("src"), [".ts"]);
+		expect(sources.length).toBeGreaterThan(0);
+		const offenders = sources.filter((file) =>
+			/^\s*export\s*\*\s*as\s/m.test(ts.sys.readFile(file) ?? ""),
+		);
+		expect(offenders).toEqual([]);
 	});
 });
