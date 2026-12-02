@@ -79,6 +79,12 @@ export interface AttachmentFileProps extends AttachmentCommonProps {
 	onRemove?: () => void;
 	/** The remove button's accessible name. Default `"Remove <name>"`. */
 	removeLabel?: (name: string) => string;
+	/**
+	 * Writes the size. Default `formatBytes`, in English units ("1.2 MB").
+	 * A French page passes `(bytes) => formatBytes(bytes, { locale: "fr",
+	 * units: ["o", "Ko", "Mo", "Go", "To"] })`, which writes "1,2 Mo".
+	 */
+	formatSize?: (bytes: number) => string;
 	children?: undefined;
 }
 
@@ -92,24 +98,57 @@ export interface AttachmentRootProps extends AttachmentCommonProps {
 
 export type AttachmentProps = AttachmentFileProps | AttachmentRootProps;
 
+/** The unit names, from bytes to terabytes. */
+export type ByteUnits = readonly [
+	bytes: string,
+	kilo: string,
+	mega: string,
+	giga: string,
+	tera: string,
+];
+
+const ENGLISH_BYTE_UNITS: ByteUnits = ["B", "KB", "MB", "GB", "TB"];
+
+export interface FormatBytesOptions {
+	/** Writes the number: `"fr"` gives `"1,2"`. Default: a dot, `"1.2"`. */
+	locale?: string;
+	/**
+	 * Default `["B", "KB", "MB", "GB", "TB"]`. French writes
+	 * `["o", "Ko", "Mo", "Go", "To"]`.
+	 */
+	units?: ByteUnits;
+}
+
 /**
  * Human-readable byte count, binary units.
  *
  * Deliberately not `Intl.NumberFormat`'s `unit: "byte"` style: it only speaks
  * decimal units (kB, MB), which disagrees with every desktop file manager.
  */
-export function formatBytes(bytes: number): string {
+export function formatBytes(
+	bytes: number,
+	options: FormatBytesOptions = {},
+): string {
 	if (!Number.isFinite(bytes) || bytes < 0) return "";
-	if (bytes < 1024) return `${bytes} B`;
-	const units = ["KB", "MB", "GB", "TB"];
+	const [byte, ...multiples] = options.units ?? ENGLISH_BYTE_UNITS;
+	if (bytes < 1024) return `${bytes} ${byte}`;
 	let value = bytes / 1024;
 	let unit = 0;
-	while (value >= 1024 && unit < units.length - 1) {
+	while (value >= 1024 && unit < multiples.length - 1) {
 		value /= 1024;
 		unit += 1;
 	}
 	// One decimal below 10, none above — "9.4 MB" is useful, "941.3 MB" is noise.
-	return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+	const digits = value < 10 ? 1 : 0;
+	const number =
+		options.locale === undefined
+			? value.toFixed(digits)
+			: new Intl.NumberFormat(options.locale, {
+					minimumFractionDigits: digits,
+					maximumFractionDigits: digits,
+					useGrouping: false,
+				}).format(value);
+	return `${number} ${multiples[unit]}`;
 }
 
 export const Attachment = component<AttachmentProps>((props) => {
@@ -174,7 +213,7 @@ export const Attachment = component<AttachmentProps>((props) => {
 					? null
 					: AttachmentDescription({
 							class: "tabular-nums",
-							children: formatBytes(file.size),
+							children: (file.formatSize ?? formatBytes)(file.size),
 						})
 			}`,
 		})}

@@ -24,7 +24,12 @@ import { type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { focusSilently } from "../primitives/focusable.js";
-import { Calendar, type DateRange, startOfDay } from "./Calendar.js";
+import {
+	Calendar,
+	type CalendarProps,
+	type DateRange,
+	startOfDay,
+} from "./Calendar.js";
 import {
 	type DatePickerLabels,
 	datePickerSurface,
@@ -41,6 +46,11 @@ export interface DateRangePickerProps {
 	max?: Date;
 	disabled?: Reactive<boolean>;
 	invalid?: Reactive<boolean>;
+	/**
+	 * The calendar's title: `"label"` (default), or dropdowns to jump to a
+	 * month and a year. `"dropdown"` suits a date of birth.
+	 */
+	captionLayout?: CalendarProps["captionLayout"];
 	locale?: string;
 	labels?: Partial<DatePickerLabels>;
 	class?: Reactive<string>;
@@ -106,6 +116,7 @@ export const DateRangePicker = component<DateRangePickerProps>((props) => {
 					min: props.min,
 					max: props.max,
 					locale: props.locale,
+					captionLayout: props.captionLayout,
 					labels: props.labels,
 					onRangeChange: pick,
 				})}

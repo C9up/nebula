@@ -56,6 +56,8 @@ export {
 	type AttachmentVariants,
 	attachmentMediaVariants,
 	attachmentVariants,
+	type ByteUnits,
+	type FormatBytesOptions,
 	formatBytes,
 } from "./Attachment.js";
 export {

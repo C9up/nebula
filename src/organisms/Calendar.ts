@@ -410,7 +410,10 @@ export const Calendar = component<CalendarProps>((props) => {
 	}
 
 	function onKeyDown(event: KeyboardEvent): void {
-		const from = cursor();
+		// The day that holds focus: after the arrows or the dropdowns moved the
+		// month, Tab lands on the month's first day while the cursor stays
+		// behind, and Enter would pick a day that is not on screen.
+		const from = focused() ?? cursor();
 		const moves: Record<string, () => Date> = {
 			ArrowLeft: () => addDays(from, -1),
 			ArrowRight: () => addDays(from, 1),
@@ -488,10 +491,19 @@ export const Calendar = component<CalendarProps>((props) => {
 	 * A native `<select>` laid invisibly over its label, as react-day-picker's
 	 * dropdowns are: the browser's own picker, keyboard and screen reader
 	 * support, and a label drawn like the rest of the calendar.
+	 *
+	 * Built once: only its value and the options' `disabled` follow the month.
+	 * A select rebuilt on every change took the focus with it, and a keyboard
+	 * user who picked a year in a date picker's popup was left on the page
+	 * body, one Tab away from closing the popup.
 	 */
 	function dropdown(
 		label: string,
-		options: readonly { value: number; text: string; disabled: boolean }[],
+		options: readonly {
+			value: number;
+			text: string;
+			disabled: () => boolean;
+		}[],
 		current: () => number,
 		onPick: (value: number) => void,
 	): Child {
@@ -516,16 +528,17 @@ export const Calendar = component<CalendarProps>((props) => {
 	}
 
 	function monthDropdown(): Child {
-		const options = Array.from({ length: 12 }, (_unused, index) => {
-			const first = new Date(month().getFullYear(), index, 1);
-			return {
-				value: index,
-				text: monthShort.format(first),
-				disabled:
+		const options = Array.from({ length: 12 }, (_unused, index) => ({
+			value: index,
+			text: monthShort.format(new Date(2024, index, 1)),
+			disabled: (): boolean => {
+				const first = new Date(month().getFullYear(), index, 1);
+				return (
 					(navStart !== undefined && first < navStart) ||
-					(navEnd !== undefined && first > navEnd),
-			};
-		});
+					(navEnd !== undefined && first > navEnd)
+				);
+			},
+		}));
 		return dropdown(
 			props.labels?.monthDropdown ?? "Choose the Month",
 			options,
@@ -540,7 +553,7 @@ export const Calendar = component<CalendarProps>((props) => {
 		const options = Array.from({ length: to - from + 1 }, (_unused, index) => ({
 			value: from + index,
 			text: yearLabel.format(new Date(from + index, 0, 1)),
-			disabled: false,
+			disabled: () => false,
 		}));
 		return dropdown(
 			props.labels?.yearDropdown ?? "Choose the Year",
@@ -561,13 +574,15 @@ export const Calendar = component<CalendarProps>((props) => {
 		return html`${title}<div
 			data-slot="calendar-dropdowns"
 			class="flex h-(--cell-size) w-full items-center justify-center gap-1.5 text-sm font-medium"
-		>${() =>
+		>${
 			layout === "dropdown-years"
-				? html`<span>${monthShort.format(month())}</span>`
-				: monthDropdown()}${() =>
+				? html`<span>${() => monthShort.format(month())}</span>`
+				: monthDropdown()
+		}${
 			layout === "dropdown-months"
-				? html`<span>${yearLabel.format(month())}</span>`
-				: yearsDropdown()}</div>`;
+				? html`<span>${() => yearLabel.format(month())}</span>`
+				: yearsDropdown()
+		}</div>`;
 	}
 
 	const navButton = (): string =>

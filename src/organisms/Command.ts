@@ -89,6 +89,7 @@ interface Registration {
 
 interface CommandApi {
 	readonly inputId: string;
+	readonly labelId: string;
 	readonly listId: string;
 	readonly query: () => string;
 	readonly active: () => string | undefined;
@@ -131,6 +132,11 @@ export interface CommandProps {
 	 * `false`, as cmdk's `loop`.
 	 */
 	loop?: boolean;
+	/**
+	 * The search field's accessible name, read by a screen reader and never
+	 * shown, as cmdk's `label`. Default `"Command menu"`.
+	 */
+	label?: Reactive<string | undefined>;
 	onSelect?: (value: string) => void;
 	class?: Reactive<string>;
 	children?: Parts;
@@ -138,6 +144,7 @@ export interface CommandProps {
 
 export const Command = component<CommandProps>((props) => {
 	const inputId = uid("command-input");
+	const labelId = uid("command-label");
 	const listId = uid("command-list");
 	const items: RegisteredItem[] = [];
 	/** Per instance, not per module: two palettes may offer the same value. */
@@ -245,6 +252,7 @@ export const Command = component<CommandProps>((props) => {
 
 	provide<CommandApi>(CommandContext, {
 		inputId,
+		labelId,
 		listId,
 		query: () => query(),
 		active,
@@ -314,7 +322,12 @@ export const Command = component<CommandProps>((props) => {
 				"flex size-full flex-col overflow-hidden rounded-xl! bg-popover p-1 text-popover-foreground",
 				read(props.class),
 			)}"
-	>${props.children?.()}</div>`;
+	><label
+		data-slot="command-label"
+		id="${labelId}"
+		for="${inputId}"
+		class="sr-only"
+	>${() => read(props.label) ?? "Command menu"}</label>${props.children?.()}</div>`;
 });
 
 export interface CommandInputProps {
@@ -335,6 +348,7 @@ export const CommandInput = component<CommandInputProps>((props) => {
 			aria-autocomplete="list"
 			aria-expanded="true"
 			aria-controls="${command.listId}"
+			aria-labelledby="${command.labelId}"
 			aria-activedescendant="${() => {
 				const current = command.active();
 				return current === undefined ? undefined : command.itemId(current);
@@ -361,6 +375,8 @@ export const CommandInput = component<CommandInputProps>((props) => {
 
 export interface CommandListProps {
 	children?: Parts;
+	/** The list's accessible name, never shown. Default `"Suggestions"`. */
+	label?: Reactive<string | undefined>;
 	class?: Reactive<string>;
 }
 
@@ -370,6 +386,7 @@ export const CommandList = component<CommandListProps>((props) => {
 		data-slot="command-list"
 		id="${command.listId}"
 		role="listbox"
+		aria-label="${() => read(props.label) ?? "Suggestions"}"
 		class="${() =>
 			cn(
 				"no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto outline-none",

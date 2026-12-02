@@ -11,7 +11,7 @@
 
 import { html } from "@c9up/aurora";
 import { afterEach, describe, expect, it } from "vitest";
-import { Attachment } from "../../src/molecules/Attachment.js";
+import { Attachment, formatBytes } from "../../src/molecules/Attachment.js";
 import {
 	Breadcrumb,
 	BreadcrumbEllipsis,
@@ -32,6 +32,10 @@ import {
 	ResizablePanel,
 	ResizablePanelGroup,
 } from "../../src/molecules/Resizable.js";
+import {
+	ToggleGroup,
+	ToggleGroupItem,
+} from "../../src/molecules/ToggleGroup.js";
 import { Calendar } from "../../src/organisms/Calendar.js";
 import {
 	Carousel,
@@ -41,6 +45,12 @@ import {
 	CarouselPrevious,
 } from "../../src/organisms/Carousel.js";
 import { Chart } from "../../src/organisms/Chart.js";
+import {
+	Command,
+	CommandInput,
+	CommandItem,
+	CommandList,
+} from "../../src/organisms/Command.js";
 import { type Column, DataTable } from "../../src/organisms/DataTable.js";
 import { DatePicker } from "../../src/organisms/DatePicker.js";
 import {
@@ -315,6 +325,40 @@ describe("nebula > Calendar and DatePicker labels", () => {
 			popup?.querySelector("button[aria-label]")?.getAttribute("aria-label"),
 		).toBe("Mois précédent");
 	});
+
+	it("names the month and year dropdowns, in the date picker's popup too", () => {
+		show(
+			DatePicker({
+				captionLayout: "dropdown",
+				defaultValue: new Date(2026, 5, 10),
+				labels: {
+					monthDropdown: "Choisir le mois",
+					yearDropdown: "Choisir l'année",
+				},
+			}),
+		);
+		document
+			.querySelector<HTMLElement>("[data-slot=date-picker-trigger]")
+			?.click();
+		const popup = document.querySelector("[data-slot=date-picker-content]");
+		const year = popup?.querySelector<HTMLSelectElement>(
+			'select[aria-label="Choisir l\'année"]',
+		);
+		expect(
+			popup?.querySelector("select[aria-label='Choisir le mois']"),
+		).not.toBeNull();
+		if (year === null || year === undefined)
+			throw new Error("no year dropdown");
+		year.value = "1974";
+		year.dispatchEvent(new Event("change", { bubbles: true }));
+		// The popup stays open on the year just picked.
+		expect(document.querySelector("[data-slot=date-picker-content]")).toBe(
+			popup,
+		);
+		expect(popup?.querySelector("[aria-live=polite]")?.textContent).toContain(
+			"1974",
+		);
+	});
 });
 
 describe("nebula > the remaining labels", () => {
@@ -377,6 +421,91 @@ describe("nebula > the remaining labels", () => {
 		expect(text(host, "[role=alert]")).toBe(
 			"Répondez à cette question pour continuer.",
 		);
+	});
+
+	it("Attachment writes its size in the app's units", () => {
+		const host = show(
+			Attachment({
+				name: "devis.pdf",
+				size: Math.round(1.2 * 1024 * 1024),
+				formatSize: (bytes) =>
+					formatBytes(bytes, {
+						locale: "fr",
+						units: ["o", "Ko", "Mo", "Go", "To"],
+					}),
+			}),
+		);
+		expect(text(host, "[data-slot=attachment-description]")).toBe("1,2 Mo");
+		expect(formatBytes(512, { units: ["o", "Ko", "Mo", "Go", "To"] })).toBe(
+			"512 o",
+		);
+	});
+
+	it("Attachment writes its size in English by default", () => {
+		const host = show(
+			Attachment({ name: "quote.pdf", size: Math.round(1.2 * 1024 * 1024) }),
+		);
+		expect(text(host, "[data-slot=attachment-description]")).toBe("1.2 MB");
+	});
+
+	it("Command names its search field and its list", () => {
+		function palette(french: boolean): HTMLElement {
+			return show(
+				Command({
+					label: french ? "Commandes" : undefined,
+					children: () =>
+						html`${CommandInput({})}${CommandList({
+							label: french ? "Résultats" : undefined,
+							children: () => CommandItem({ value: "new", children: "New" }),
+						})}`,
+				}),
+			);
+		}
+		function nameOfInput(host: HTMLElement): string | undefined {
+			const input = host.querySelector("[data-slot=command-input]");
+			const id = input?.getAttribute("aria-labelledby") ?? "";
+			const named = document.getElementById(id);
+			// The label points back at the input, so a click on it focuses the field.
+			expect(named?.getAttribute("for")).toBe(input?.id);
+			return named?.textContent?.trim();
+		}
+
+		let host = palette(false);
+		expect(nameOfInput(host)).toBe("Command menu");
+		expect(label(host, "[role=listbox]")).toBe("Suggestions");
+		view?.dispose();
+
+		host = palette(true);
+		expect(nameOfInput(host)).toBe("Commandes");
+		expect(label(host, "[role=listbox]")).toBe("Résultats");
+	});
+
+	it("ToggleGroup names the group", () => {
+		const host = show(
+			ToggleGroup({
+				type: "single",
+				label: "Alignement du texte",
+				children: () =>
+					html`${ToggleGroupItem({ value: "left", children: "G" })}${ToggleGroupItem(
+						{ value: "right", children: "D" },
+					)}`,
+			}),
+		);
+		expect(label(host, "[data-slot=toggle-group]")).toBe("Alignement du texte");
+	});
+
+	it("ToggleGroup has no name until it is given one", () => {
+		const host = show(
+			ToggleGroup({
+				type: "multiple",
+				children: () => ToggleGroupItem({ value: "bold", children: "B" }),
+			}),
+		);
+		expect(
+			host
+				.querySelector("[data-slot=toggle-group]")
+				?.hasAttribute("aria-label"),
+		).toBe(false);
 	});
 
 	it("Attachment names its remove button in the app's words", () => {

@@ -99,6 +99,11 @@ export interface ToggleGroupProps {
 	spacing?: "default" | "0" | ToggleGroupSpacing;
 	orientation?: "horizontal" | "vertical";
 	disabled?: Reactive<boolean>;
+	/**
+	 * The group's accessible name: what the toggles set, such as "Text
+	 * alignment". A screen reader announces it before the items.
+	 */
+	label?: Reactive<string | undefined>;
 	onValueChange?: (value: readonly string[]) => void;
 	class?: Reactive<string>;
 	children?: Parts;
@@ -202,6 +207,7 @@ export const ToggleGroup = component<ToggleGroupProps>((props) => {
 		data-slot="toggle-group"
 		role="${type === "single" ? "radiogroup" : "toolbar"}"
 		aria-orientation="${type === "single" ? undefined : orientation}"
+		aria-label="${() => read(props.label)}"
 		data-variant="${() => readOr(props.variant, "default")}"
 		data-size="${() => readOr(props.size, "default")}"
 		data-spacing="${spacing}"

@@ -131,6 +131,7 @@ export const CommandDialog = component<CommandDialogProps>((props) => {
 					${Command({
 						filter: props.filter,
 						loop: props.loop,
+						label: props.label,
 						onSelect: runAndClose,
 						// Passed straight through: `Command` calls it inside its own
 						// setup, which is where the parts find its context.

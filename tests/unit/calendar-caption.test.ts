@@ -103,6 +103,86 @@ describe("nebula > Calendar caption and grid", () => {
 		expect(select("Choose the Month")?.options[3]?.disabled).toBe(false);
 	});
 
+	it("keeps the same select, and the focus, after a pick", () => {
+		mount(
+			Calendar({
+				captionLayout: "dropdown",
+				locale: "en-US",
+				defaultMonth: new Date(2026, 10, 1),
+			}),
+		);
+		const years = select("Choose the Year");
+		const months = select("Choose the Month");
+		years?.focus();
+		pick(years, "1974");
+		pick(months, "1");
+		expect(caption()).toBe("February 1974");
+		expect(select("Choose the Year")).toBe(years);
+		expect(select("Choose the Month")).toBe(months);
+		expect(document.activeElement).toBe(years);
+		expect(years?.value).toBe("1974");
+		expect(months?.value).toBe("1");
+		// The arrows move the dropdowns' values with the month.
+		document
+			.querySelector<HTMLButtonElement>("button[aria-label='Previous month']")
+			?.click();
+		expect(caption()).toBe("January 1974");
+		expect(select("Choose the Month")).toBe(months);
+		expect(months?.value).toBe("0");
+	});
+
+	it("picks and moves from the day Tab lands on, not the cursor left behind", () => {
+		let picked: Date | undefined;
+		mount(
+			Calendar({
+				captionLayout: "dropdown",
+				locale: "en-US",
+				defaultMonth: new Date(2026, 10, 1),
+				onValueChange: (date) => {
+					picked = date;
+				},
+			}),
+		);
+		pick(select("Choose the Year"), "1974");
+		pick(select("Choose the Month"), "1");
+		const first = document.querySelector<HTMLButtonElement>(
+			"[data-slot=calendar-day][tabindex='0']",
+		);
+		expect(first?.getAttribute("aria-label")).toContain("February 1, 1974");
+		first?.focus();
+		first?.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+		);
+		const second = document.querySelector<HTMLButtonElement>(
+			"[data-slot=calendar-day][tabindex='0']",
+		);
+		expect(second?.getAttribute("aria-label")).toContain("February 2, 1974");
+		second?.focus();
+		second?.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+		);
+		expect(picked?.getFullYear()).toBe(1974);
+		expect(picked?.getMonth()).toBe(1);
+		expect(picked?.getDate()).toBe(2);
+	});
+
+	it("follows the year when it rules months out", () => {
+		mount(
+			Calendar({
+				captionLayout: "dropdown",
+				min: new Date(2026, 3, 10),
+				max: new Date(2027, 1, 5),
+				defaultMonth: new Date(2026, 5, 1),
+			}),
+		);
+		const months = select("Choose the Month");
+		pick(select("Choose the Year"), "2027");
+		// 2027 ends in February.
+		expect(months?.options[1]?.disabled).toBe(false);
+		expect(months?.options[2]?.disabled).toBe(true);
+		expect(months?.options[5]?.disabled).toBe(true);
+	});
+
 	it("keeps a day tabbable after the arrows page away from the cursor", () => {
 		mount(Calendar({ defaultMonth: new Date(2026, 10, 1), locale: "en-US" }));
 		document

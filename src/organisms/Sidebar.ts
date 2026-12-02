@@ -27,6 +27,10 @@
  * hydrates, which is visible on every page load.
  *
  * `cmd/ctrl + B` toggles it, the convention from every editor that has one.
+ *
+ * A second sidebar on the page — an information panel on the right — gets a
+ * provider of its own with its own `cookie`, so the two open and close apart,
+ * and `shortcut: false`, so the keys toggle only the main one.
  */
 
 import {
@@ -67,10 +71,11 @@ const COOKIE_NAME = "nebula:sidebar";
 const COOKIE_MAX_AGE_DAYS = 365;
 const MOBILE_BREAKPOINT = 768;
 
-let sharedOpen: Signal<boolean> | undefined;
+/** One state per cookie name: two sidebars with two cookies stay apart. */
+const sharedOpen = new Map<string, Signal<boolean>>();
 
-function openFromCookie(defaultOpen: boolean): Signal<boolean> {
-	return cookieState(COOKIE_NAME, defaultOpen, booleanCookie, {
+function openFromCookie(defaultOpen: boolean, name: string): Signal<boolean> {
+	return cookieState(name, defaultOpen, booleanCookie, {
 		path: "/",
 		maxAge: COOKIE_MAX_AGE_DAYS * 24 * 60 * 60,
 		sameSite: "lax",
@@ -78,21 +83,31 @@ function openFromCookie(defaultOpen: boolean): Signal<boolean> {
 }
 
 /**
- * The cookie-backed open state, shared by every sidebar on the page.
+ * The cookie-backed open state, shared by every sidebar that uses the same
+ * cookie (`name`, default `"nebula:sidebar"`).
  *
- * In the browser, a module singleton and not a per-provider signal: the shell
- * renders once and the trigger may sit in a header that is not inside the
- * provider's subtree. On the server a module is shared by every request, so
- * each call reads the cookie of the request being rendered instead.
+ * In the browser, one signal per cookie for the whole module, not one per
+ * provider: the shell renders once and the trigger may sit in a header that
+ * is not inside the provider's subtree. On the server a module is shared by
+ * every request, so each call reads the cookie of the request being rendered
+ * instead.
  */
-export function sidebarState(defaultOpen = true): Signal<boolean> {
-	if (typeof document === "undefined") return openFromCookie(defaultOpen);
-	sharedOpen ??= openFromCookie(defaultOpen);
-	return sharedOpen;
+export function sidebarState(
+	defaultOpen = true,
+	name = COOKIE_NAME,
+): Signal<boolean> {
+	if (typeof document === "undefined") return openFromCookie(defaultOpen, name);
+	let open = sharedOpen.get(name);
+	if (open === undefined) {
+		open = openFromCookie(defaultOpen, name);
+		sharedOpen.set(name, open);
+	}
+	return open;
 }
 
-export function sidebarCollapsed(): boolean {
-	return !sidebarState()();
+/** Whether the sidebar kept in the cookie `name` is collapsed. */
+export function sidebarCollapsed(name = COOKIE_NAME): boolean {
+	return !sidebarState(true, name)();
 }
 
 export interface SidebarApi {
@@ -138,12 +153,23 @@ export interface SidebarProviderProps {
 	 * (a docs preview, an embedded app) needs its own threshold.
 	 */
 	mobileBreakpoint?: number;
+	/**
+	 * The cookie that keeps the open state. Default `"nebula:sidebar"`. A
+	 * second sidebar on the page takes another name, so it opens and closes
+	 * on its own.
+	 */
+	cookie?: string;
+	/**
+	 * Whether `cmd/ctrl + B` toggles this sidebar. Default `true`. Set `false`
+	 * on every provider but one, so the keys toggle one sidebar only.
+	 */
+	shortcut?: boolean;
 	class?: Reactive<string>;
 	children?: Parts;
 }
 
 export const SidebarProvider = component<SidebarProviderProps>((props) => {
-	const open = sidebarState(props.defaultOpen ?? true);
+	const open = sidebarState(props.defaultOpen ?? true, props.cookie);
 	const mobile = signal(false);
 	// Apart from the column's, as upstream: sharing it opened the drawer over
 	// the page on every load, since the column is open by default and its
@@ -183,7 +209,8 @@ export const SidebarProvider = component<SidebarProviderProps>((props) => {
 		media = window.matchMedia(`(max-width: ${breakpoint - 1}px)`);
 		syncMobile();
 		media.addEventListener("change", syncMobile);
-		document.addEventListener("keydown", onKeyDown);
+		if (props.shortcut !== false)
+			document.addEventListener("keydown", onKeyDown);
 	});
 
 	onUnmount(() => {
