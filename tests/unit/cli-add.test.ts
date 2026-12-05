@@ -47,6 +47,13 @@ afterEach(() => {
 });
 
 describe("nebula add", () => {
+	it("installs a primitive on its own", () => {
+		add({ cwd: project, names: ["virtual-list"] });
+		const file = join(project, "resources/pages/primitives/virtualList.js");
+		expect(existsSync(file)).toBe(true);
+		expect(readFileSync(file, "utf8")).toContain("export function virtualList");
+	});
+
 	it("copies runnable JavaScript by default", () => {
 		// An Aurora app serves `resources/pages` to the browser unbuilt, so
 		// TypeScript dropped there does not run at all. This is the case the
@@ -102,6 +109,23 @@ describe("nebula add", () => {
 		expect(existsSync(join(project, "resources/pages/atoms/Button.js"))).toBe(
 			true,
 		);
+	});
+
+	it("installs the commit graph with its parts, its layout and the primitive", () => {
+		const result = add({ cwd: project, names: ["commit-graph"] });
+		for (const file of [
+			"organisms/CommitGraph.js",
+			"molecules/CommitGraphCell.js",
+			"atoms/RefBadge.js",
+			"lib/commitLayout.js",
+			"lib/column.js",
+			"primitives/virtualList.js",
+		]) {
+			expect(result.written, file).toContain(file);
+			expect(existsSync(join(project, "resources/pages", file)), file).toBe(
+				true,
+			);
+		}
 	});
 
 	it("copies a shared file once and does not report it as pre-existing", () => {

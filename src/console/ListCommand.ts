@@ -10,7 +10,13 @@ import { join } from "node:path";
 import { loadRegistry, packageRoot } from "../cli/registry.js";
 import { flag, type NebulaCommandClass } from "./contract.js";
 
-const LAYERS = ["atoms", "molecules", "organisms", "templates"] as const;
+const LAYERS = [
+	"atoms",
+	"molecules",
+	"organisms",
+	"templates",
+	"primitives",
+] as const;
 
 export default class NebulaListCommand {
 	static commandName = "nebula:list";
@@ -20,7 +26,7 @@ export default class NebulaListCommand {
 
 	static flags = [
 		flag("layer", "string", {
-			description: `Restrict to one atomic layer (${LAYERS.join(", ")})`,
+			description: `Restrict to one layer (${LAYERS.join(", ")})`,
 		}),
 	];
 

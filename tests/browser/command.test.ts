@@ -1,0 +1,258 @@
+/**
+ * `CommandItems` in Chromium: 5,000 options in `CommandList`, which scrolls.
+ * Only the options in view are built; the arrows, Home and End scroll to the
+ * option they highlight, which is built and named by the input; options of
+ * their own heights are measured; it works the same in `CommandDialog`.
+ */
+
+import "../../nebula.css";
+import { html, render } from "@c9up/aurora";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+	Command,
+	CommandInput,
+	CommandItems,
+	CommandList,
+} from "../../src/organisms/Command.js";
+import { CommandDialog } from "../../src/organisms/CommandDialog.js";
+
+interface Country {
+	code: string;
+	name: string;
+	region: string;
+}
+
+function countries(count: number, long = false): Country[] {
+	const regions = ["Africa", "Americas", "Asia", "Europe", "Oceania"];
+	return Array.from({ length: count }, (_, index) => ({
+		code: `c${index}`,
+		// Every ninth option wraps onto two lines: options of their own heights.
+		name:
+			long && index % 9 === 0
+				? `Country ${index}, whose name is long enough to wrap onto a second line`
+				: `Country ${index}`,
+		region: regions[Math.floor(index / 1000) % regions.length] ?? "",
+	}));
+}
+
+let host: HTMLElement;
+const cleanups: (() => void)[] = [];
+const errors: string[] = [];
+const onError = (event: ErrorEvent): void => {
+	errors.push(event.message);
+};
+
+beforeEach(() => {
+	host = document.createElement("div");
+	host.className = "w-[360px]";
+	document.body.appendChild(host);
+	errors.length = 0;
+	window.addEventListener("error", onError);
+});
+
+afterEach(() => {
+	for (const cleanup of cleanups.splice(0)) cleanup();
+	host.remove();
+	window.removeEventListener("error", onError);
+});
+
+const frame = () =>
+	new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+async function settle(frames = 3): Promise<void> {
+	for (let i = 0; i < frames; i++) await frame();
+}
+
+function parts(long = false) {
+	return () =>
+		html`${CommandInput({})}${CommandList({
+			children: () =>
+				CommandItems<Country>({
+					items: countries(5000, long),
+					value: (country) => country.code,
+					textValue: (country) => country.name,
+					keywords: (country) => [country.region],
+					group: (country) => country.region,
+				}),
+		})}`;
+}
+
+const input = (): HTMLInputElement => {
+	const field = document.querySelector<HTMLInputElement>(
+		"[data-slot='command-input']",
+	);
+	if (field === null) throw new Error("no input");
+	return field;
+};
+
+const list = (): HTMLElement => {
+	const box = document.querySelector<HTMLElement>("[data-slot='command-list']");
+	if (box === null) throw new Error("no list");
+	return box;
+};
+
+const options = (): HTMLElement[] => [
+	...document.querySelectorAll<HTMLElement>(
+		"[data-slot='command-items'] [role=option]",
+	),
+];
+
+/** The highlighted option: built, named by the input, and inside the list's box. */
+function expectHighlightShown(text: string): void {
+	const id = input().getAttribute("aria-activedescendant") ?? "";
+	const option = document.getElementById(id);
+	expect(option, `${text} is not built`).not.toBeNull();
+	expect(option?.textContent).toBe(text);
+	const box = list().getBoundingClientRect();
+	const rect = option?.getBoundingClientRect();
+	expect(rect?.top).toBeGreaterThanOrEqual(box.top - 0.5);
+	expect(rect?.bottom).toBeLessThanOrEqual(box.bottom + 0.5);
+}
+
+/** From the top of the list's box to its bottom, the rows built leave no gap. */
+function expectBoxCovered(): void {
+	const box = list();
+	const frameBox = box.getBoundingClientRect();
+	const top = frameBox.top + box.clientTop;
+	const bottom = top + box.clientHeight;
+	const rows = [
+		...document.querySelectorAll<HTMLElement>(
+			"[data-slot='command-items'] [data-index]",
+		),
+	];
+	let line = top;
+	for (const row of rows) {
+		const rect = row.getBoundingClientRect();
+		if (rect.bottom <= line) continue;
+		if (rect.top >= bottom) break;
+		expect(rect.top, `gap before row ${row.dataset.index}`).toBeLessThanOrEqual(
+			line + 0.5,
+		);
+		line = rect.bottom;
+	}
+	expect(line, "the rows stop short of the bottom").toBeGreaterThanOrEqual(
+		bottom - 0.5,
+	);
+}
+
+async function key(name: string, times = 1): Promise<void> {
+	for (let i = 0; i < times; i++) {
+		input().dispatchEvent(
+			new KeyboardEvent("keydown", { key: name, bubbles: true }),
+		);
+		await settle(1);
+	}
+	await settle(3);
+}
+
+describe("CommandItems in a browser", () => {
+	it("scrolls 5,000 options and builds only those in view", async () => {
+		cleanups.push(render(Command({ children: parts() }), host));
+		await settle();
+		const box = list();
+		expect(box.clientHeight).toBeGreaterThan(200);
+		expect(box.scrollHeight).toBeGreaterThan(5000 * 30);
+		expect(options().length).toBeLessThan(40);
+		for (const offset of [0, 999, 60_000, box.scrollHeight]) {
+			box.scrollTop = offset;
+			await settle(3);
+			expectBoxCovered();
+			expect(options().length).toBeLessThan(40);
+		}
+		expect(options().at(-1)?.textContent).toBe("Country 4999");
+		expect(errors).toEqual([]);
+	});
+
+	it("keeps the highlight built and in view, with the arrows, Home and End", async () => {
+		cleanups.push(render(Command({ children: parts() }), host));
+		await settle();
+		input().focus();
+		await key("ArrowDown", 30);
+		expectHighlightShown("Country 30");
+		await key("End");
+		expectHighlightShown("Country 4999");
+		await key("ArrowUp", 3);
+		expectHighlightShown("Country 4996");
+		await key("Home");
+		expectHighlightShown("Country 0");
+		expect(options().length).toBeLessThan(40);
+		expect(errors).toEqual([]);
+	});
+
+	it("keeps the keyboard's highlight while the list scrolls under a resting pointer", async () => {
+		const { userEvent } = await import("vitest/browser");
+		cleanups.push(render(Command({ children: parts() }), host));
+		await settle();
+		const first = options()[3];
+		if (first === undefined) throw new Error("no option");
+		// The pointer rests on the list; the keyboard scrolls it underneath.
+		await userEvent.hover(first);
+		await settle();
+		expectHighlightShown("Country 3");
+		input().focus();
+		await key("End");
+		expectHighlightShown("Country 4999");
+		await key("Home");
+		expectHighlightShown("Country 0");
+		await key("ArrowDown", 40);
+		expectHighlightShown("Country 40");
+		expect(errors).toEqual([]);
+	});
+
+	it("filters the whole list and starts again from the top", async () => {
+		cleanups.push(render(Command({ children: parts() }), host));
+		await settle();
+		list().scrollTop = 40_000;
+		await settle();
+		input().value = "europe";
+		input().dispatchEvent(new Event("input", { bubbles: true }));
+		await settle();
+		// The highlight is back on the first match, and the list scrolled to it.
+		expectHighlightShown("Country 3000");
+		expect(options()[0]?.getAttribute("aria-setsize")).toBe("1000");
+		expectBoxCovered();
+	});
+
+	it("measures options of their own heights", async () => {
+		cleanups.push(render(Command({ children: parts(true) }), host));
+		await settle();
+		const heights = new Set(
+			options().map((option) =>
+				Math.round(option.getBoundingClientRect().height),
+			),
+		);
+		expect(heights.size).toBeGreaterThan(1);
+		input().focus();
+		await key("End");
+		expectHighlightShown("Country 4999");
+		for (const offset of [12_345, 80_000]) {
+			list().scrollTop = offset;
+			await settle(4);
+			expectBoxCovered();
+		}
+		expect(errors).toEqual([]);
+	});
+
+	it("works the same in CommandDialog", async () => {
+		const values: string[] = [];
+		cleanups.push(
+			render(
+				CommandDialog({
+					open: true,
+					onSelect: (value) => values.push(value),
+					children: parts(),
+				}),
+				host,
+			),
+		);
+		await settle(6);
+		expect(options().length).toBeGreaterThan(5);
+		expect(options().length).toBeLessThan(40);
+		input().focus();
+		await key("ArrowDown", 20);
+		expectHighlightShown("Country 20");
+		await key("Enter");
+		expect(values).toEqual(["c20"]);
+		expect(errors).toEqual([]);
+	});
+});

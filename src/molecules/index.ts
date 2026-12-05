@@ -154,6 +154,12 @@ export {
 	type CollapsibleTriggerProps,
 } from "./Collapsible.js";
 export {
+	COMMIT_LANE_COLORS,
+	CommitGraphCell,
+	type CommitGraphCellProps,
+	commitLaneColor,
+} from "./CommitGraphCell.js";
+export {
 	Empty,
 	EmptyContent,
 	EmptyDescription,

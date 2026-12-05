@@ -11,10 +11,16 @@
  * library, and an app wanting a hundred more should install one and pass the
  * markup in as content.
  *
- * `currentColor` throughout and no hardcoded size: an icon inherits the text
- * colour of whatever it sits in, and the `[&_svg]:size-4` rules on Button and
- * friends set the size from the component. That is what lets the same icon
- * work in a button, a menu item and a badge without a variant each.
+ * `currentColor` throughout and no size of its own beyond Lucide's: an icon
+ * inherits the text colour of whatever it sits in, and the `[&_svg]:size-4`
+ * rules on Button and friends set the size from the component. That is what
+ * lets the same icon work in a button, a menu item and a badge without a
+ * variant each.
+ *
+ * The `width="24" height="24"` attributes are the exception, as on Lucide's
+ * own icons: a stylesheet overrides them (CSS beats presentation attributes),
+ * but until it applies an svg with no width takes its container's whole
+ * width, and a page painted early shows one icon across the screen.
  */
 
 import { html, type TemplateResult } from "@c9up/aurora";
@@ -42,6 +48,8 @@ export interface IconProps {
 function svg(body: TemplateResult, props: IconProps = {}): TemplateResult {
 	return html`<svg
 		xmlns="http://www.w3.org/2000/svg"
+		width="24"
+		height="24"
 		viewBox="0 0 24 24"
 		fill="none"
 		stroke="currentColor"

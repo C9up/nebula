@@ -136,8 +136,9 @@ describe("nebula diff > the update it suggests", () => {
 	const plan = () => diff({ cwd: project, language: "ts" }).update;
 
 	it("names the component that carries a shared file, never the file", () => {
-		// `primitives/menu.ts` has no registry name; among what is installed,
-		// only dropdown-menu carries it.
+		// `primitives/menu.ts` is the `menu` primitive's file, but a primitive
+		// is never suggested; among what is installed, only dropdown-menu
+		// carries it.
 		outdate("primitives/menu.ts");
 
 		expect(plan()).toEqual({ components: ["dropdown-menu"], uncovered: [] });
@@ -187,6 +188,17 @@ describe("nebula diff > the update it suggests", () => {
 		edit("organisms/Select.ts");
 
 		expect(plan()).toEqual({ components: [], uncovered: ["lib/icons.ts"] });
+	});
+
+	it("never suggests a primitive, even one added on its own", () => {
+		// Neither select nor dropdown-menu carries `primitives/scrollLock.ts`.
+		add({ cwd: project, names: ["scroll-lock"], language: "ts" });
+		outdate("primitives/scrollLock.ts");
+
+		expect(plan()).toEqual({
+			components: [],
+			uncovered: ["primitives/scrollLock.ts"],
+		});
 	});
 
 	it("does not count a component as installed once its own file is gone", () => {

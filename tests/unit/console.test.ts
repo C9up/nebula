@@ -180,6 +180,17 @@ describe("nebula:list", () => {
 		expect(text).not.toContain("button");
 	});
 
+	it("lists the primitives that install on their own", async () => {
+		const output = capture();
+		const command = new ListCommand();
+		command.layer = "primitives";
+		await command.run();
+
+		const text = output.out();
+		expect(text).toContain("virtual-list");
+		expect(text).not.toContain("button");
+	});
+
 	it("refuses an unknown layer rather than printing nothing", async () => {
 		// A typo would otherwise produce empty output, which reads as "the
 		// registry is empty".

@@ -25,6 +25,11 @@
  * - **Sending.** `onSubmit` gets the text and the files. The field and the
  *   files are cleared once it returns, or once its promise resolves; when it
  *   throws or rejects they stay, so the person can try again.
+ * - **Before the script.** The form is a classic one until the page is
+ *   hydrated: `method="post"` to `action`, the text under the textarea's
+ *   `name`, and a send button that is not disabled for an empty field (the
+ *   server refuses an empty message with its own reason). Once hydrated,
+ *   `onSubmit` takes over.
  *
  * The part names and props follow Vercel's AI Elements (`prompt-input.tsx`,
  * Copyright 2023 Vercel, Inc., Apache License 2.0). Changed here: the parts
@@ -176,6 +181,14 @@ export interface PromptInputProps {
 		message: PromptInputMessage,
 		event: SubmitEvent,
 	) => void | Promise<void>;
+	/**
+	 * How the browser posts the form before the page is hydrated, or when its
+	 * script fails to load. Default `"post"`: a form with no method is a GET,
+	 * and the message would land in the URL, the history and the logs.
+	 */
+	method?: "post" | "get";
+	/** Where that post goes. Left out, it goes to the current page. */
+	action?: string;
 	/** The text, controlled. */
 	value?: Reactive<string | undefined>;
 	/** The starting text, uncontrolled. */
@@ -380,6 +393,8 @@ export const PromptInput = component<PromptInputProps>((props) => {
 
 	return html`<form
 		data-slot="prompt-input"
+		method="${props.method ?? "post"}"
+		action="${props.action}"
 		class="${() => cn("w-full", read(props.class))}"
 		@submit="${onSubmit}"
 		@dragover="${(event: DragEvent) => {
@@ -726,7 +741,9 @@ export interface PromptInputSubmitProps {
 	onStop?: () => void;
 	/**
 	 * Left out: disabled while there is neither text nor a file, and never
-	 * while it is the stop button.
+	 * while it is the stop button. That check waits for the script: rendered
+	 * on the server, the button is enabled, so the form can be posted before
+	 * hydration (the field's text is not known there until the person types).
 	 */
 	disabled?: Reactive<boolean>;
 	/** The hidden name while idle. Default `"Send"`. */
@@ -756,10 +773,14 @@ export const PromptInputSubmit = component<PromptInputSubmitProps>((props) => {
 	const stops = (): boolean => generating() && props.onStop !== undefined;
 	api.setGenerating(generating);
 	onUnmount(() => api.setGenerating(undefined));
+	// False on the server and during hydration, where onMount has not run.
+	const mounted = signal(false);
+	onMount(() => mounted(true));
 	const disabled = (): boolean => {
 		if (api.disabled()) return true;
 		if (props.disabled !== undefined) return read(props.disabled) === true;
 		if (stops()) return false;
+		if (!mounted()) return false;
 		return (
 			api.textInput.value().trim() === "" &&
 			api.attachments.files().length === 0

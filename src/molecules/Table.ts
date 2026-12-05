@@ -19,6 +19,19 @@ import type { StyledProps } from "../lib/styled.js";
 
 export type TableProps = StyledProps;
 
+export interface TableRootProps extends StyledProps {
+	/**
+	 * Merged with the container's classes — the box that scrolls: a height
+	 * here (`"max-h-96 overflow-y-auto"`) makes the table scroll inside it.
+	 */
+	containerClass?: Reactive<string>;
+	/**
+	 * Reflected as `aria-rowcount`: the rows of the whole table, header
+	 * included, when only some of them are in the DOM.
+	 */
+	"aria-rowcount"?: Reactive<number | undefined>;
+}
+
 export interface TableCellProps extends StyledProps {
 	colspan?: number;
 	rowspan?: number;
@@ -29,13 +42,15 @@ export interface TableCellProps extends StyledProps {
 	onClick?: (event: MouseEvent) => void;
 }
 
-export const Table = component<TableProps>((props) => {
+export const Table = component<TableRootProps>((props) => {
 	return html`<div
 		data-slot="table-container"
-		class="relative w-full overflow-x-auto"
+		class="${() => cn("relative w-full overflow-x-auto", read(props.containerClass))}"
 	>
 		<table
+			id="${props.id}"
 			data-slot="table"
+			aria-rowcount="${() => read(props["aria-rowcount"])}"
 			class="${() => cn("w-full caption-bottom text-sm", read(props.class))}"
 		>${slot(props.children)}</table>
 	</div>`;
@@ -65,6 +80,10 @@ export const TableFooter = component<TableProps>((props) => {
 export interface TableRowProps extends StyledProps {
 	/** Reflected as `data-state="selected"`, which the row styling keys off. */
 	selected?: Reactive<boolean>;
+	/** The row's position in the whole table, from 1: see `aria-rowcount`. */
+	"aria-rowindex"?: Reactive<number | undefined>;
+	/** The row's index in a virtual list, which measures it by it. */
+	"data-index"?: Reactive<number | undefined>;
 	onClick?: (event: MouseEvent) => void;
 }
 
@@ -72,6 +91,8 @@ export const TableRow = component<TableRowProps>((props) => {
 	return html`<tr
 		data-slot="table-row"
 		data-state="${() => (read(props.selected) === true ? "selected" : undefined)}"
+		aria-rowindex="${() => read(props["aria-rowindex"])}"
+		data-index="${() => read(props["data-index"])}"
 		class="${() =>
 			cn(
 				"border-b transition-colors hover:bg-muted/50 has-aria-expanded:bg-muted/50 data-[state=selected]:bg-muted",

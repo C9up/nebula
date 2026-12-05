@@ -51,22 +51,61 @@ function inputValue(event: Event): string {
 }
 
 export const Textarea = component<TextareaProps>((props) => {
+	const slot = props.dataSlot ?? "textarea";
+	const placeholder = accessor(props.placeholder, undefined);
+	const rows = accessor(props.rows, undefined);
+	const invalid = () => (read(props.invalid) === true ? "true" : undefined);
+	const describedBy = accessor(props.describedBy, undefined);
+	const label = accessor(props.label, undefined);
+	const disabled = accessor(props.disabled, false);
+	const readonly = accessor(props.readonly, false);
+	const required = accessor(props.required, false);
+	const classes = () => cn(textareaClasses, read(props.class));
+	const onInput = (event: Event) => props.onInput?.(inputValue(event), event);
+	const onChange = (event: Event) => props.onChange?.(inputValue(event), event);
+
+	// As Input: with no value the DOM owns the text, so there is no `.value`
+	// slot at all. One bound to "" would erase, on hydration, what the person
+	// typed before the script ran.
+	if (props.value === undefined)
+		return html`<textarea
+			data-slot="${slot}"
+			id="${props.id}"
+			name="${props.name}"
+			placeholder="${placeholder}"
+			rows="${rows}"
+			aria-invalid="${invalid}"
+			aria-describedby="${describedBy}"
+			aria-label="${label}"
+			?disabled="${disabled}"
+			?readonly="${readonly}"
+			?required="${required}"
+			class="${classes}"
+			@input="${onInput}"
+			@change="${onChange}"
+			@blur="${props.onBlur}"
+			@keydown="${props.onKeyDown}"
+			@paste="${props.onPaste}"
+			@compositionstart="${props.onCompositionStart}"
+			@compositionend="${props.onCompositionEnd}"
+		></textarea>`;
+
 	return html`<textarea
-		data-slot="${props.dataSlot ?? "textarea"}"
+		data-slot="${slot}"
 		id="${props.id}"
 		name="${props.name}"
-		placeholder="${accessor(props.placeholder, undefined)}"
-		rows="${accessor(props.rows, undefined)}"
-		aria-invalid="${() => (read(props.invalid) === true ? "true" : undefined)}"
-		aria-describedby="${accessor(props.describedBy, undefined)}"
-		aria-label="${accessor(props.label, undefined)}"
-		?disabled="${accessor(props.disabled, false)}"
-		?readonly="${accessor(props.readonly, false)}"
-		?required="${accessor(props.required, false)}"
+		placeholder="${placeholder}"
+		rows="${rows}"
+		aria-invalid="${invalid}"
+		aria-describedby="${describedBy}"
+		aria-label="${label}"
+		?disabled="${disabled}"
+		?readonly="${readonly}"
+		?required="${required}"
 		.value="${accessor(props.value, "")}"
-		class="${() => cn(textareaClasses, read(props.class))}"
-		@input="${(event: Event) => props.onInput?.(inputValue(event), event)}"
-		@change="${(event: Event) => props.onChange?.(inputValue(event), event)}"
+		class="${classes}"
+		@input="${onInput}"
+		@change="${onChange}"
 		@blur="${props.onBlur}"
 		@keydown="${props.onKeyDown}"
 		@paste="${props.onPaste}"

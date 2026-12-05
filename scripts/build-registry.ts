@@ -24,7 +24,12 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const source = join(root, "src");
 
 const LAYERS = ["atoms", "molecules", "organisms", "templates"] as const;
-type Layer = (typeof LAYERS)[number];
+/**
+ * A primitive is an item too — `nebula add virtual-list` copies the behaviour
+ * alone, for an app's own component — but never a DEPENDENCY: a component that
+ * imports one carries its files, as before, rather than pulling in an item.
+ */
+type Layer = (typeof LAYERS)[number] | "primitives";
 
 interface RegistryItem {
 	/** Command-line name: `nebula add button`. */
@@ -76,6 +81,8 @@ function importsOf(file: string): string[] {
 const allFiles = walk(source);
 const isComponent = (file: string): boolean =>
 	LAYERS.some((layer) => file.startsWith(`${layer}/`)) && !file.endsWith("index.ts");
+const isPrimitive = (file: string): boolean =>
+	file.startsWith("primitives/") && !file.endsWith("index.ts");
 
 /** Map every component file to the registry name that owns it. */
 const owner = new Map<string, string>();
@@ -100,6 +107,7 @@ function toName(file: string): string {
 
 function layerOf(file: string): Layer {
 	const prefix = file.split("/")[0];
+	if (prefix === "primitives") return "primitives";
 	const layer = LAYERS.find((candidate) => candidate === prefix);
 	if (layer === undefined) {
 		throw new Error(`${file} is not under a known atomic layer`);
@@ -140,7 +148,7 @@ function collect(entry: string): { files: string[]; dependencies: string[] } {
 
 const items: RegistryItem[] = [];
 for (const file of allFiles) {
-	if (!isComponent(file)) continue;
+	if (!isComponent(file) && !isPrimitive(file)) continue;
 	const { files, dependencies } = collect(file);
 	items.push({
 		name: toName(file),
@@ -150,6 +158,18 @@ for (const file of allFiles) {
 		dependencies,
 	});
 }
+
+// A primitive whose name a component already uses (`direction`) is left out:
+// the component is what `nebula add direction` has always meant, and it ships
+// the primitive's file anyway.
+const componentNames = new Set(
+	items.filter((item) => item.layer !== "primitives").map((item) => item.name),
+);
+const kept = items.filter(
+	(item) => item.layer !== "primitives" || !componentNames.has(item.name),
+);
+items.length = 0;
+items.push(...kept);
 
 items.sort((left, right) => left.name.localeCompare(right.name));
 

@@ -100,6 +100,27 @@ describe("registry", () => {
 		}
 	});
 
+	it("ships a primitive alone, and never as a dependency", () => {
+		const virtual = registry.items.find((item) => item.name === "virtual-list");
+		expect(virtual?.layer).toBe("primitives");
+		expect(virtual?.files).toEqual(["primitives/virtualList.ts"]);
+		const primitives = new Set(
+			registry.items
+				.filter((item) => item.layer === "primitives")
+				.map((item) => item.name),
+		);
+		for (const item of registry.items) {
+			for (const dependency of item.dependencies) {
+				expect(primitives.has(dependency), `${item.name} → ${dependency}`).toBe(
+					false,
+				);
+			}
+		}
+		// A component still carries the primitives it imports as files.
+		const tabs = registry.items.find((item) => item.name === "tabs");
+		expect(tabs?.files).toContain("primitives/rovingFocus.ts");
+	});
+
 	it("never lists a barrel — they would overwrite the project's own", () => {
 		for (const item of registry.items) {
 			for (const file of item.files) {

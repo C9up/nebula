@@ -48,14 +48,21 @@
  * Radix's default item-aligned position does, or beside it with
  * `position: "popper"`. Either way it stays on screen, so a hundred-option
  * list scrolls rather than running off it.
+ *
+ * Every `SelectItem` is built, as it registers by being built. A long list is
+ * given as data to `SelectItems`, which builds only the options in view: the
+ * select walks, seeks and picks all of them, built or not, and the list
+ * scrolls to the one the keyboard reaches.
  */
 
 import {
 	component,
 	createContext,
+	each,
 	effect,
 	html,
 	inject,
+	memo,
 	onMount,
 	onUnmount,
 	provide,
@@ -80,6 +87,7 @@ import type {
 } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { focusSilently } from "../primitives/focusable.js";
+import { type VirtualList, virtualList } from "../primitives/virtualList.js";
 
 /** Keys on `data-size` and `data-placeholder`, which the trigger writes. */
 export const selectTriggerClasses =
@@ -97,6 +105,12 @@ export const selectTriggerClasses =
 export const selectContentClasses =
 	"relative z-50 max-h-(--nebula-available-height) min-w-[max(--spacing(36),var(--nebula-anchor-width,0px))] origin-(--nebula-transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 motion-reduce:animate-none";
 
+/**
+ * An option is highlighted on `pointermove`, as in Radix, never on
+ * `pointerenter`: the keyboard scrolls the list, and Chromium reports the
+ * option that slides under a resting pointer as entered, which would take the
+ * highlight back from the keyboard.
+ */
 /**
  * NAMED DEVIATION — `data-highlighted:` where nova writes `focus:`. Radix
  * moves DOM focus onto the highlighted option; here focus stays on the trigger
@@ -116,6 +130,21 @@ interface RegisteredItem {
 	/** What type-ahead matches against. */
 	readonly textValue: string;
 	readonly disabled: boolean;
+}
+
+/**
+ * The options of a `SelectItems`, built or not. Its block in a mounted list
+ * carries `data-source` with this id, which is where its options sit among
+ * the others.
+ */
+interface SelectSource {
+	readonly id: string;
+	items(): readonly RegisteredItem[];
+	get(value: string): RegisteredItem | undefined;
+	/** The panel opened: start reading the blocks mounted in it. */
+	opened(panel: HTMLElement): void;
+	/** Scroll the open list to the option, which builds it. */
+	reveal(value: string): void;
 }
 
 interface RegisteredContent {
@@ -157,6 +186,13 @@ interface SelectApi {
 	 */
 	attachItem(value: string): () => void;
 	registerContent(content: RegisteredContent): void;
+	/** A `SelectItems` joins, for as long as the select lives. */
+	registerSource(source: SelectSource): void;
+	/**
+	 * A block of a `SelectItems` is in a mounted list; the returned function
+	 * says it left. Counted, as `attachItem`.
+	 */
+	attachSource(id: string): () => void;
 }
 
 const SelectContext = createContext<SelectApi>("Select");
@@ -182,6 +218,8 @@ export const Select = component<SelectProps>((props) => {
 	const revision = signal(0);
 	/** How many mounted lists hold each value's option. */
 	const attached = new Map<string, number>();
+	/** How many mounted lists hold each `SelectItems`' block. */
+	const attachedSources = new Map<string, number>();
 	/** Whether a list has been mounted at all — never, on the server. */
 	let mountedOnce = false;
 	// Untracked read: called while the accessor building an option runs, and
@@ -196,6 +234,18 @@ export const Select = component<SelectProps>((props) => {
 	/** Per instance, not per module: two selects may offer the same value. */
 	const optionIds = new Map<string, string>();
 	let content: RegisteredContent | undefined;
+	const sources = new Set<SelectSource>();
+
+	/** The option of a value, written as a part or given as data. */
+	function find(value: string): RegisteredItem | undefined {
+		const item = registry.get(value);
+		if (item !== undefined) return item;
+		for (const source of sources) {
+			const found = source.get(value);
+			if (found !== undefined) return found;
+		}
+		return undefined;
+	}
 
 	const open = signal(false);
 	const selection = controllable<string | undefined>({
@@ -215,11 +265,24 @@ export const Select = component<SelectProps>((props) => {
 	 */
 	function items(): readonly RegisteredItem[] {
 		const root = open() && panel?.isConnected === true ? panel : closedHost;
-		if (root === null) return [...registry.values()];
+		if (root === null) {
+			const out = [...registry.values()];
+			for (const source of sources) out.push(...source.items());
+			return out;
+		}
 		const out: RegisteredItem[] = [];
 		for (const element of root.querySelectorAll<HTMLElement>(
-			"[data-slot=select-item]",
+			"[data-slot=select-item], [data-slot=select-items]",
 		)) {
+			if (element.dataset.slot === "select-items") {
+				// Every option of the block, built or not, where the block sits.
+				for (const source of sources) {
+					if (source.id === element.dataset.source) out.push(...source.items());
+				}
+				continue;
+			}
+			// Built by a block, which counted it already.
+			if (element.closest("[data-slot=select-items]") !== null) continue;
 			const item = registry.get(element.dataset.value ?? "");
 			if (item !== undefined && item.id === element.id) out.push(item);
 		}
@@ -236,6 +299,30 @@ export const Select = component<SelectProps>((props) => {
 		focusSilently(document.getElementById(triggerId));
 	}
 
+	/**
+	 * Highlight an option from the keyboard, and scroll the open list to it: a
+	 * `SelectItems` builds it there, and an option written as a part comes into
+	 * view. The pointer highlights what it is already over, and calls
+	 * `active` itself.
+	 */
+	function reach(value: string | undefined): void {
+		active(value);
+		if (value === undefined || !open() || panel?.isConnected !== true) return;
+		if (registry.has(value)) {
+			const id = registry.get(value)?.id;
+			if (id !== undefined) {
+				panel
+					.querySelector(`#${CSS.escape(id)}`)
+					?.scrollIntoView({ block: "nearest" });
+			}
+			return;
+		}
+		// Every block that has it: only the one mounted in the panel scrolls.
+		for (const source of sources) {
+			if (source.get(value) !== undefined) source.reveal(value);
+		}
+	}
+
 	function moveActive(delta: number): void {
 		const list = enabled();
 		if (list.length === 0) return;
@@ -243,7 +330,7 @@ export const Select = component<SelectProps>((props) => {
 		const next = from === -1 ? (delta > 0 ? 0 : list.length - 1) : from + delta;
 		const clamped = Math.min(Math.max(next, 0), list.length - 1);
 		const target = list[clamped];
-		if (target !== undefined) active(target.value);
+		if (target !== undefined) reach(target.value);
 	}
 
 	/**
@@ -269,7 +356,7 @@ export const Select = component<SelectProps>((props) => {
 			const item = list[(Math.max(from, 0) + i) % list.length];
 			if (item === undefined) continue;
 			if (item.textValue.toLowerCase().startsWith(buffer)) {
-				active(item.value);
+				reach(item.value);
 				return;
 			}
 		}
@@ -303,10 +390,15 @@ export const Select = component<SelectProps>((props) => {
 			moveActive(-1);
 		} else if (event.key === "Home") {
 			event.preventDefault();
-			active(enabled()[0]?.value);
+			reach(enabled()[0]?.value);
 		} else if (event.key === "End") {
 			event.preventDefault();
-			active(enabled()[enabled().length - 1]?.value);
+			const all = enabled();
+			reach(all[all.length - 1]?.value);
+		} else if (event.key === " " && buffer !== "") {
+			// Radix's `isTypingAhead`: mid-search, a space is part of the text.
+			event.preventDefault();
+			seekByText(event.key);
 		} else if (event.key === "Enter" || event.key === " ") {
 			event.preventDefault();
 			const current = active();
@@ -332,12 +424,22 @@ export const Select = component<SelectProps>((props) => {
 			revision();
 			const current = selection.current();
 			if (current === undefined) return undefined;
+			for (const source of sources) {
+				// A block no list holds any more is not offered.
+				if (mountedOnce && !attachedSources.has(source.id)) continue;
+				const given = source.get(current);
+				if (given !== undefined) return given.textValue;
+			}
 			// An option a signal removed keeps its registration, but not its
 			// place in a list: its label must not stay on the trigger.
 			if (mountedOnce && !attached.has(current)) return undefined;
 			return registry.get(current)?.textValue;
 		},
 		itemId(value) {
+			for (const source of sources) {
+				const given = source.get(value);
+				if (given !== undefined) return given.id;
+			}
 			let id = optionIds.get(value);
 			if (id === undefined) {
 				id = uid("select-item");
@@ -370,6 +472,21 @@ export const Select = component<SelectProps>((props) => {
 		registerContent(registered) {
 			content = registered;
 		},
+		registerSource(source) {
+			sources.add(source);
+			bump();
+		},
+		attachSource(id) {
+			mountedOnce = true;
+			attachedSources.set(id, (attachedSources.get(id) ?? 0) + 1);
+			bump();
+			return () => {
+				const left = (attachedSources.get(id) ?? 1) - 1;
+				if (left > 0) attachedSources.set(id, left);
+				else attachedSources.delete(id);
+				bump();
+			};
+		},
 	});
 
 	// Built HERE: every item registers during this call, in document order,
@@ -394,8 +511,7 @@ export const Select = component<SelectProps>((props) => {
 				? (trigger, list, wrapper) =>
 						alignOverTrigger(trigger, list, wrapper, () => {
 							const current = selection.current() ?? enabled()[0]?.value;
-							const id =
-								current === undefined ? undefined : registry.get(current)?.id;
+							const id = current === undefined ? undefined : find(current)?.id;
 							return id === undefined
 								? null
 								: list.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
@@ -406,6 +522,10 @@ export const Select = component<SelectProps>((props) => {
 			content: () => renderList(registered, { listId, triggerId }),
 			onOpened: (element) => {
 				panel = element;
+				// Once laid out: an item-aligned list has no height of its own
+				// before it is laid on the trigger, and a block reading it then
+				// would build every option.
+				for (const source of sources) source.opened(element);
 				// Item-aligned has already scrolled the chosen option to the trigger.
 				if (!itemAligned) scrollActiveIntoView(element);
 			},
@@ -443,6 +563,12 @@ export const Select = component<SelectProps>((props) => {
 	function scrollActiveIntoView(panel: HTMLElement): void {
 		const current = active() ?? selection.current();
 		if (current === undefined) return;
+		if (!registry.has(current)) {
+			for (const source of sources) {
+				if (source.get(current) !== undefined) source.reveal(current);
+			}
+			return;
+		}
 		const id = registry.get(current)?.id;
 		if (id === undefined) return;
 		panel
@@ -638,8 +764,10 @@ export const SelectItem = component<SelectItemProps>((props) => {
 		@click="${() => {
 			if (props.disabled !== true) select.choose(props.value);
 		}}"
-		@pointerenter="${() => {
-			if (props.disabled !== true) select.setActive(props.value);
+		@pointermove="${() => {
+			if (props.disabled !== true && select.active() !== props.value) {
+				select.setActive(props.value);
+			}
 		}}"
 	><span
 			data-slot="select-item-indicator"
@@ -647,6 +775,317 @@ export const SelectItem = component<SelectItemProps>((props) => {
 		>${() => (chosen() ? CheckIcon({ class: "pointer-events-none" }) : null)}</span><span
 			>${slot(children)}</span></div>`;
 });
+
+export interface SelectItemsProps<T> {
+	/** The options, as data. An accessor or a signal to follow a list that changes. */
+	items: Reactive<readonly T[]>;
+	/** The option's value, unique in the select: what is chosen and posted. */
+	value: (item: T) => string;
+	/**
+	 * What type-ahead matches, the trigger shows once chosen and, without
+	 * `render`, the option shows. Default: the value.
+	 */
+	textValue?: (item: T) => string;
+	/** Shown dimmed, skipped by the keyboard, and cannot be picked. */
+	disabled?: (item: T) => boolean;
+	/**
+	 * The label the option sits under. Options that follow one another with
+	 * the same label share it.
+	 */
+	group?: (item: T) => string | undefined;
+	/** The option's content. Default: its `textValue`. */
+	render?: (item: T) => Slot;
+	/** An option's height before it is measured, in pixels. Default 28. */
+	itemHeight?: number;
+	class?: Reactive<string>;
+}
+
+interface ItemsLabelRow {
+	readonly kind: "label";
+	readonly key: string;
+	readonly text: string;
+}
+
+interface ItemsOptionRow<T> {
+	readonly kind: "option";
+	readonly key: string;
+	readonly data: T;
+	readonly item: RegisteredItem;
+}
+
+type ItemsRow<T> = ItemsLabelRow | ItemsOptionRow<T>;
+
+/** What a `SelectItems` derives from its data, once per list it is given. */
+interface ItemsData<T> {
+	readonly list: readonly T[];
+	readonly items: readonly RegisteredItem[];
+	readonly byValue: ReadonlyMap<string, RegisteredItem>;
+	/** The labels and the options, in the order they show. */
+	readonly rows: readonly ItemsRow<T>[];
+	/** The row of each value. */
+	readonly rowOf: ReadonlyMap<string, number>;
+	/** Where each option sits, from 1, for `aria-posinset`. */
+	readonly place: ReadonlyMap<string, number>;
+}
+
+/** `SelectLabel`'s height: `py-1` around a `text-xs` line. */
+const LABEL_HEIGHT = 24;
+
+/**
+ * A long list of options, given as data, inside `SelectContent`: only the
+ * ones in view are built.
+ *
+ * The select walks, seeks and picks every option, built or not, and the
+ * trigger shows the chosen one's label before the list ever opened. The
+ * keyboard scrolls the list to the option it reaches, which builds it; the
+ * list opens on the chosen option, laid on the trigger or scrolled to. The
+ * options lie between two empty blocks that hold the height of those not
+ * built, and each is measured once built.
+ *
+ * Generic, as `DataTable`, and a plain function rather than a component: the
+ * select mounts its list twice — closed outside the document, and in the
+ * panel — and each mount builds its own window, under one set of options.
+ */
+export function SelectItems<T>(props: SelectItemsProps<T>): TemplateResult {
+	const select = inject(SelectContext);
+	const sourceId = uid("select-items");
+	/** Option ids by value, minted here: they hold while the list changes. */
+	const ids = new Map<string, string>();
+	const idOf = (value: string): string => {
+		let id = ids.get(value);
+		if (id === undefined) {
+			id = `${sourceId}-${ids.size}`;
+			ids.set(value, id);
+		}
+		return id;
+	};
+
+	// Derived on demand and kept while the list is the same: no memo, which
+	// would be owned by whichever mount built it first and end with it.
+	let cache: ItemsData<T> | undefined;
+	function data(): ItemsData<T> {
+		const list = read(props.items);
+		if (cache !== undefined && cache.list === list) return cache;
+		const items: RegisteredItem[] = [];
+		const byValue = new Map<string, RegisteredItem>();
+		const rows: ItemsRow<T>[] = [];
+		const rowOf = new Map<string, number>();
+		const place = new Map<string, number>();
+		let label: string | undefined;
+		for (const entry of list) {
+			const value = props.value(entry);
+			const item: RegisteredItem = {
+				value,
+				id: idOf(value),
+				textValue: props.textValue?.(entry) ?? value,
+				disabled: props.disabled?.(entry) === true,
+			};
+			const group = props.group?.(entry);
+			if (group !== undefined && group !== label) {
+				rows.push({ kind: "label", key: `label:${value}`, text: group });
+			}
+			label = group;
+			items.push(item);
+			byValue.set(value, item);
+			rowOf.set(value, rows.length);
+			place.set(value, items.length);
+			rows.push({ kind: "option", key: `option:${value}`, data: entry, item });
+		}
+		cache = { list, items, byValue, rows, rowOf, place };
+		return cache;
+	}
+
+	const blocks = new Set<{
+		container: () => HTMLElement | null;
+		list: VirtualList;
+	}>();
+
+	select.registerSource({
+		id: sourceId,
+		items: () => data().items,
+		get: (value) => data().byValue.get(value),
+		opened(panel) {
+			for (const block of blocks) {
+				const element = block.container();
+				if (element !== null && panel.contains(element)) block.list.attach();
+			}
+		},
+		reveal(value) {
+			const { rows, rowOf } = data();
+			const index = rowOf.get(value);
+			if (index === undefined) return;
+			// The first option of a group shows its label with it. A block not
+			// attached — the closed copy — does nothing.
+			const target =
+				index > 0 && rows[index - 1]?.kind === "label" ? index - 1 : index;
+			for (const block of blocks) block.list.scrollToIndex(target);
+		},
+	});
+
+	const block = component(() => {
+		const blockId = uid("select-items-block");
+		let element: HTMLElement | null = null;
+		const container = (): HTMLElement | null => {
+			if (element === null || !element.isConnected) {
+				element = document.getElementById(blockId);
+			}
+			return element;
+		};
+		const height = (index: number): number =>
+			data().rows[index]?.kind === "label"
+				? LABEL_HEIGHT
+				: (props.itemHeight ?? 28);
+
+		// The panel's first window holds the option it opens on: an item-aligned
+		// list lays that option on the trigger before anything is measured.
+		// Twice the window's height, centred on it, covers any place the panel
+		// can take. The closed copy builds the first options only.
+		let initialOffset = 0;
+		let initialViewport = 0;
+		if (untrack(() => select.open()) && typeof window !== "undefined") {
+			const screen = window.innerHeight;
+			const current = untrack(() => select.active() ?? select.value());
+			const index =
+				current === undefined ? undefined : data().rowOf.get(current);
+			let start = 0;
+			for (let row = 0; row < (index ?? 0); row++) start += height(row);
+			initialOffset = Math.max(0, start - screen);
+			initialViewport = screen * 2;
+		}
+
+		const windowed = virtualList({
+			container,
+			scrollElement: () =>
+				container()?.closest<HTMLElement>("[data-slot=select-content]") ?? null,
+			count: () => data().rows.length,
+			size: height,
+			measure: true,
+			overscan: 5,
+			initialOffset,
+			initialViewport,
+			getKey: (index) => data().rows[index]?.key ?? index,
+		});
+		const entry = { container, list: windowed };
+		blocks.add(entry);
+		onMount(() => select.attachSource(sourceId));
+		onUnmount(() => {
+			blocks.delete(entry);
+			windowed.destroy();
+		});
+
+		const built = memo((): readonly ItemsRow<T>[] => {
+			const { rows } = data();
+			const out: ItemsRow<T>[] = [];
+			for (const item of windowed.items()) {
+				const row = rows[item.index];
+				if (row !== undefined) out.push(row);
+			}
+			return out;
+		});
+		const first = memo(() => windowed.items()[0]?.index ?? 0);
+		const above = memo(() => windowed.items()[0]?.start ?? 0);
+		const below = memo(() => {
+			const last = windowed.items().at(-1);
+			return last === undefined
+				? 0
+				: Math.max(0, windowed.totalSize() - last.start - last.size);
+		});
+		const spacer = (size: () => number) =>
+			html`<div aria-hidden="true" .style="${() => `height:${size()}px`}"></div>`;
+
+		return html`<div id="${blockId}">${() => (above() > 0 ? spacer(above) : null)}${each(
+			built,
+			(row) => row.key,
+			(row, position) => {
+				const index = () => first() + position();
+				// The key holds the kind: a row stays a label or an option, and
+				// keeps its last value of that kind.
+				const initial = row();
+				if (initial.kind === "label") {
+					let last: ItemsLabelRow = initial;
+					return renderItemsLabel(() => {
+						const now = row();
+						if (now.kind === "label") last = now;
+						return last;
+					}, index);
+				}
+				let last: ItemsOptionRow<T> = initial;
+				return renderItemsOption(
+					select,
+					() => {
+						const now = row();
+						if (now.kind === "option") last = now;
+						return last;
+					},
+					index,
+					() => data(),
+					props.render,
+				);
+			},
+		)}${() => (below() > 0 ? spacer(below) : null)}</div>`;
+	});
+
+	// One block per mount: the accessor runs again each time the list is
+	// mounted. `SelectGroup`'s padding, around the block the list measures.
+	return html`<div
+		data-slot="select-items"
+		data-source="${sourceId}"
+		role="presentation"
+		class="${() => cn("scroll-my-1 p-1", read(props.class))}"
+	>${() => block()}</div>`;
+}
+
+function renderItemsLabel(
+	label: () => ItemsLabelRow,
+	index: () => number,
+): TemplateResult {
+	return html`<div
+		data-slot="select-items-label"
+		role="presentation"
+		data-index="${index}"
+		class="px-1.5 py-1 text-xs text-muted-foreground"
+	>${() => label().text}</div>`;
+}
+
+function renderItemsOption<T>(
+	select: SelectApi,
+	option: () => ItemsOptionRow<T>,
+	index: () => number,
+	data: () => ItemsData<T>,
+	render: ((item: T) => Slot) | undefined,
+): TemplateResult {
+	const item = (): RegisteredItem => option().item;
+	const chosen = (): boolean => select.value() === item().value;
+	const active = (): boolean => select.active() === item().value;
+	return html`<div
+		data-slot="select-item"
+		id="${() => item().id}"
+		role="option"
+		data-index="${index}"
+		data-value="${() => item().value}"
+		aria-setsize="${() => data().items.length}"
+		aria-posinset="${() => data().place.get(item().value)}"
+		aria-selected="${() => (chosen() ? "true" : "false")}"
+		aria-disabled="${() => (item().disabled ? "true" : undefined)}"
+		data-active="${() => (active() ? "" : undefined)}"
+		data-highlighted="${() => (active() ? "" : undefined)}"
+		data-state="${() => (chosen() ? "checked" : "unchecked")}"
+		data-disabled="${() => (item().disabled ? "" : undefined)}"
+		class="${itemClasses}"
+		@click="${() => {
+			if (!item().disabled) select.choose(item().value);
+		}}"
+		@pointermove="${() => {
+			if (!item().disabled && select.active() !== item().value) {
+				select.setActive(item().value);
+			}
+		}}"
+	><span
+			data-slot="select-item-indicator"
+			class="pointer-events-none absolute right-2 flex size-4 items-center justify-center"
+		>${() => (chosen() ? CheckIcon({ class: "pointer-events-none" }) : null)}</span><span
+			>${() => (render === undefined ? item().textValue : slot(render(option().data))())}</span></div>`;
+}
 
 export interface SelectSeparatorProps {
 	class?: Reactive<string>;
@@ -817,8 +1256,16 @@ function alignOverTrigger(
 		const listTopToItemMiddle = borderTop + item.offsetTop + itemHalfHeight;
 		const itemMiddleToListBottom = fullHeight - listTopToItemMiddle;
 
+		// An option of `SelectItems` says where it sits among all of them, the
+		// ones not built included.
+		const place = Number(item.getAttribute("aria-posinset") ?? Number.NaN);
+		const size = Number(item.getAttribute("aria-setsize") ?? Number.NaN);
+		const given = !Number.isNaN(place);
+
 		if (listTopToItemMiddle <= topEdgeToTriggerMiddle) {
-			const isLast = item === options[options.length - 1];
+			const isLast = given
+				? place === size
+				: item === options[options.length - 1];
 			wrapper.style.top = "";
 			wrapper.style.bottom = "0px";
 			const clamped = Math.max(
@@ -827,7 +1274,7 @@ function alignOverTrigger(
 			);
 			wrapper.style.height = `${listTopToItemMiddle + clamped}px`;
 		} else {
-			const isFirst = item === options[0];
+			const isFirst = given ? place === 1 : item === options[0];
 			wrapper.style.bottom = "";
 			wrapper.style.top = "0px";
 			const clamped = Math.max(

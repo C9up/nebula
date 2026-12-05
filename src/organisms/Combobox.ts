@@ -24,6 +24,11 @@
  * match; it never moves them, so the order the arrows walk is the order they
  * were written in.
  *
+ * A long list goes to `ComboboxItems`, as data: it builds only the options in
+ * view, and hands the combobox all of them through a SOURCE, so the filter,
+ * the arrows and the chosen label reach the options not built. `options`
+ * past {@link VIRTUAL_THRESHOLD} entries is built that way.
+ *
  * Two shapes, as in Base UI. The input outside the popup (the default), and
  * the input inside it: a `ComboboxTrigger` button opens a popup whose first
  * part is a `ComboboxInput`. `multiple` keeps several values, drawn as chips
@@ -33,11 +38,13 @@
 import {
 	component,
 	createContext,
+	each,
 	effect,
 	html,
 	inject,
 	memo,
 	onMount,
+	onUnmount,
 	provide,
 	render,
 	signal,
@@ -63,6 +70,7 @@ import { isRightToLeft } from "../primitives/direction.js";
 import type { Align, Placement, Side } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { focusSilently } from "../primitives/focusable.js";
+import { type VirtualList, virtualList } from "../primitives/virtualList.js";
 
 /**
  * NAMED DEVIATION — nova sizes the popup from the bare input:
@@ -86,6 +94,14 @@ const listClasses =
 
 const itemClasses =
 	"relative flex w-full cursor-default items-center gap-2 rounded-md py-1 pr-8 pl-1.5 text-sm outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground not-data-[variant=destructive]:data-highlighted:**:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
+
+const labelClasses = "px-2 py-1.5 text-xs text-muted-foreground";
+
+/** The check at the end of a chosen item. */
+const checkIndicator = (): TemplateResult => html`<span
+	data-slot="combobox-item-indicator"
+	class="pointer-events-none absolute right-2 flex size-4 items-center justify-center"
+>${CheckIcon({ class: "pointer-events-none" })}</span>`;
 
 const chipsClasses =
 	"flex min-h-8 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent bg-clip-padding px-2.5 py-1 text-sm transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 has-aria-invalid:border-destructive has-aria-invalid:ring-3 has-aria-invalid:ring-destructive/20 has-data-[slot=combobox-chip]:px-1 dark:bg-input/30 dark:has-aria-invalid:border-destructive/50 dark:has-aria-invalid:ring-destructive/40";
@@ -130,6 +146,19 @@ interface RegisteredItem {
 	readonly groupId: string | undefined;
 }
 
+/**
+ * The options of a `ComboboxItems`: all of them, built or not. `id` is its
+ * container's, which places them among the items written as parts.
+ */
+interface ComboboxSource {
+	readonly id: string;
+	/** The options the query keeps, in their order. */
+	matches(): readonly RegisteredItem[];
+	get(value: string): RegisteredItem | undefined;
+	/** Scrolls the list to the option, which builds it. */
+	reveal(value: string): void;
+}
+
 interface RegisteredContent {
 	readonly body: Child;
 	readonly side: Side;
@@ -164,11 +193,14 @@ interface ComboboxApi {
 	readonly active: () => string | undefined;
 	readonly empty: () => boolean;
 	isVisible(value: string): boolean;
+	/** Whether the query matches the item, built or not. */
+	accepts(item: RegisteredItem): boolean;
 	groupHasMatches(groupId: string): boolean;
 	itemId(value: string): string;
 	setActive(value: string | undefined): void;
 	registerItem(item: RegisteredItem): void;
 	attachItem(value: string): () => void;
+	registerSource(source: ComboboxSource): () => void;
 	registerContent(content: RegisteredContent): void;
 	toggle(reason: OpenReason): void;
 	openWith(reason: OpenReason): void;
@@ -305,6 +337,7 @@ export const Combobox = component<ComboboxProps>((props) => {
 
 	const registry = new Map<string, RegisteredItem>();
 	const attached = new Map<string, number>();
+	const sources = new Set<ComboboxSource>();
 	const revision = signal(0);
 	const bump = (): void => {
 		revision(untrack(() => revision()) + 1);
@@ -349,9 +382,23 @@ export const Combobox = component<ComboboxProps>((props) => {
 		return item !== undefined && matches(item);
 	}
 
-	function labelOf(value: string): string {
+	/** The source that holds the value, if it is not an item written as a part. */
+	function sourceOf(value: string): ComboboxSource | undefined {
 		revision();
-		return registry.get(value)?.label ?? value;
+		if (registry.has(value)) return undefined;
+		for (const source of sources) {
+			if (source.get(value) !== undefined) return source;
+		}
+		return undefined;
+	}
+
+	function find(value: string): RegisteredItem | undefined {
+		revision();
+		return registry.get(value) ?? sourceOf(value)?.get(value);
+	}
+
+	function labelOf(value: string): string {
+		return find(value)?.label ?? value;
 	}
 
 	function inputValue(): string {
@@ -368,8 +415,22 @@ export const Combobox = component<ComboboxProps>((props) => {
 		if (root === null || !root.isConnected) return [];
 		const out: string[] = [];
 		for (const element of root.querySelectorAll<HTMLElement>(
-			"[data-slot=combobox-item]",
+			"[data-slot=combobox-item], [data-slot=combobox-items]",
 		)) {
+			if (element.dataset.slot === "combobox-items") {
+				// Every option of the source, built or not, where it is written.
+				for (const source of sources) {
+					if (source.id !== element.id) continue;
+					for (const item of source.matches()) {
+						if (!item.disabled) out.push(item.value);
+					}
+				}
+				continue;
+			}
+			// An option a source built: counted with its source, above.
+			if (element.parentElement?.closest("[data-slot=combobox-items]")) {
+				continue;
+			}
 			const value = element.dataset.value;
 			if (value === undefined) continue;
 			if (registry.get(value)?.disabled !== false) continue;
@@ -381,6 +442,15 @@ export const Combobox = component<ComboboxProps>((props) => {
 	function highlight(value: string | undefined): void {
 		active(value);
 		if (value === undefined) return;
+		if (sourceOf(value) !== undefined) {
+			// Every source that holds it: as the popup opens, the list built
+			// closed, outside the document, is still registered beside the one
+			// that shows, and only the one that shows can scroll.
+			for (const source of sources) {
+				if (source.get(value) !== undefined) source.reveal(value);
+			}
+			return;
+		}
 		const id = itemIds.get(value);
 		if (id !== undefined) {
 			document.getElementById(id)?.scrollIntoView({ block: "nearest" });
@@ -465,7 +535,7 @@ export const Combobox = component<ComboboxProps>((props) => {
 	}
 
 	function choose(value: string): void {
-		const item = registry.get(value);
+		const item = find(value);
 		if (item === undefined || item.disabled || disabled()) return;
 		if (multiple) {
 			const current = selection.current();
@@ -511,6 +581,9 @@ export const Combobox = component<ComboboxProps>((props) => {
 			if (text.trim() !== "") openWith("typing");
 			return;
 		}
+		// A new query starts the list from its top, where its first match is.
+		const list = document.getElementById(listId);
+		if (list !== null) list.scrollTop = 0;
 		highlight(props.autoHighlight === true ? reachable()[0] : undefined);
 	}
 
@@ -582,6 +655,7 @@ export const Combobox = component<ComboboxProps>((props) => {
 		active: () => active(),
 		empty: emptyNow,
 		isVisible,
+		accepts: matches,
 		groupHasMatches(groupId) {
 			revision();
 			for (const value of attached.keys()) {
@@ -611,6 +685,14 @@ export const Combobox = component<ComboboxProps>((props) => {
 				const left = (attached.get(value) ?? 1) - 1;
 				if (left > 0) attached.set(value, left);
 				else attached.delete(value);
+				bump();
+			};
+		},
+		registerSource(source) {
+			sources.add(source);
+			bump();
+			return () => {
+				sources.delete(source);
 				bump();
 			};
 		},
@@ -693,6 +775,9 @@ export const Combobox = component<ComboboxProps>((props) => {
 		for (const value of attached.keys()) {
 			if (isVisible(value)) return false;
 		}
+		for (const source of sources) {
+			if (source.matches().length > 0) return false;
+		}
 		return true;
 	}
 
@@ -715,6 +800,12 @@ export const Combobox = component<ComboboxProps>((props) => {
 						.value="${() => selection.current()[0] ?? ""}"
 					/>`}</div>`;
 });
+
+/**
+ * Past this many `options`, the shorthand builds its list with
+ * `ComboboxItems`, which builds only the options in view.
+ */
+const VIRTUAL_THRESHOLD = 100;
 
 /**
  * The parts `options` stands for. Consecutive options sharing a `group` are
@@ -754,14 +845,24 @@ function shorthand(props: ComboboxProps): Child {
 			html`${ComboboxEmpty({
 				children: props.emptyMessage ?? "No results found.",
 			})}${ComboboxList({
-				children: groups.map((group) =>
-					group.label === undefined
-						? items(group.options)
-						: ComboboxGroup({
-								children: () =>
-									html`${ComboboxLabel({ children: group.label })}${items(group.options)}`,
-							}),
-				),
+				children:
+					(props.options?.length ?? 0) > VIRTUAL_THRESHOLD
+						? ComboboxItems<ComboboxOption>({
+								items: props.options ?? [],
+								value: (option) => option.value,
+								textValue: (option) => option.label,
+								keywords: (option) => option.keywords ?? NONE,
+								disabled: (option) => option.disabled === true,
+								group: (option) => option.group,
+							})
+						: groups.map((group) =>
+								group.label === undefined
+									? items(group.options)
+									: ComboboxGroup({
+											children: () =>
+												html`${ComboboxLabel({ children: group.label })}${items(group.options)}`,
+										}),
+							),
 			})}`,
 	})}`;
 }
@@ -1160,13 +1261,7 @@ export const ComboboxItem = component<ComboboxItemProps>((props) => {
 		@pointerleave="${() => {
 			if (combobox.active() === props.value) combobox.setActive(undefined);
 		}}"
-	>${slot(children)}${() =>
-		chosen()
-			? html`<span
-					data-slot="combobox-item-indicator"
-					class="pointer-events-none absolute right-2 flex size-4 items-center justify-center"
-				>${CheckIcon({ class: "pointer-events-none" })}</span>`
-			: null}</div>`;
+	>${slot(children)}${() => (chosen() ? checkIndicator() : null)}</div>`;
 });
 
 export interface ComboboxGroupProps {
@@ -1201,7 +1296,7 @@ export const ComboboxLabel = component<ComboboxLabelProps>((props) => {
 		data-slot="combobox-label"
 		id="${group?.labelId}"
 		aria-hidden="true"
-		class="${() => cn("px-2 py-1.5 text-xs text-muted-foreground", read(props.class))}"
+		class="${() => cn(labelClasses, read(props.class))}"
 	>${slot(props.children)}</div>`;
 });
 
@@ -1242,6 +1337,282 @@ export const ComboboxSeparator = component<ComboboxSeparatorProps>(
 		class="${() => cn("-mx-1 my-1 h-px bg-border", read(props.class))}"
 	></div>`,
 );
+
+export interface ComboboxItemsProps<T> {
+	/** The options, as data. An accessor or a signal to follow a list that changes. */
+	items: Reactive<readonly T[]>;
+	/** The option's value, unique in the combobox: what `onValueChange` reports. */
+	value: (item: T) => string;
+	/**
+	 * What the filter matches, the field shows once chosen and, without
+	 * `render`, the option shows. Default: the value.
+	 */
+	textValue?: (item: T) => string;
+	/** Extra terms that match the option. */
+	keywords?: (item: T) => readonly string[];
+	/** Shown dimmed, skipped by the arrows, and cannot be picked. */
+	disabled?: (item: T) => boolean;
+	/**
+	 * The label the option sits under. Options that follow one another with
+	 * the same label share it, and a label with no option left is dropped.
+	 */
+	group?: (item: T) => string | undefined;
+	/** The option's content. Default: its `textValue`. */
+	render?: (item: T) => Slot;
+	/** An option's height before it is measured, in pixels. Default 28. */
+	itemHeight?: number;
+	/**
+	 * The list's height assumed before it is measured, in pixels. Default 252,
+	 * the most `ComboboxList` grows to.
+	 */
+	initialViewport?: number;
+	class?: Reactive<string>;
+}
+
+interface ItemsLabelRow {
+	readonly kind: "label";
+	readonly key: string;
+	readonly text: string;
+}
+
+interface ItemsOptionRow<T> {
+	readonly kind: "option";
+	readonly key: string;
+	readonly data: T;
+	readonly item: RegisteredItem;
+}
+
+type ItemsRow<T> = ItemsLabelRow | ItemsOptionRow<T>;
+
+/**
+ * A long list of options, given as data, inside `ComboboxList`: only the
+ * ones in view are built.
+ *
+ * The combobox filters and walks every option, built or not; the arrows
+ * scroll the list to the one they highlight, which builds it. The options lie
+ * between two empty blocks that hold the height of those not built, and each
+ * is measured once built.
+ *
+ * Generic, as `DataTable`: a function around a component, so `T` stays the
+ * caller's own type.
+ */
+export function ComboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
+	return component(() => comboboxItems(props))();
+}
+
+function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
+	const combobox = inject(ComboboxContext);
+	const containerId = uid("combobox-items");
+	let container: HTMLElement | null = null;
+
+	// Declared first: the combobox reads it as soon as it is registered. Its
+	// methods read the lists below only when called.
+	let list: VirtualList | undefined;
+	/** The option to show once the list is attached, if asked before. */
+	let waiting: string | undefined;
+	function scrollTo(value: string): boolean {
+		const index = rows().findIndex(
+			(row) => row.kind === "option" && row.item.value === value,
+		);
+		if (index === -1 || list === undefined) return false;
+		// The first option shows its label with it.
+		list.scrollToIndex(index === 1 ? 0 : index);
+		return true;
+	}
+	const source: ComboboxSource = {
+		id: containerId,
+		matches: () => keptItems(),
+		get: (value) => byValue().get(value),
+		reveal(value) {
+			waiting = container === null ? value : undefined;
+			scrollTo(value);
+		},
+	};
+
+	const options = memo((): readonly ItemsOptionRow<T>[] =>
+		read(props.items).map((data) => {
+			const value = props.value(data);
+			return {
+				kind: "option",
+				key: `option:${value}`,
+				data,
+				item: {
+					value,
+					label: props.textValue?.(data) ?? value,
+					keywords: props.keywords?.(data) ?? NONE,
+					disabled: props.disabled?.(data) === true,
+					groupId: undefined,
+				},
+			};
+		}),
+	);
+	const byValue = memo(() => {
+		const map = new Map<string, RegisteredItem>();
+		for (const option of options()) map.set(option.item.value, option.item);
+		return map;
+	});
+	const kept = memo((): readonly ItemsOptionRow<T>[] =>
+		options().filter((option) => combobox.accepts(option.item)),
+	);
+	const keptItems = memo(() => kept().map((option) => option.item));
+
+	/** The labels and the options kept, in the order they show. */
+	const rows = memo((): readonly ItemsRow<T>[] => {
+		const out: ItemsRow<T>[] = [];
+		let label: string | undefined;
+		for (const option of kept()) {
+			const group = props.group?.(option.data);
+			if (group !== undefined && group !== label) {
+				out.push({
+					kind: "label",
+					key: `label:${option.item.value}`,
+					text: group,
+				});
+			}
+			label = group;
+			out.push(option);
+		}
+		return out;
+	});
+	/** Where each option kept sits, from 1, for `aria-posinset`. */
+	const positions = memo(() => {
+		const at = new Map<string, number>();
+		for (const option of kept()) at.set(option.item.value, at.size + 1);
+		return at;
+	});
+
+	const windowed = virtualList({
+		container: () => container,
+		scrollElement: () =>
+			container?.closest<HTMLElement>("[data-slot=combobox-list]") ?? null,
+		count: () => rows().length,
+		size: (index) =>
+			rows()[index]?.kind === "label" ? 28 : (props.itemHeight ?? 28),
+		measure: true,
+		overscan: 5,
+		initialViewport: props.initialViewport ?? 252,
+		getKey: (index) => rows()[index]?.key ?? index,
+	});
+	list = windowed;
+
+	const unregister = combobox.registerSource(source);
+
+	onMount(() => {
+		// The popup is portalled: the container may join the document a frame
+		// after it is built. Closed, it never does, and the list stays unattached.
+		const attach = (): boolean => {
+			const element = document.getElementById(containerId);
+			if (element === null) return false;
+			container = element;
+			windowed.attach();
+			if (waiting !== undefined) {
+				const value = waiting;
+				waiting = undefined;
+				scrollTo(value);
+			}
+			return true;
+		};
+		if (!attach() && typeof requestAnimationFrame !== "undefined") {
+			requestAnimationFrame(() => attach());
+		}
+	});
+	onUnmount(() => {
+		windowed.destroy();
+		unregister();
+	});
+
+	const built = memo((): readonly ItemsRow<T>[] => {
+		const all = rows();
+		const out: ItemsRow<T>[] = [];
+		for (const item of windowed.items()) {
+			const row = all[item.index];
+			if (row !== undefined) out.push(row);
+		}
+		return out;
+	});
+	const first = memo(() => windowed.items()[0]?.index ?? 0);
+	const above = memo(() => windowed.items()[0]?.start ?? 0);
+	const below = memo(() => {
+		const last = windowed.items().at(-1);
+		return last === undefined
+			? 0
+			: Math.max(0, windowed.totalSize() - last.start - last.size);
+	});
+
+	function renderOption(option: () => ItemsOptionRow<T>, index: () => number) {
+		const item = (): RegisteredItem => option().item;
+		const chosen = (): boolean => combobox.isSelected(item().value);
+		return html`<div
+			data-slot="combobox-item"
+			id="${() => combobox.itemId(item().value)}"
+			role="option"
+			data-index="${index}"
+			data-value="${() => item().value}"
+			aria-setsize="${() => kept().length}"
+			aria-posinset="${() => positions().get(item().value)}"
+			aria-selected="${() => (chosen() ? "true" : "false")}"
+			aria-disabled="${() => (item().disabled ? "true" : undefined)}"
+			data-selected="${() => (chosen() ? "true" : undefined)}"
+			data-highlighted="${() => (combobox.active() === item().value ? "" : undefined)}"
+			data-disabled="${() => (item().disabled ? "" : undefined)}"
+			class="${itemClasses}"
+			@mousedown="${(event: MouseEvent) => event.preventDefault()}"
+			@click="${() => combobox.choose(item().value)}"
+			@pointermove="${() => {
+				const value = item().value;
+				if (!item().disabled && combobox.active() !== value) {
+					combobox.setActive(value);
+				}
+			}}"
+			@pointerleave="${() => {
+				if (combobox.active() === item().value) combobox.setActive(undefined);
+			}}"
+		>${() => (props.render === undefined ? item().label : slot(props.render(option().data))())}${() =>
+			chosen() ? checkIndicator() : null}</div>`;
+	}
+
+	function renderLabel(label: () => ItemsLabelRow, index: () => number) {
+		return html`<div
+			data-slot="combobox-items-label"
+			role="presentation"
+			data-index="${index}"
+			class="${labelClasses}"
+		>${() => label().text}</div>`;
+	}
+
+	const spacer = (height: () => number) =>
+		html`<div aria-hidden="true" .style="${() => `height:${height()}px`}"></div>`;
+
+	return html`<div
+		data-slot="combobox-items"
+		id="${containerId}"
+		role="presentation"
+		class="${() => cn(read(props.class))}"
+	>${() => (above() > 0 ? spacer(above) : null)}${each(
+		built,
+		(row) => row.key,
+		(row, position) => {
+			const index = () => first() + position();
+			// The key holds the kind: a row stays a label or an option, and
+			// keeps its last value of that kind.
+			const initial = row();
+			if (initial.kind === "label") {
+				let last: ItemsLabelRow = initial;
+				return renderLabel(() => {
+					const now = row();
+					if (now.kind === "label") last = now;
+					return last;
+				}, index);
+			}
+			let last: ItemsOptionRow<T> = initial;
+			return renderOption(() => {
+				const now = row();
+				if (now.kind === "option") last = now;
+				return last;
+			}, index);
+		},
+	)}${() => (below() > 0 ? spacer(below) : null)}</div>`;
+}
 
 export interface ComboboxChipsProps {
 	children?: Slot;

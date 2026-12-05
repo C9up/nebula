@@ -120,6 +120,66 @@ export const NativeSelect = component<NativeSelectProps>((props) => {
 			${option.label}
 		</option>`;
 
+	const placeholderOption =
+		props.placeholder === undefined
+			? null
+			: html`<option
+					data-slot="native-select-option"
+					class="${optionClasses}"
+					value=""
+					disabled
+					?selected="${() => {
+						const current = read(props.value);
+						return current === undefined || current === "";
+					}}"
+				>${props.placeholder}</option>`;
+	const options = runs().map((run) =>
+		run.group === undefined
+			? run.items.map(renderOption)
+			: html`<optgroup
+					data-slot="native-select-optgroup"
+					class="${optionClasses}"
+					label="${run.group}"
+				>${run.items.map(renderOption)}</optgroup>`,
+	);
+	const invalid = () => (read(props.invalid) === true ? "true" : undefined);
+	const describedBy = accessor(props.describedBy, undefined);
+	const disabled = accessor(props.disabled, false);
+	const required = accessor(props.required, false);
+	const classes = () => cn(nativeSelectClasses, read(props.class));
+	const onChange = (event: Event) =>
+		props.onValueChange?.(selectedValue(event), event);
+
+	// With no value the DOM owns the choice: no `.value` slot at all. One bound
+	// to "" runs on hydration, when the options already exist, and resets what
+	// the person chose before the script ran (to the placeholder, or to no
+	// option at all).
+	const select =
+		props.value === undefined
+			? html`<select
+					data-size="${size}"
+					id="${props.id}"
+					name="${props.name}"
+					aria-invalid="${invalid}"
+					aria-describedby="${describedBy}"
+					?disabled="${disabled}"
+					?required="${required}"
+					class="${classes}"
+					@change="${onChange}"
+				>${placeholderOption}${options}</select>`
+			: html`<select
+					data-size="${size}"
+					id="${props.id}"
+					name="${props.name}"
+					aria-invalid="${invalid}"
+					aria-describedby="${describedBy}"
+					?disabled="${disabled}"
+					?required="${required}"
+					.value="${accessor(props.value, "")}"
+					class="${classes}"
+					@change="${onChange}"
+				>${placeholderOption}${options}</select>`;
+
 	return html`<div
 		data-slot="native-select"
 		data-size="${size}"
@@ -129,44 +189,11 @@ export const NativeSelect = component<NativeSelectProps>((props) => {
 				read(props.wrapperClass),
 			)}"
 	>
-		<select
-			data-size="${size}"
-			id="${props.id}"
-			name="${props.name}"
-			aria-invalid="${() => (read(props.invalid) === true ? "true" : undefined)}"
-			aria-describedby="${accessor(props.describedBy, undefined)}"
-			?disabled="${accessor(props.disabled, false)}"
-			?required="${accessor(props.required, false)}"
-			.value="${accessor(props.value, "")}"
-			class="${() => cn(nativeSelectClasses, read(props.class))}"
-			@change="${(event: Event) => props.onValueChange?.(selectedValue(event), event)}"
-		>
-			${
-				props.placeholder === undefined
-					? null
-					: html`<option
-							data-slot="native-select-option"
-							class="${optionClasses}"
-							value=""
-							disabled
-							?selected="${() => {
-								const current = read(props.value);
-								return current === undefined || current === "";
-							}}"
-						>${props.placeholder}</option>`
-			}
-			${runs().map((run) =>
-				run.group === undefined
-					? run.items.map(renderOption)
-					: html`<optgroup
-							data-slot="native-select-optgroup"
-							class="${optionClasses}"
-							label="${run.group}"
-						>${run.items.map(renderOption)}</optgroup>`,
-			)}
-		</select>
+		${select}
 		<svg
 			xmlns="http://www.w3.org/2000/svg"
+			width="24"
+			height="24"
 			viewBox="0 0 24 24"
 			fill="none"
 			stroke="currentColor"

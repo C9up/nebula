@@ -170,6 +170,11 @@ export function planUpdate(
 
 	const candidates: { name: string; reaches: Set<string> }[] = [];
 	for (const item of registry.items) {
+		// A primitive's file is in the tree whenever a component importing it
+		// is, so nothing tells a primitive the app added on its own from one a
+		// component brought. Suggesting it would add an item nobody asked for;
+		// its outdated file is listed apart instead.
+		if (item.layer === "primitives") continue;
 		if (!options.installed(item)) continue;
 		const rewritten = new Set(
 			resolveItems(registry, [item.name]).flatMap((entry) =>

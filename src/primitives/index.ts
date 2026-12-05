@@ -4,8 +4,8 @@
  * shadcn/ui is styling on top of Radix. Radix is React-only, so porting the
  * styling alone would leave every interactive component inert. These modules
  * are that missing half, written against Aurora's signals and DOM: focus
- * management, layer dismissal, placement, presence, roving focus, type-ahead
- * and controlled/uncontrolled state.
+ * management, layer dismissal, placement, presence, roving focus, type-ahead,
+ * virtualization and controlled/uncontrolled state.
  *
  * They are deliberately usable on their own. A component the registry does not
  * ship — an app's own combobox, a bespoke overlay — should be able to reach
@@ -93,3 +93,22 @@ export {
 	type TypeaheadOptions,
 	typeahead,
 } from "./typeahead.js";
+export {
+	fixedLayout,
+	type ScrollAlign,
+	type ScrollToIndexOptions,
+	type VirtualActive,
+	type VirtualActiveOptions,
+	type VirtualItem,
+	type VirtualKey,
+	type VirtualLayout,
+	type VirtualList,
+	type VirtualListOptions,
+	type VirtualOrientation,
+	type VirtualRange,
+	type VirtualSpacing,
+	variableLayout,
+	virtualActive,
+	virtualList,
+	visibleRange,
+} from "./virtualList.js";

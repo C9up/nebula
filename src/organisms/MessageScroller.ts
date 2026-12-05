@@ -25,7 +25,9 @@
  *   reply grows.
  * - **First measure.** Until the default position is applied (the end, by
  *   default), the root and the viewport carry `data-pending-scroll`, which
- *   the viewport's classes hide, so the log never flashes at the top.
+ *   the viewport's classes hide, so the log never flashes at the top. The
+ *   script sets it when the viewport mounts, never the server: a page whose
+ *   script is slow, blocked or broken still shows the conversation.
  * - **Prepend.** Items added above the first one keep the view where it was.
  * - **Edges.** `data-scrollable="start end"` says which way there is more to
  *   read; the button for a direction is active only then.
@@ -43,13 +45,18 @@
 import {
 	component,
 	createContext,
+	each,
+	effect,
 	html,
 	inject,
+	memo,
 	onMount,
 	onUnmount,
 	provide,
 	type ReadSignal,
 	signal,
+	type TemplateResult,
+	untrack,
 } from "@c9up/aurora";
 import { type ButtonVariants, buttonVariants } from "../atoms/Button.js";
 import { type Parts, type Slot, slot } from "../lib/children.js";
@@ -57,6 +64,11 @@ import { cn } from "../lib/cn.js";
 import { ArrowDownIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
+import {
+	type VirtualLayout,
+	type VirtualList,
+	virtualList,
+} from "../primitives/virtualList.js";
 
 export type MessageScrollerDefaultScrollPosition =
 	| "start"
@@ -119,6 +131,48 @@ type Mode =
 	| "settling-jump"
 	| "anchored-to-message";
 
+/** How many frames a jump into virtual messages keeps correcting its aim. */
+const SETTLE_FRAMES = 12;
+
+/**
+ * A `MessageScrollerItems` block: messages given as data, of which only those
+ * in view are built. The scroller reaches every one of them through it.
+ */
+interface MessageSource {
+	/** The block, once it is in the document. */
+	element(): HTMLElement | null;
+	count(): number;
+	indexOf(messageId: string): number;
+	idAt(index: number): string | undefined;
+	anchorAt(index: number): boolean;
+	/** Where every message sits inside the block, measured or estimated. */
+	layout(): VirtualLayout;
+	/** Rebuild the window after a scroll the list has not seen yet. */
+	refresh(): void;
+}
+
+/** What changed in a source, from one list of messages to the next. */
+interface SourceChange {
+	/** The messages added after the last one known before, in order. */
+	readonly appended: readonly string[];
+	/** Messages were added before the first one known before. */
+	readonly prepended: boolean;
+	/** None of the messages known before is left: a new conversation. */
+	readonly reset: boolean;
+}
+
+/** A message given as data, built or not. */
+interface VirtualTarget {
+	readonly kind: "virtual";
+	readonly source: MessageSource;
+	readonly messageId: string;
+}
+
+/** A message to scroll to: an item in the DOM, or one of a source's. */
+type Target = HTMLElement | VirtualTarget;
+
+const isVirtual = (target: Target): target is VirtualTarget => "kind" in target;
+
 interface MessageScrollerApi extends MessageScrollerCommands {
 	readonly rootId: string;
 	readonly viewportId: string;
@@ -129,6 +183,8 @@ interface MessageScrollerApi extends MessageScrollerCommands {
 	readonly autoscrolling: ReadSignal<boolean>;
 	readonly visibility: ReadSignal<MessageScrollerVisibilityState>;
 	setPreserveScrollOnPrepend(preserve: boolean): void;
+	/** The viewport is mounted: hide it until the default position applies. */
+	attach(): void;
 	handleContentChange(): void;
 	handleResize(): void;
 	syncAfterScroll(): void;
@@ -141,6 +197,14 @@ interface MessageScrollerApi extends MessageScrollerCommands {
 	observeVisibility(): void;
 	unobserveVisibility(): void;
 	measureSpacerGap(): void;
+	/** Where the first items open, for the window the server renders. */
+	readonly opensAtEnd: boolean;
+	/** Whether items added above keep the view where it was. */
+	preservesPrepend(): boolean;
+	/** A block of messages given as data; returns its removal. */
+	registerSource(source: MessageSource): () => void;
+	/** A source's messages changed; call once the DOM holds them. */
+	handleSourceChange(source: MessageSource, change: SourceChange): void;
 	dispose(): void;
 }
 
@@ -179,9 +243,15 @@ function itemsOf(
 ): HTMLElement[] {
 	return [...content.children].filter(
 		(child): child is HTMLElement =>
-			child instanceof HTMLElement && child !== spacer,
+			child instanceof HTMLElement &&
+			child !== spacer &&
+			!child.hasAttribute("data-message-scroller-announcer"),
 	);
 }
+
+/** A block of messages given as data, rather than one item. */
+const isBlock = (element: HTMLElement): boolean =>
+	element.hasAttribute("data-message-scroller-items");
 
 function pixels(value: string): number {
 	const parsed = Number.parseFloat(value);
@@ -263,24 +333,27 @@ function createMessageScroller(
 	const contentId = uid("message-scroller-content");
 	const spacerId = uid("message-scroller-spacer");
 
-	const pending = signal(
-		defaultPosition === "end" || defaultPosition === "last-anchor",
-	);
+	// Hidden only once the script is there to show it again: false on the
+	// server and in the HTML it renders, set by `attach()` on mount.
+	const pending = signal(false);
+	let waiting = defaultPosition === "end" || defaultPosition === "last-anchor";
 	const scrollable = signal<MessageScrollerScrollable>(NOWHERE);
 	const autoscrolling = signal(false);
 	const visibility = signal<MessageScrollerVisibilityState>(NOTHING_VISIBLE);
 
 	let mode: Mode = autoScroll ? "following-bottom" : "free-scrolling";
 	let defaultApplied = false;
+	/** Every message: the items in the DOM and those of the sources. */
 	let itemCount = 0;
+	/** The items in the DOM, blocks of messages left out. */
+	let domCount = 0;
 	let firstItem: HTMLElement | null = null;
 	let lastScrollTop = 0;
-	let streamingTurn: HTMLElement | null = null;
+	let streamingTurn: Target | null = null;
 	let spacerHeight = 0;
 	let spacerGap = 0;
 	let preserveOnPrepend = true;
-	let prependRestore: { element: HTMLElement; viewportTop: number } | null =
-		null;
+	let prependRestore: { target: Target; viewportTop: number } | null = null;
 	let pendingMessage: {
 		messageId: string;
 		options: MessageScrollerScrollOptions | undefined;
@@ -296,15 +369,127 @@ function createMessageScroller(
 	const messages = new Map<string, HTMLElement>();
 	const visibleIds = new Set<string>();
 	const handledAnchors = new WeakSet<HTMLElement>();
+	const sources = new Set<MessageSource>();
+	/** A jump into virtual messages, aimed again while they get measured. */
+	let settling: (() => void) | null = null;
+	let settleFrames = 0;
+	let settleFrame: number | null = null;
 
 	const byId = (id: string): HTMLElement | null => document.getElementById(id);
 	const viewport = (): HTMLElement | null => byId(viewportId);
 	const content = (): HTMLElement | null => byId(contentId);
 	const spacer = (): HTMLElement | null => byId(spacerId);
 
+	function virtualTotal(): number {
+		let total = 0;
+		for (const source of sources) total += source.count();
+		return total;
+	}
+
+	const sourceOf = (element: HTMLElement): MessageSource | undefined =>
+		[...sources].find((source) => source.element() === element);
+
+	/**
+	 * A message's top, in the viewport's scroll coordinates, and its height:
+	 * read from the DOM for an item, from the layout for a message given as
+	 * data — built or not. `null` once it has left the log.
+	 */
+	function boxOf(
+		target: Target,
+		box: HTMLElement,
+	): { top: number; height: number } | null {
+		if (!isVirtual(target)) {
+			if (!target.isConnected || !content()?.contains(target)) return null;
+			return {
+				top: offsetIn(target, box),
+				height: target.getBoundingClientRect().height,
+			};
+		}
+		const block = target.source.element();
+		const index = target.source.indexOf(target.messageId);
+		if (block === null || !block.isConnected || index === -1) return null;
+		const layout = target.source.layout();
+		return {
+			top: offsetIn(block, box) + layout.startOf(index),
+			height: layout.sizeOf(index),
+		};
+	}
+
+	/** A message's top relative to the viewport's top, on screen. */
+	function screenTop(target: Target, box: HTMLElement): number | null {
+		const where = boxOf(target, box);
+		return where === null ? null : where.top - box.scrollTop;
+	}
+
+	const virtualTarget = (
+		source: MessageSource,
+		messageId: string,
+	): VirtualTarget => ({ kind: "virtual", source, messageId });
+
+	/** A message by its id: an item in the DOM first, then the sources'. */
+	function findMessage(messageId: string): Target | undefined {
+		const element = messages.get(messageId);
+		if (element !== undefined) return element;
+		for (const source of sources) {
+			if (source.indexOf(messageId) !== -1) {
+				return virtualTarget(source, messageId);
+			}
+		}
+		return undefined;
+	}
+
+	/** The sources rebuild their windows on a scroll written here. */
+	function refreshSources(): void {
+		for (const source of sources) source.refresh();
+	}
+
+	/**
+	 * Aim a jump again for a few frames. A message given as data is placed at
+	 * its estimated height until it is built and measured, and so are those
+	 * around it: the aim moves as they are. A reader's own scroll ends it.
+	 */
+	function keepSettling(aim: (() => void) | null): void {
+		settling = aim;
+		settleFrames = 0;
+		if (
+			aim === null ||
+			sources.size === 0 ||
+			settleFrame !== null ||
+			typeof requestAnimationFrame === "undefined"
+		) {
+			return;
+		}
+		settleFrame = requestAnimationFrame(settleStep);
+	}
+
+	function settleStep(): void {
+		settleFrame = null;
+		const aim = settling;
+		if (aim === null) return;
+		aim();
+		settleFrames += 1;
+		if (settleFrames >= SETTLE_FRAMES) settling = null;
+		else settleFrame = requestAnimationFrame(settleStep);
+	}
+
+	/** Scroll to `top` at once, if it is not there already. */
+	function nudge(top: number): void {
+		const box = viewport();
+		if (box === null) return;
+		const target = Math.max(0, top);
+		if (Math.abs(box.scrollTop - target) <= 1) return;
+		box.scrollTop = target;
+		refreshSources();
+	}
+
+	function settle(): void {
+		waiting = false;
+		pending(false);
+	}
+
 	function markDefaultApplied(): void {
 		defaultApplied = true;
-		pending(false);
+		settle();
 	}
 
 	function measure(): MessageScrollerScrollable {
@@ -368,6 +553,14 @@ function createMessageScroller(
 		const ids: string[] = [];
 		let anchor: string | null = null;
 		for (const item of itemsOf(list, spacer())) {
+			const source = isBlock(item) ? sourceOf(item) : undefined;
+			if (source !== undefined) {
+				// Read from the layout: most of these messages are not built.
+				const seen = visibleInSource(source, item, box, line - rect.top);
+				ids.push(...seen.ids);
+				if (seen.anchor !== null) anchor = seen.anchor;
+				continue;
+			}
 			const id = item.dataset.messageId;
 			if (id === undefined || id === "") continue;
 			const anchored = isAnchor(item);
@@ -382,6 +575,40 @@ function createMessageScroller(
 		return ids.length === 0 && anchor === null
 			? NOTHING_VISIBLE
 			: { currentAnchorId: anchor, visibleMessageIds: ids };
+	}
+
+	/**
+	 * The messages of a source between the line (`line` px under the
+	 * viewport's top) and the viewport's bottom, and its last anchor whose
+	 * top has passed the line.
+	 */
+	function visibleInSource(
+		source: MessageSource,
+		block: HTMLElement,
+		box: HTMLElement,
+		line: number,
+	): { ids: string[]; anchor: string | null } {
+		const layout = source.layout();
+		const ids: string[] = [];
+		if (layout.count === 0) return { ids, anchor: null };
+		// In the block's own coordinates.
+		const origin = offsetIn(block, box);
+		const from = box.scrollTop + line - origin;
+		const to = box.scrollTop + box.clientHeight - origin;
+		for (let index = layout.indexAt(from); index < layout.count; index++) {
+			const start = layout.startOf(index);
+			if (start >= to) break;
+			const id = source.idAt(index);
+			if (id !== undefined && start + layout.sizeOf(index) > from) ids.push(id);
+		}
+		let anchor: string | null = null;
+		for (let index = layout.indexAt(from + EPSILON); index >= 0; index--) {
+			if (layout.startOf(index) > from + EPSILON) continue;
+			if (!source.anchorAt(index)) continue;
+			anchor = source.idAt(index) ?? null;
+			break;
+		}
+		return { ids, anchor };
 	}
 
 	function scheduleVisibilitySync(): void {
@@ -449,6 +676,9 @@ function createMessageScroller(
 		}
 		if (how.autoscroll === true) setAutoscrolling(true);
 		box.scrollTo({ top: target, behavior: how.behavior ?? "auto" });
+		// An instant scroll is there already: the messages given as data build
+		// the window it reaches now, not a frame later on the scroll event.
+		if (how.behavior !== "smooth") refreshSources();
 		scheduleStateCommit();
 	}
 
@@ -456,6 +686,7 @@ function createMessageScroller(
 		scrollOptions: MessageScrollerScrollOptions = {},
 	): boolean {
 		if (viewport() === null) return false;
+		keepSettling(null);
 		setSpacer(0);
 		streamingTurn = null;
 		mode = "free-scrolling";
@@ -476,18 +707,26 @@ function createMessageScroller(
 			behavior: scrollOptions.behavior,
 			autoscroll: true,
 		});
+		keepSettling(
+			scrollOptions.behavior === "smooth"
+				? null
+				: () => {
+						const now = viewport();
+						if (now !== null) nudge(now.scrollHeight - now.clientHeight);
+					},
+		);
 		scheduleVisibilitySync();
 		return true;
 	}
 
 	function targetTop(
-		element: HTMLElement,
+		where: { top: number; height: number },
 		box: HTMLElement,
 		align: MessageScrollerScrollAlign,
 		extra: number,
 	): number {
-		const offset = offsetIn(element, box);
-		const height = element.getBoundingClientRect().height;
+		const offset = where.top;
+		const height = where.height;
 		const list = spacer()?.parentElement;
 		const padding = list ? paddingOf(list) : { start: 0, end: 0 };
 		if (align === "center") {
@@ -510,21 +749,44 @@ function createMessageScroller(
 	}
 
 	function scrollToElement(
-		element: HTMLElement,
+		target: Target,
 		scrollOptions: MessageScrollerScrollOptions = {},
 		keepPreviousPeek = false,
 	): boolean {
 		const list = content();
 		const box = viewport();
-		if (list === null || box === null || !list.contains(element)) return false;
+		const where = box === null ? null : boxOf(target, box);
+		if (list === null || box === null || where === null) return false;
 		const extra =
 			(scrollOptions.scrollMargin ?? margin) + (keepPreviousPeek ? peek : 0);
-		const top = targetTop(element, box, scrollOptions.align ?? "start", extra);
+		const align = scrollOptions.align ?? "start";
+		const top = targetTop(where, box, align, extra);
 		setSpacer(top + box.clientHeight - contentBottom(list, spacer(), box));
-		prependRestore = { element, viewportTop: topIn(element, box) };
+		prependRestore = { target, viewportTop: where.top - box.scrollTop };
 		mode = keepPreviousPeek ? "anchored-to-message" : "settling-jump";
-		streamingTurn = keepPreviousPeek ? element : null;
+		streamingTurn = keepPreviousPeek ? target : null;
 		scrollViewport(top, { behavior: scrollOptions.behavior });
+		// An anchored turn is aimed again on every resize (`reanchor`); a jump
+		// to a message given as data, while the messages around it get measured.
+		keepSettling(
+			keepPreviousPeek ||
+				!isVirtual(target) ||
+				scrollOptions.behavior === "smooth"
+				? null
+				: () => {
+						const now = viewport();
+						const place = now === null ? null : boxOf(target, now);
+						if (now === null || place === null || mode !== "settling-jump") {
+							settling = null;
+							return;
+						}
+						const aim = targetTop(place, now, align, extra);
+						setSpacer(
+							aim + now.clientHeight - contentBottom(list, spacer(), now),
+						);
+						nudge(aim);
+					},
+		);
 		scheduleVisibilitySync();
 		return true;
 	}
@@ -532,19 +794,20 @@ function createMessageScroller(
 	/** Keep the anchored turn in place while the reply under it grows. */
 	function reanchor(): boolean {
 		const turn = streamingTurn;
-		if (turn === null || !turn.isConnected || mode !== "anchored-to-message") {
+		const box = viewport();
+		if (
+			turn === null ||
+			box === null ||
+			boxOf(turn, box) === null ||
+			mode !== "anchored-to-message"
+		) {
 			return false;
 		}
 		// NAMED DEVIATION — a viewport without a height of its own grows with
 		// its content, spacer included, and the primitive re-anchoring there
 		// grows the spacer on every resize, without end. Once nothing scrolls,
 		// the spacer only makes the viewport taller: drop it and stop anchoring.
-		const box = viewport();
-		if (
-			box !== null &&
-			spacerHeight > 0 &&
-			box.scrollHeight <= box.clientHeight + EPSILON
-		) {
+		if (spacerHeight > 0 && box.scrollHeight <= box.clientHeight + EPSILON) {
 			setSpacer(0);
 			streamingTurn = null;
 			mode = "free-scrolling";
@@ -557,10 +820,10 @@ function createMessageScroller(
 		messageId: string,
 		scrollOptions?: MessageScrollerScrollOptions,
 	): boolean {
-		const element = messages.get(messageId);
-		if (element !== undefined) {
+		const target = findMessage(messageId);
+		if (target !== undefined) {
 			markDefaultApplied();
-			pendingMessage = scrollToElement(element, scrollOptions)
+			pendingMessage = scrollToElement(target, scrollOptions)
 				? null
 				: { messageId, options: scrollOptions };
 			return true;
@@ -576,8 +839,8 @@ function createMessageScroller(
 	function flushPendingMessage(): boolean {
 		const waiting = pendingMessage;
 		if (waiting === null) return false;
-		const element = messages.get(waiting.messageId);
-		if (element === undefined || !scrollToElement(element, waiting.options)) {
+		const target = findMessage(waiting.messageId);
+		if (target === undefined || !scrollToElement(target, waiting.options)) {
 			return false;
 		}
 		pendingMessage = null;
@@ -588,13 +851,14 @@ function createMessageScroller(
 	function restorePrepend(): boolean {
 		const restore = prependRestore;
 		const box = viewport();
-		if (restore === null || box === null || !restore.element.isConnected) {
-			return false;
-		}
-		const delta = topIn(restore.element, box) - restore.viewportTop;
+		const now =
+			box === null || restore === null ? null : screenTop(restore.target, box);
+		if (restore === null || box === null || now === null) return false;
+		const delta = now - restore.viewportTop;
 		if (Math.abs(delta) <= EPSILON) return false;
 		box.scrollTop += delta;
-		restore.viewportTop = topIn(restore.element, box);
+		refreshSources();
+		restore.viewportTop = screenTop(restore.target, box) ?? restore.viewportTop;
 		scheduleStateCommit();
 		scheduleVisibilitySync();
 		return true;
@@ -609,15 +873,17 @@ function createMessageScroller(
 			return;
 		}
 		const rect = box.getBoundingClientRect();
+		// The messages given as data hold their own place: their list anchors
+		// what the reader looks at by key.
 		const first = itemsOf(list, spacer()).find((item) => {
-			if (!item.dataset.messageId) return false;
+			if (!item.dataset.messageId || isBlock(item)) return false;
 			const itemRect = item.getBoundingClientRect();
 			return itemRect.bottom > rect.top && itemRect.top < rect.bottom;
 		});
 		prependRestore =
 			first === undefined
 				? null
-				: { element: first, viewportTop: topIn(first, box) };
+				: { target: first, viewportTop: topIn(first, box) };
 	}
 
 	function applyDefaultPosition(): boolean {
@@ -626,14 +892,19 @@ function createMessageScroller(
 		if (defaultPosition === "last-anchor") {
 			const list = content();
 			const box = viewport();
-			const items = list === null ? [] : itemsOf(list, spacer());
-			const last = [...items].reverse().find((item) => isAnchor(item));
-			if (list === null || box === null || last === undefined) {
+			const last = list === null ? undefined : lastAnchor(list);
+			const where =
+				box === null || last === undefined ? null : boxOf(last, box);
+			if (
+				list === null ||
+				box === null ||
+				last === undefined ||
+				where === null
+			) {
 				done = scrollToEnd({ behavior: "auto" });
 			} else {
 				done =
-					contentBottom(list, spacer(), box) - offsetIn(last, box) <=
-					box.clientHeight
+					contentBottom(list, spacer(), box) - where.top <= box.clientHeight
 						? scrollToEnd({ behavior: "auto" })
 						: scrollToElement(last, { align: "start" }, true);
 			}
@@ -647,25 +918,49 @@ function createMessageScroller(
 		return done;
 	}
 
+	/** The last anchored message, the sources' included, in document order. */
+	function lastAnchor(list: HTMLElement): Target | undefined {
+		const items = itemsOf(list, spacer());
+		for (let at = items.length - 1; at >= 0; at--) {
+			const item = items[at];
+			if (item === undefined) continue;
+			const source = isBlock(item) ? sourceOf(item) : undefined;
+			if (source === undefined) {
+				if (isAnchor(item)) return item;
+				continue;
+			}
+			for (let index = source.count() - 1; index >= 0; index--) {
+				const id = source.idAt(index);
+				if (id !== undefined && source.anchorAt(index)) {
+					return virtualTarget(source, id);
+				}
+			}
+		}
+		return undefined;
+	}
+
 	function handleContentChange(): void {
 		const list = content();
 		if (list === null) return;
-		const items = itemsOf(list, spacer());
+		// The blocks of messages given as data report their own changes.
+		const items = itemsOf(list, spacer()).filter((item) => !isBlock(item));
 		const before = itemCount;
+		const domBefore = domCount;
 		const previousFirst = firstItem;
-		itemCount = items.length;
+		domCount = items.length;
+		itemCount = domCount + virtualTotal();
 		firstItem = items[0] ?? null;
 		react();
 		recordFirstVisible();
 		// No items yet: nothing to wait for before showing the viewport.
-		if (!defaultApplied && itemCount === 0) pending(false);
+		if (!defaultApplied && itemCount === 0) settle();
 
 		function react(): void {
 			if (flushPendingMessage()) return;
 			if (before === 0) {
 				if (
 					applyDefaultPosition() ||
-					(items.length > 0 && autoScroll && scrollToEnd({ behavior: "auto" }))
+					(itemCount > 0 && autoScroll && scrollToEnd({ behavior: "auto" }))
 				) {
 					return;
 				}
@@ -679,8 +974,8 @@ function createMessageScroller(
 				restorePrepend();
 				return;
 			}
-			if (items.length > before) {
-				const fresh = items.slice(before);
+			if (items.length > domBefore) {
+				const fresh = items.slice(domBefore);
 				const anchor = fresh.find((item) => isAnchor(item));
 				if (anchor !== undefined) {
 					const anchors = fresh.filter((item) => isAnchor(item)).length;
@@ -693,7 +988,7 @@ function createMessageScroller(
 					return;
 				}
 			}
-			if (items.length === before) {
+			if (items.length === domBefore) {
 				const anchor = items.find(
 					(item) => isAnchor(item) && !handledAnchors.has(item),
 				);
@@ -710,6 +1005,55 @@ function createMessageScroller(
 				scheduleVisibilitySync();
 			}
 		}
+	}
+
+	/**
+	 * A source's messages changed, as `handleContentChange` for the items in
+	 * the DOM. Messages added at its head need nothing here: its list holds
+	 * the message the reader looks at by key.
+	 */
+	function handleSourceChange(
+		source: MessageSource,
+		change: SourceChange,
+	): void {
+		if (!sources.has(source)) return;
+		const before = itemCount;
+		itemCount = domCount + virtualTotal();
+		if (flushPendingMessage()) return;
+		if (before === 0 || change.reset) {
+			if (change.reset) defaultApplied = false;
+			if (
+				!applyDefaultPosition() &&
+				!(itemCount > 0 && autoScroll && scrollToEnd({ behavior: "auto" }))
+			) {
+				commitScrollState();
+				scheduleVisibilitySync();
+			}
+			if (!defaultApplied && itemCount === 0) settle();
+			return;
+		}
+		const anchors = change.appended.filter((id) =>
+			source.anchorAt(source.indexOf(id)),
+		);
+		const first = anchors[0];
+		if (first !== undefined) {
+			if (autoScroll && mode === "following-bottom" && anchors.length > 1) {
+				scrollToEnd({ behavior: "auto" });
+				return;
+			}
+			scrollToElement(virtualTarget(source, first), { align: "start" }, true);
+			return;
+		}
+		if (
+			change.appended.length > 0 &&
+			mode === "following-bottom" &&
+			autoScroll
+		) {
+			scrollToEnd({ behavior: "auto" });
+			return;
+		}
+		commitScrollState();
+		scheduleVisibilitySync();
 	}
 
 	function handleResize(): void {
@@ -792,6 +1136,9 @@ function createMessageScroller(
 		setPreserveScrollOnPrepend(preserve) {
 			preserveOnPrepend = preserve;
 		},
+		attach() {
+			if (waiting) pending(true);
+		},
 		handleContentChange,
 		handleResize,
 		syncAfterScroll() {
@@ -800,6 +1147,7 @@ function createMessageScroller(
 			recordFirstVisible();
 		},
 		userScrollIntent() {
+			settling = null;
 			if (
 				mode === "following-bottom" ||
 				mode === "anchored-to-message" ||
@@ -832,7 +1180,13 @@ function createMessageScroller(
 		observeVisibility,
 		unobserveVisibility,
 		dispose() {
-			for (const frame of [stateFrame, visibilityFrame, pendingFrame]) {
+			settling = null;
+			for (const frame of [
+				stateFrame,
+				visibilityFrame,
+				pendingFrame,
+				settleFrame,
+			]) {
 				if (frame !== null) cancelAnimationFrame(frame);
 			}
 			if (autoscrollTimer !== null) clearTimeout(autoscrollTimer);
@@ -842,6 +1196,26 @@ function createMessageScroller(
 			// The spacer's negative margin cancels the content's gap above it.
 			spacerGap = gapOf(spacer()?.parentElement ?? null);
 		},
+		opensAtEnd: defaultPosition !== "start",
+		preservesPrepend: () => preserveOnPrepend,
+		registerSource(source) {
+			// Counted by the next change: the content's, when the block mounts.
+			sources.add(source);
+			return () => {
+				sources.delete(source);
+				if (streamingTurn !== null && isVirtual(streamingTurn)) {
+					if (streamingTurn.source === source) streamingTurn = null;
+				}
+				if (
+					prependRestore !== null &&
+					isVirtual(prependRestore.target) &&
+					prependRestore.target.source === source
+				) {
+					prependRestore = null;
+				}
+			};
+		},
+		handleSourceChange,
 	};
 }
 
@@ -917,6 +1291,7 @@ export const MessageScrollerViewport = component<MessageScrollerViewportProps>(
 		let observer: ResizeObserver | undefined;
 		let frame = 0;
 		onMount(() => {
+			api.attach();
 			const element = document.getElementById(api.viewportId);
 			if (element === null || typeof ResizeObserver !== "function") return;
 			observer = new ResizeObserver(() => {
@@ -1052,6 +1427,268 @@ export const MessageScrollerItem = component<MessageScrollerItemProps>(
 		>${slot(props.children)}</div>`;
 	},
 );
+
+export interface MessageScrollerItemsProps<T> {
+	/** The messages, oldest first. */
+	items: Reactive<readonly T[]>;
+	/**
+	 * Each message's id: the key of its row, and the name `scrollToMessage`
+	 * and the visibility state know it by.
+	 */
+	messageId: (item: T) => string;
+	/**
+	 * Scroll this message to the top when it is added — the user's own turn —
+	 * rather than following the end. Default: none.
+	 */
+	scrollAnchor?: (item: T) => boolean;
+	/**
+	 * Builds a message's turn. It gets accessors, as `each` gives them: the
+	 * row is built once and follows its message as it changes — a reply that
+	 * streams in.
+	 */
+	render: (item: () => T, index: () => number) => Slot;
+	/**
+	 * The text read out when the message is added. Default: the text of its
+	 * row, when it is built — a message added far below the reader is not.
+	 */
+	textValue?: (item: T) => string;
+	/** A message's height until it is measured, in px. Default `160`. */
+	estimateSize?: number;
+	/** Messages built beyond each edge of the viewport. Default `3`. */
+	overscan?: number;
+	/** Merged into each message's row classes. */
+	itemClass?: Reactive<string>;
+	/** Merged into the block's classes. */
+	class?: Reactive<string>;
+}
+
+/** The viewport the first window assumes, on the server and on the client. */
+const ITEMS_VIEWPORT = 960;
+/** `MessageScrollerContent`'s own gap (`gap-6`), until the CSS is read. */
+const ITEMS_GAP = 24;
+
+interface ItemsData<T> {
+	readonly list: readonly T[];
+	readonly ids: readonly string[];
+	readonly index: ReadonlyMap<string, number>;
+}
+
+/**
+ * A long conversation, given as data, inside `MessageScrollerContent`: only
+ * the messages in view are built, each measured once built.
+ *
+ * The scroller reaches every message, built or not: it opens at the end,
+ * follows a reply that grows while the reader is at the end, scrolls a new
+ * anchored turn to the top, finds a message by its id, and counts the
+ * messages on screen. A reader who scrolled up keeps the message they read
+ * when messages arrive below or the history loads above.
+ *
+ * Generic, as `SelectItems`, and so a plain function around a component.
+ */
+export function MessageScrollerItems<T>(
+	props: MessageScrollerItemsProps<T>,
+): TemplateResult {
+	const api = useContext("MessageScrollerItems");
+
+	// Derived on demand and kept while the list is the same.
+	let cache: ItemsData<T> | undefined;
+	function data(): ItemsData<T> {
+		const list = read(props.items);
+		if (cache !== undefined && cache.list === list) return cache;
+		const ids = list.map((item) => props.messageId(item));
+		const index = new Map<string, number>();
+		ids.forEach((id, at) => {
+			index.set(id, at);
+		});
+		cache = { list, ids, index };
+		return cache;
+	}
+	const anchored = (item: T | undefined): boolean =>
+		item !== undefined && props.scrollAnchor?.(item) === true;
+
+	const block = component(() => {
+		const blockId = uid("message-scroller-items");
+		const announcerId = uid("message-scroller-announcer");
+		let element: HTMLElement | null = null;
+		const container = (): HTMLElement | null => {
+			if (element === null || !element.isConnected) {
+				element = document.getElementById(blockId);
+			}
+			return element;
+		};
+		let gap = ITEMS_GAP;
+		const estimate = props.estimateSize ?? 160;
+
+		// The first window, the same on the server and on the client so that
+		// hydration adopts it: the last messages when the log opens at the end.
+		const opening = untrack(() => data().ids.length);
+		const initialOffset = api.opensAtEnd
+			? Math.max(0, opening * (estimate + gap) - gap - ITEMS_VIEWPORT)
+			: 0;
+
+		const windowed: VirtualList = virtualList({
+			container,
+			scrollElement: () => document.getElementById(api.viewportId),
+			count: () => data().ids.length,
+			size: estimate,
+			measure: true,
+			gap: () => gap,
+			overscan: props.overscan ?? 3,
+			getKey: (index) => data().ids[index] ?? index,
+			initialViewport: ITEMS_VIEWPORT,
+			initialOffset,
+			anchorAtStart: api.preservesPrepend(),
+		});
+
+		const source: MessageSource = {
+			element: container,
+			count: () => untrack(() => data().ids.length),
+			indexOf: (id) => untrack(() => data().index.get(id) ?? -1),
+			idAt: (index) => untrack(() => data().ids[index]),
+			anchorAt: (index) => untrack(() => anchored(data().list[index])),
+			layout: () => windowed.layout(),
+			refresh: () => windowed.refresh(),
+		};
+		const unregister = api.registerSource(source);
+
+		// What changed from one list to the next, told to the scroller once the
+		// DOM holds it — as a MutationObserver reports the items in the DOM.
+		let known = new Set(untrack(() => data().ids));
+		let disposed = false;
+		effect(() => {
+			const { ids, list } = data();
+			untrack(() => {
+				const before = known;
+				known = new Set(ids);
+				let tail = ids.length;
+				while (tail > 0 && !before.has(ids[tail - 1] ?? "")) tail -= 1;
+				const appended = ids.slice(tail);
+				const firstBefore = ids.findIndex((id) => before.has(id));
+				const change: SourceChange = {
+					appended,
+					prepended: firstBefore > 0,
+					reset: before.size > 0 && firstBefore === -1 && ids.length > 0,
+				};
+				const grew =
+					appended.length > 0 || change.prepended || before.size !== ids.length;
+				if (!grew) return;
+				const spoken =
+					before.size > 0 && !change.reset
+						? appended.map((id) => list[data().index.get(id) ?? -1])
+						: [];
+				queueMicrotask(() => {
+					if (disposed) return;
+					api.handleSourceChange(source, change);
+					announce(spoken, appended);
+				});
+			});
+		});
+
+		/**
+		 * The rows sit inside `aria-live="off"`: the window builds and drops
+		 * them as the reader scrolls, which must not be read out as messages
+		 * arriving. The messages that do arrive are read out here instead.
+		 */
+		function announce(
+			items: readonly (T | undefined)[],
+			ids: readonly string[],
+		): void {
+			const announcer = document.getElementById(announcerId);
+			if (announcer === null || items.length === 0) return;
+			const texts: string[] = [];
+			items.forEach((item, at) => {
+				const text =
+					item !== undefined && props.textValue !== undefined
+						? props.textValue(item)
+						: builtText(ids[at]);
+				if (text !== undefined && text.trim() !== "") texts.push(text);
+			});
+			if (texts.length === 0) return;
+			announcer.replaceChildren(
+				...texts.map((text) => {
+					const line = document.createElement("p");
+					line.textContent = text;
+					return line;
+				}),
+			);
+		}
+
+		function builtText(id: string | undefined): string | undefined {
+			if (id === undefined) return undefined;
+			for (const row of container()?.querySelectorAll<HTMLElement>(
+				"[data-message-id]",
+			) ?? []) {
+				if (row.dataset.messageId === id) return row.textContent ?? undefined;
+			}
+			return undefined;
+		}
+
+		onMount(() => {
+			// The block inherits the content's gap: read it, then the window.
+			const own = container();
+			if (own !== null) gap = gapOf(own);
+			windowed.attach();
+		});
+		onUnmount(() => {
+			disposed = true;
+			unregister();
+			windowed.destroy();
+		});
+
+		const built = memo((): readonly { id: string; item: T }[] => {
+			const { list, ids } = data();
+			const out: { id: string; item: T }[] = [];
+			for (const entry of windowed.items()) {
+				const item = list[entry.index];
+				const id = ids[entry.index];
+				if (item !== undefined && id !== undefined) out.push({ id, item });
+			}
+			return out;
+		});
+		const first = memo(() => windowed.items()[0]?.index ?? 0);
+		// The flex gap stands between a spacer and the first or last row.
+		const above = memo(() => {
+			const head = windowed.items()[0];
+			return head === undefined || head.index === 0
+				? 0
+				: Math.max(0, head.start - gap);
+		});
+		const below = memo(() => {
+			const last = windowed.items().at(-1);
+			if (last === undefined || last.index >= data().ids.length - 1) return 0;
+			return Math.max(0, windowed.totalSize() - last.start - last.size - gap);
+		});
+		const spacer = (size: () => number) =>
+			html`<div aria-hidden="true" data-message-scroller-gap="" .style="${() => `height:${size()}px`}"></div>`;
+
+		return html`<div
+			data-slot="message-scroller-items"
+			data-message-scroller-items=""
+			id="${blockId}"
+			aria-live="off"
+			class="${() => cn("flex min-w-0 shrink-0 flex-col [gap:inherit]", read(props.class))}"
+		>${() => (above() > 0 ? spacer(above) : null)}${each(
+			built,
+			(row) => row.id,
+			(row, position) => {
+				const index = () => first() + position();
+				return html`<div
+					data-slot="message-scroller-item"
+					data-index="${index}"
+					data-message-id="${() => row().id}"
+					data-scroll-anchor="${() => (anchored(row().item) ? "true" : "false")}"
+					class="${() => cn("min-w-0 shrink-0", read(props.itemClass))}"
+				>${slot(props.render(() => row().item, index))}</div>`;
+			},
+		)}${() => (below() > 0 ? spacer(below) : null)}</div><div
+			id="${announcerId}"
+			data-message-scroller-announcer=""
+			class="sr-only"
+		></div>`;
+	});
+
+	return block();
+}
 
 export interface MessageScrollerButtonProps {
 	/** Which edge it scrolls to. Default `"end"`. */

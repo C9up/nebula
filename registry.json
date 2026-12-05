@@ -406,7 +406,8 @@
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
         "primitives/portal.ts",
-        "primitives/presence.ts"
+        "primitives/presence.ts",
+        "primitives/virtualList.ts"
       ],
       "dependencies": [
         "button",
@@ -424,7 +425,8 @@
         "lib/icons.ts",
         "lib/id.ts",
         "lib/props.ts",
-        "organisms/Command.ts"
+        "organisms/Command.ts",
+        "primitives/virtualList.ts"
       ],
       "dependencies": [
         "input-group"
@@ -456,6 +458,37 @@
         "command",
         "dialog"
       ]
+    },
+    {
+      "name": "commit-graph",
+      "title": "CommitGraph",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/column.ts",
+        "lib/commitLayout.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/CommitGraph.ts",
+        "primitives/virtualList.ts"
+      ],
+      "dependencies": [
+        "commit-graph-cell",
+        "ref-badge"
+      ]
+    },
+    {
+      "name": "commit-graph-cell",
+      "title": "CommitGraphCell",
+      "layer": "molecules",
+      "files": [
+        "lib/cn.ts",
+        "lib/commitLayout.ts",
+        "lib/props.ts",
+        "molecules/CommitGraphCell.ts"
+      ],
+      "dependencies": []
     },
     {
       "name": "confirmation",
@@ -515,6 +548,16 @@
       "dependencies": []
     },
     {
+      "name": "controllable",
+      "title": "controllable",
+      "layer": "primitives",
+      "files": [
+        "lib/props.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": []
+    },
+    {
       "name": "conversation",
       "title": "Conversation",
       "layer": "organisms",
@@ -538,9 +581,12 @@
       "files": [
         "lib/children.ts",
         "lib/cn.ts",
+        "lib/column.ts",
         "lib/icons.ts",
+        "lib/id.ts",
         "lib/props.ts",
-        "organisms/DataTable.ts"
+        "organisms/DataTable.ts",
+        "primitives/virtualList.ts"
       ],
       "dependencies": [
         "button",
@@ -639,6 +685,15 @@
         "lib/children.ts",
         "lib/props.ts",
         "primitives/direction.ts"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "dismissable",
+      "title": "dismissable",
+      "layer": "primitives",
+      "files": [
+        "primitives/dismissable.ts"
       ],
       "dependencies": []
     },
@@ -744,6 +799,51 @@
         "button",
         "collapsible"
       ]
+    },
+    {
+      "name": "floating",
+      "title": "floating",
+      "layer": "primitives",
+      "files": [
+        "primitives/direction.ts",
+        "primitives/floating.ts"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "floating-surface",
+      "title": "floatingSurface",
+      "layer": "primitives",
+      "files": [
+        "primitives/direction.ts",
+        "primitives/dismissable.ts",
+        "primitives/floating.ts",
+        "primitives/floatingSurface.ts",
+        "primitives/focusTrap.ts",
+        "primitives/focusable.ts",
+        "primitives/portal.ts",
+        "primitives/presence.ts"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "focus-trap",
+      "title": "focusTrap",
+      "layer": "primitives",
+      "files": [
+        "primitives/focusTrap.ts",
+        "primitives/focusable.ts"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "focusable",
+      "title": "focusable",
+      "layer": "primitives",
+      "files": [
+        "primitives/focusable.ts"
+      ],
+      "dependencies": []
     },
     {
       "name": "form",
@@ -926,6 +1026,49 @@
       "dependencies": []
     },
     {
+      "name": "menu",
+      "title": "menu",
+      "layer": "primitives",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "primitives/direction.ts",
+        "primitives/dismissable.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/menu.ts",
+        "primitives/portal.ts",
+        "primitives/rovingFocus.ts",
+        "primitives/typeahead.ts"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "menu-parts",
+      "title": "menuParts",
+      "layer": "primitives",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "primitives/direction.ts",
+        "primitives/dismissable.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/menu.ts",
+        "primitives/menuParts.ts",
+        "primitives/portal.ts",
+        "primitives/rovingFocus.ts",
+        "primitives/typeahead.ts"
+      ],
+      "dependencies": []
+    },
+    {
       "name": "menubar",
       "title": "Menubar",
       "layer": "organisms",
@@ -977,11 +1120,27 @@
         "lib/icons.ts",
         "lib/id.ts",
         "lib/props.ts",
-        "organisms/MessageScroller.ts"
+        "organisms/MessageScroller.ts",
+        "primitives/virtualList.ts"
       ],
       "dependencies": [
         "button"
       ]
+    },
+    {
+      "name": "modal-surface",
+      "title": "modalSurface",
+      "layer": "primitives",
+      "files": [
+        "primitives/dismissable.ts",
+        "primitives/focusTrap.ts",
+        "primitives/focusable.ts",
+        "primitives/modalSurface.ts",
+        "primitives/portal.ts",
+        "primitives/presence.ts",
+        "primitives/scrollLock.ts"
+      ],
+      "dependencies": []
     },
     {
       "name": "model-selector",
@@ -1143,6 +1302,24 @@
       "dependencies": []
     },
     {
+      "name": "portal",
+      "title": "portal",
+      "layer": "primitives",
+      "files": [
+        "primitives/portal.ts"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "presence",
+      "title": "presence",
+      "layer": "primitives",
+      "files": [
+        "primitives/presence.ts"
+      ],
+      "dependencies": []
+    },
+    {
       "name": "progress",
       "title": "Progress",
       "layer": "atoms",
@@ -1242,6 +1419,19 @@
       ]
     },
     {
+      "name": "ref-badge",
+      "title": "RefBadge",
+      "layer": "atoms",
+      "files": [
+        "atoms/RefBadge.ts",
+        "lib/cn.ts",
+        "lib/cva.ts",
+        "lib/icons.ts",
+        "lib/props.ts"
+      ],
+      "dependencies": []
+    },
+    {
       "name": "resizable",
       "title": "Resizable",
       "layer": "molecules",
@@ -1255,6 +1445,17 @@
       "dependencies": []
     },
     {
+      "name": "roving-focus",
+      "title": "rovingFocus",
+      "layer": "primitives",
+      "files": [
+        "primitives/direction.ts",
+        "primitives/focusable.ts",
+        "primitives/rovingFocus.ts"
+      ],
+      "dependencies": []
+    },
+    {
       "name": "scroll-area",
       "title": "ScrollArea",
       "layer": "atoms",
@@ -1263,6 +1464,15 @@
         "lib/children.ts",
         "lib/cn.ts",
         "lib/props.ts"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "scroll-lock",
+      "title": "scrollLock",
+      "layer": "primitives",
+      "files": [
+        "primitives/scrollLock.ts"
       ],
       "dependencies": []
     },
@@ -1285,7 +1495,8 @@
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
         "primitives/portal.ts",
-        "primitives/presence.ts"
+        "primitives/presence.ts",
+        "primitives/virtualList.ts"
       ],
       "dependencies": []
     },
@@ -1700,6 +1911,15 @@
       ]
     },
     {
+      "name": "typeahead",
+      "title": "typeahead",
+      "layer": "primitives",
+      "files": [
+        "primitives/typeahead.ts"
+      ],
+      "dependencies": []
+    },
+    {
       "name": "typography",
       "title": "Typography",
       "layer": "molecules",
@@ -1709,6 +1929,15 @@
         "lib/props.ts",
         "lib/styled.ts",
         "molecules/Typography.ts"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "virtual-list",
+      "title": "virtualList",
+      "layer": "primitives",
+      "files": [
+        "primitives/virtualList.ts"
       ],
       "dependencies": []
     },

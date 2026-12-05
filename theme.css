@@ -64,6 +64,19 @@
 	--chart-4: oklch(0.828 0.189 84.429);
 	--chart-5: oklch(0.769 0.188 70.08);
 
+	/*
+	 * The lanes of a commit graph, by lane, wrapping after the seventh. Mid
+	 * lightness and chroma, so the same seven read on a light and on a dark
+	 * background; override them under :root or .dark.
+	 */
+	--commit-lane-0: oklch(0.65 0.17 250);
+	--commit-lane-1: oklch(0.68 0.17 150);
+	--commit-lane-2: oklch(0.7 0.16 60);
+	--commit-lane-3: oklch(0.65 0.2 330);
+	--commit-lane-4: oklch(0.68 0.14 200);
+	--commit-lane-5: oklch(0.65 0.2 25);
+	--commit-lane-6: oklch(0.62 0.15 290);
+
 	--sidebar: oklch(0.985 0 0);
 	--sidebar-foreground: oklch(0.145 0 0);
 	--sidebar-primary: oklch(0.205 0 0);

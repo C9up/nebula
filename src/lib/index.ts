@@ -9,6 +9,14 @@
 
 export { type ClassValue, clsx, cn, twMerge } from "./cn.js";
 export {
+	type CommitEdge,
+	type CommitNode,
+	type CommitRow,
+	commitEdges,
+	laneCount,
+	layoutCommits,
+} from "./commitLayout.js";
+export {
 	type ClassOverrides,
 	type CompoundVariant,
 	cva,

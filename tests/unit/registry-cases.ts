@@ -116,6 +116,11 @@ export const cases: readonly Case[] = [
 		build: () => atoms.PasswordStrength({ password: "correct horse" }),
 	},
 	{
+		name: "ref-badge",
+		slot: "ref-badge",
+		build: () => atoms.RefBadge({ name: "main", head: true }),
+	},
+	{
 		name: "progress",
 		slot: "progress",
 		build: () => atoms.Progress({ value: 40 }),
@@ -243,6 +248,15 @@ export const cases: readonly Case[] = [
 		build: () =>
 			molecules.CodeBlock({
 				children: molecules.CodeBlockContent({ children: "const a = 1" }),
+			}),
+	},
+	{
+		name: "commit-graph-cell",
+		slot: "commit-graph-cell",
+		build: () =>
+			molecules.CommitGraphCell({
+				row: { lane: 0, before: [null], after: ["a"] },
+				parents: ["a"],
 			}),
 	},
 	{
@@ -511,6 +525,19 @@ export const cases: readonly Case[] = [
 		name: "combobox",
 		slot: "combobox",
 		build: () => organisms.Combobox({ options: OPTIONS }),
+	},
+	{
+		name: "commit-graph",
+		slot: "commit-graph",
+		build: () =>
+			organisms.CommitGraph({
+				rows: [
+					{ id: "b", parents: ["a"], summary: "Second" },
+					{ id: "a", parents: [], summary: "First" },
+				],
+				commit: (row: { id: string; parents: string[] }) => row,
+				columns: [{ key: "summary", header: "Message" }],
+			}),
 	},
 	{
 		name: "command",
@@ -1114,7 +1141,10 @@ export const cases: readonly Case[] = [
 	},
 ];
 
-/** The component names `registry.json` ships. */
+/**
+ * The component names `registry.json` ships. Primitives are items too, but
+ * behaviour without markup: there is nothing of theirs to mount.
+ */
 export async function registryNames(): Promise<string[]> {
 	const registry: unknown = (
 		await import("../../registry.json", { with: { type: "json" } })
@@ -1130,6 +1160,7 @@ function extractNames(registry: unknown): string[] {
 	for (const item of items) {
 		if (typeof item !== "object" || item === null) continue;
 		const name = Reflect.get(item, "name");
+		if (Reflect.get(item, "layer") === "primitives") continue;
 		if (typeof name === "string") names.push(name);
 	}
 	return names;

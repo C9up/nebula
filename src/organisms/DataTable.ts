@@ -7,13 +7,21 @@
  *
  * The scope line is drawn where the data does. Everything here operates on an
  * in-memory array: sorting compares values, filtering scans rows, paging
- * slices. That is the right answer up to a few thousand rows and the wrong one
- * beyond, where the work belongs on the server — so rather than growing a
- * half-server-side mode, the component stays client-side and honest about it.
+ * slices. Building only the rows in view, that holds tens of thousands of
+ * rows; beyond, loading them all is the cost, and the work belongs on the
+ * server — so rather than growing a half-server-side mode, the component stays client-side and honest about it.
  *
  * A generic function rather than `component<P>`: `component` needs a concrete
  * prop type, and `Row` has to stay open so `cell` receives the caller's own
  * row type instead of a record of unknowns.
+ *
+ * Without `pageSize` the table is virtual: it scrolls inside its own box and
+ * builds only the rows in view, through `primitives/virtualList.ts`. Two
+ * spacer rows hold the height of the rows above and below the window, so the
+ * rows stay real table rows in the flow — the columns line up as in any
+ * table, and the server's first window reads before the script runs. The
+ * table says how many rows it has with `aria-rowcount`, and each row where
+ * it stands with `aria-rowindex`.
  *
  * `aria-sort` on the sorted column is the part hand-rolled tables always miss.
  * The little chevron says which column is sorted to anyone who can see it; the
@@ -21,9 +29,12 @@
  */
 
 import {
+	component,
 	each,
 	html,
 	memo,
+	onMount,
+	onUnmount,
 	type ReadSignal,
 	signal,
 	type TemplateResult,
@@ -33,11 +44,13 @@ import { Checkbox } from "../atoms/Checkbox.js";
 import { Input } from "../atoms/Input.js";
 import type { Child } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
+import { type Column, cellOf, propertyOf } from "../lib/column.js";
 import {
 	ChevronDownIcon,
 	ChevronsUpDownIcon,
 	ChevronUpIcon,
 } from "../lib/icons.js";
+import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import {
 	Pagination,
@@ -59,6 +72,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "../molecules/Table.js";
+import { type VirtualList, virtualList } from "../primitives/virtualList.js";
 import {
 	DropdownMenu,
 	DropdownMenuCheckboxItem,
@@ -67,23 +81,7 @@ import {
 	DropdownMenuTrigger,
 } from "./DropdownMenu.js";
 
-export interface Column<Row> {
-	key: string;
-	header: Child;
-	/** Renders the cell. Defaults to the row's property of the same key. */
-	cell?: (row: Row) => Child;
-	sortable?: boolean;
-	/** What to compare when sorting. Defaults to the rendered property. */
-	sortValue?: (row: Row) => string | number;
-	/**
-	 * Listed in the columns menu, where it can be hidden. Default `false`.
-	 * The menu shows once a column is hideable.
-	 */
-	hideable?: boolean;
-	/** Its name in the columns menu. Defaults to `key`. */
-	menuLabel?: string;
-	class?: string;
-}
+export type { Column };
 
 export interface DataTableProps<Row> {
 	columns: readonly Column<Row>[];
@@ -95,8 +93,33 @@ export interface DataTableProps<Row> {
 	rows: Reactive<readonly Row[]>;
 	/** Stable identity per row — used for selection and as the render key. */
 	rowKey: (row: Row) => string;
-	/** Rows per page. Omit to show everything. */
+	/**
+	 * Rows per page. Omit to show every row in a box that scrolls, building
+	 * only the rows in view — see `virtual`.
+	 */
 	pageSize?: number;
+	/**
+	 * Without `pageSize`, build only the rows in view (default `true`). The
+	 * table scrolls inside its own box, under a header that stays in place.
+	 * `false` builds every row, for a short table the browser's find-in-page
+	 * must search whole. Ignored with `pageSize`.
+	 */
+	virtual?: boolean;
+	/**
+	 * The classes of the box that scrolls, when virtual: its height. Default
+	 * `"max-h-96"`.
+	 */
+	scrollClass?: string;
+	/**
+	 * A row's height before it is measured, in pixels, when virtual. The rows
+	 * are measured once built; a close guess saves a correction. Default `37`.
+	 */
+	rowHeight?: number;
+	/**
+	 * The height of the box assumed before it is measured, in pixels, when
+	 * virtual: it sets the rows the server renders. Default `384`.
+	 */
+	initialViewport?: number;
 	/**
 	 * Go back to the first page when the rows change. Default `true`, as
 	 * TanStack's `autoResetPageIndex`: the page was chosen in data that is
@@ -138,6 +161,19 @@ export interface DataTableProps<Row> {
 type SortDirection = "asc" | "desc";
 
 export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
+	if (props.pageSize !== undefined || props.virtual === false)
+		return body(props, false);
+	// A component around the body: the list attaches on mount and detaches on
+	// unmount, and those hooks only run inside one. `component` needs a
+	// concrete prop type, which a generic `Row` is not, so the props are
+	// closed over rather than passed.
+	return component(() => body(props, true))();
+}
+
+function body<Row>(
+	props: DataTableProps<Row>,
+	virtual: boolean,
+): TemplateResult {
 	const sortKey = signal<string | undefined>(undefined);
 	const sortDirection = signal<SortDirection>("asc");
 	const query = signal("");
@@ -156,23 +192,19 @@ export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
 	);
 	const hideable = props.columns.filter((column) => column.hideable === true);
 
-	function readCell(row: Row, column: Column<Row>): Child {
-		if (column.cell !== undefined) return column.cell(row);
-		return propertyOf(row, column.key);
-	}
-
 	function sortableValue(row: Row, column: Column<Row>): string | number {
 		if (column.sortValue !== undefined) return column.sortValue(row);
 		const value = propertyOf(row, column.key);
 		return typeof value === "number" ? value : String(value ?? "");
 	}
 
-	function filtered(): readonly Row[] {
+	/** The rows the filter keeps. */
+	const filtered = memo((): readonly Row[] => {
 		const rows = read(props.rows);
 		const needle = query().trim().toLowerCase();
 		if (needle === "" || props.filterMatch === undefined) return rows;
 		return rows.filter((row) => props.filterMatch?.(row, needle) === true);
-	}
+	});
 
 	function pageNumber(): number {
 		const { number, of } = page();
@@ -184,7 +216,8 @@ export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
 		page({ number, of: read(props.rows) });
 	}
 
-	function sorted(): readonly Row[] {
+	/** The rows the filter keeps, in the order sorted. */
+	const sorted = memo((): readonly Row[] => {
 		const key = sortKey();
 		const rows = filtered();
 		if (key === undefined) return rows;
@@ -202,7 +235,7 @@ export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
 				return (a - b) * direction;
 			return String(a).localeCompare(String(b)) * direction;
 		});
-	}
+	});
 
 	function pageCount(): number {
 		if (props.pageSize === undefined) return 1;
@@ -221,6 +254,36 @@ export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
 
 	/** Whether the body shows the empty row — read apart, so the list survives. */
 	const isEmpty = memo(() => visible().length === 0);
+
+	const tableId = uid("data-table");
+	let tableBody: HTMLElement | null = null;
+	let scrollBox: HTMLElement | null = null;
+	/** The rows in view, when virtual: the window over the sorted rows. */
+	const list: VirtualList | undefined = virtual
+		? virtualList({
+				container: () => tableBody,
+				scrollElement: () => scrollBox,
+				count: () => sorted().length,
+				size: props.rowHeight ?? 37,
+				measure: true,
+				overscan: 5,
+				initialViewport: props.initialViewport ?? 384,
+				getKey: (index) => {
+					const row = sorted()[index];
+					return row === undefined ? index : props.rowKey(row);
+				},
+			})
+		: undefined;
+	if (list !== undefined) {
+		onMount(() => {
+			const table = document.getElementById(tableId);
+			tableBody = table?.querySelector("tbody") ?? null;
+			scrollBox =
+				table?.closest<HTMLElement>("[data-slot=table-container]") ?? null;
+			list.attach();
+		});
+		onUnmount(() => list.destroy());
+	}
 
 	function toggleSort(column: Column<Row>): void {
 		if (column.sortable === false) return;
@@ -325,9 +388,22 @@ export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
 	return html`<div data-slot="data-table" class="${cn("flex flex-col gap-4", props.class)}">
 		${toolbar}
 		<div class="overflow-hidden rounded-lg border">${Table({
+			id: tableId,
+			containerClass: virtual
+				? cn("overflow-y-auto", props.scrollClass ?? "max-h-96")
+				: undefined,
+			"aria-rowcount": virtual
+				? () => (isEmpty() ? undefined : sorted().length + 1)
+				: undefined,
 			children: [
 				TableHeader({
+					// Sticky inside the scroll box. Collapsed borders stay behind
+					// when the cells move, so the line under it is a shadow.
+					class: virtual
+						? "sticky top-0 z-10 bg-background shadow-[inset_0_-1px_0_var(--border)]"
+						: undefined,
 					children: TableRow({
+						"aria-rowindex": virtual ? 1 : undefined,
 						children: () => [
 							props.selectable === true
 								? TableHead({
@@ -376,7 +452,9 @@ export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
 										children: props.emptyMessage ?? "No results.",
 									}),
 								})
-							: each(visible, props.rowKey, renderRow),
+							: list === undefined
+								? each(visible, props.rowKey, (row) => renderRow(row))
+								: renderWindow(list),
 				}),
 			],
 		})}</div>
@@ -505,12 +583,53 @@ export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
 	}
 
 	/**
+	 * The rows in view between two spacers, which hold the height of the rows
+	 * built neither above nor below. A spacer is there only while it has a
+	 * height, so a table that fits shows its rows and nothing else.
+	 */
+	function renderWindow(virtualRows: VirtualList): Child {
+		const rows = memo((): readonly Row[] => {
+			const all = sorted();
+			const shown: Row[] = [];
+			for (const item of virtualRows.items()) {
+				const row = all[item.index];
+				if (row !== undefined) shown.push(row);
+			}
+			return shown;
+		});
+		const first = (): number => virtualRows.items()[0]?.index ?? 0;
+		const above = (): number => virtualRows.items()[0]?.start ?? 0;
+		const below = (): number => {
+			const last = virtualRows.items().at(-1);
+			return last === undefined
+				? 0
+				: virtualRows.totalSize() - (last.start + last.size);
+		};
+		const hasAbove = memo(() => above() > 0);
+		const hasBelow = memo(() => below() > 0);
+		const spacer = (height: () => number): Child =>
+			html`<tr
+				data-slot="data-table-spacer"
+				aria-hidden="true"
+				.style="${() => `height:${height()}px`}"
+			><td class="p-0" colspan="${columnCount}"></td></tr>`;
+		return html`${() => (hasAbove() ? spacer(above) : null)}${each(
+			rows,
+			props.rowKey,
+			(row, position) => renderRow(row, () => first() + position()),
+		)}${() => (hasBelow() ? spacer(below) : null)}`;
+	}
+
+	/**
 	 * One row, built once for its key. The cells read the row through its
 	 * accessor, so a row whose data changed redraws its cells and nothing else.
+	 * `index` is its place among the sorted rows, when the table is virtual.
 	 */
-	function renderRow(row: ReadSignal<Row>): Child {
+	function renderRow(row: ReadSignal<Row>, index?: () => number): Child {
 		const key = props.rowKey(row());
 		return TableRow({
+			"aria-rowindex": index === undefined ? undefined : () => index() + 2,
+			"data-index": index,
 			selected: () => selected().includes(key),
 			// Rebuilt when a column is hidden or shown, and only then.
 			children: () => [
@@ -527,33 +646,10 @@ export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
 				...shownColumns().map((column) =>
 					TableCell({
 						class: column.class,
-						children: () => readCell(row(), column),
+						children: () => cellOf(row(), column),
 					}),
 				),
 			],
 		});
 	}
-}
-
-/**
- * Read a property by name from a row of unknown shape.
- *
- * `Row` is the caller's own type and may be an interface, which cannot be
- * indexed by an arbitrary string. The guard turns the lookup into a checked
- * read that yields `undefined` for a missing key — a blank cell — instead of
- * an assertion that it exists.
- */
-function propertyOf(row: unknown, key: string): Child {
-	if (typeof row !== "object" || row === null) return null;
-	if (!(key in row)) return null;
-	const value = Reflect.get(row, key);
-	if (value === null || value === undefined) return null;
-	if (
-		typeof value === "string" ||
-		typeof value === "number" ||
-		typeof value === "boolean"
-	) {
-		return value;
-	}
-	return String(value);
 }

@@ -132,6 +132,8 @@ export {
 	type ComboboxInputProps,
 	ComboboxItem,
 	type ComboboxItemProps,
+	ComboboxItems,
+	type ComboboxItemsProps,
 	ComboboxLabel,
 	type ComboboxLabelProps,
 	ComboboxList,
@@ -158,6 +160,8 @@ export {
 	type CommandInputProps,
 	CommandItem,
 	type CommandItemProps,
+	CommandItems,
+	type CommandItemsProps,
 	CommandList,
 	type CommandListProps,
 	type CommandProps,
@@ -168,6 +172,7 @@ export {
 	defaultFilter,
 } from "./Command.js";
 export { CommandDialog, type CommandDialogProps } from "./CommandDialog.js";
+export { CommitGraph, type CommitGraphProps } from "./CommitGraph.js";
 export {
 	Confirmation,
 	ConfirmationAccepted,
@@ -435,6 +440,8 @@ export {
 	type MessageScrollerDefaultScrollPosition,
 	MessageScrollerItem,
 	type MessageScrollerItemProps,
+	MessageScrollerItems,
+	type MessageScrollerItemsProps,
 	type MessageScrollerProps,
 	MessageScrollerProvider,
 	type MessageScrollerProviderProps,
@@ -614,6 +621,8 @@ export {
 	type SelectGroupProps,
 	SelectItem,
 	type SelectItemProps,
+	SelectItems,
+	type SelectItemsProps,
 	SelectLabel,
 	type SelectLabelProps,
 	type SelectPosition,

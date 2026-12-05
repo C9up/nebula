@@ -38,6 +38,7 @@ The bill for that premise is that a fix released here never reaches a project on
 ```bash
 ream nebula:list                    # everything in the registry
 ream nebula:list --layer organisms
+ream nebula:list --layer primitives  # behaviours that install alone: virtual-list…
 ream nebula:add dialog data-table   # copies both, plus what they depend on
 ream nebula:diff                    # which copies the package has since changed
 ream nebula:add button --force      # overwrite your edited copy
@@ -68,8 +69,9 @@ shadcn's radix-nova components stand on Radix, `class-variance-authority`, `luci
 | `class-variance-authority` | `lib/cva.ts` — reimplemented, and it runs its result through `cn` |
 | Radix UI | `primitives/` — focus trap, dismissable layers, roving focus, type-ahead, presence, portals |
 | Radix's positioning (Floating UI) | `primitives/floating.ts` — offset, flip, shift, arrow, available height |
+| `@tanstack/react-virtual` | `primitives/virtualList.ts` — fixed or measured sizes, anchoring, `scrollToIndex`, the active item by index |
 | `lucide-react` | `lib/icons.ts` — the seventy-four Lucide icons the components and their examples use, inlined and exported |
-| `cmdk` | `organisms/Command.ts` |
+| `cmdk` | `organisms/Command.ts` — `CommandItems` builds only the options in view |
 | `sonner` | `organisms/Sonner.ts` |
 | Base UI | `organisms/Combobox.ts`, `organisms/Toast.ts` |
 | `@shadcn/react` | `organisms/MessageScroller.ts`, `organisms/Questionnaire.ts` |
@@ -78,7 +80,7 @@ shadcn's radix-nova components stand on Radix, `class-variance-authority`, `luci
 | `input-otp` | `molecules/InputOTP.ts` |
 | `react-resizable-panels` | `molecules/Resizable.ts` — two panes, one handle |
 | `react-day-picker` + `date-fns` | `organisms/Calendar.ts` — `Date` and `Intl` |
-| `@tanstack/react-table` (shadcn's data table example) | `organisms/DataTable.ts` — sort, filter, page, select, hide columns |
+| `@tanstack/react-table` (shadcn's data table example) | `organisms/DataTable.ts` — sort, filter, page, select, hide columns; virtual without `pageSize` |
 | `recharts` | `organisms/Chart.ts` — line, area and bar, as inline SVG |
 | `react-hook-form` (shadcn's form examples) | `form()` from `@c9up/aurora`, bound by `organisms/Form.ts` |
 | `tw-animate-css` | **not replaced** — an optional peer dependency, imported by the `tailwind` adapter, see below |
@@ -94,10 +96,12 @@ Checked against the radix-nova registry, not from memory. The components that sh
 | Component | shadcn | nebula |
 | --- | --- | --- |
 | Chart | Recharts, in full, with `ChartContainer`, `ChartTooltip`, `ChartLegend` and their contents | one `Chart` that takes `data` and `series`: line, area and bar over one categorical axis |
-| DataTable | TanStack Table (column grouping, virtualisation, pinning, faceted filters, server-side) | sort, filter, page, select and hide columns, in memory |
+| DataTable | TanStack Table (column grouping, pinning, faceted filters, server-side) | sort, filter, page, select and hide columns, in memory; without `pageSize`, only the rows in view are built |
 | Carousel | embla (loop, autoplay, plugins, `setApi`) | scroll-snap; several slides in view through `basis-*` classes, the arrows move one slide; no loop, no autoplay, no `useCarousel` |
-| Command | cmdk, which scores items with a fuzzy match and moves the best ones up | a substring match on the text and the keywords; the items keep their order; `filter` replaces the match |
-| Combobox | Base UI's Combobox | one value or several (chips), groups, a clear button, the input in the field or in the popup; no `ComboboxCollection`, no `useComboboxAnchor`, no type-ahead on a closed trigger |
+| Command | cmdk, which scores items with a fuzzy match and moves the best ones up | a substring match on the text and the keywords; the items keep their order; `filter` replaces the match; a long list goes to `CommandItems`, as data, which builds only the options in view |
+| Combobox | Base UI's Combobox | one value or several (chips), groups, a clear button, the input in the field or in the popup; no `ComboboxCollection`, no `useComboboxAnchor`, no type-ahead on a closed trigger; a long list goes to `ComboboxItems`, as data, which builds only the options in view — `options` does so past 100 |
+| Select | Radix Select, which builds every item | every `SelectItem` is built; a long list goes to `SelectItems`, as data, which builds only the options in view, with the keyboard, type-ahead and the item-aligned position over every option |
+| MessageScroller | `@shadcn/react`'s message scroller, which builds every turn | every `MessageScrollerItem` is built; a long conversation goes to `MessageScrollerItems`, as data, which builds only the turns in view, with the opening position, the anchored turns, following the end and `scrollToMessage` over every turn |
 | Calendar | react-day-picker, every selection mode, several months side by side, `CalendarDayButton` | one month, a single date or a range, month and year dropdowns; clicking the chosen day again keeps it |
 | Drawer | vaul, in full (snap points, nested drawers) | the four edges and vaul's drag, timings and thresholds; no snap points, no nested drawers |
 | Sonner | sonner, in full | sonner's `toast` API and Toaster props, six positions, the stack that fans out on hover, rich colours, `Alt+T`; no swipe to dismiss, no `getHistory`, and `toast.promise` returns `{ id, unwrap }` |
@@ -105,6 +109,8 @@ Checked against the radix-nova registry, not from memory. The components that sh
 | Resizable | react-resizable-panels: any number of panels, nesting, persisted layouts, collapse to zero | two panes, one handle |
 | ScrollArea | scrollbars redrawn by Radix, `ScrollBar` | native scrollbars, styled; no `ScrollBar` part |
 | Questionnaire | fifteen parts over `@shadcn/react`'s questionnaire | one component that takes a `questions` array: linear steps; single choice, multiple choice and free text; required and skippable questions |
+
+`primitives/virtualList.ts` stands in for `@tanstack/react-virtual`'s core: fixed or measured sizes keyed by item, anchoring when something above the viewport grows or is inserted, `scrollToIndex` with four alignments, a container, an ancestor or `window` as the scroller, either axis, and a first window rendered on the server. It does not do two-dimensional grids (two instances compose one), sticky items, or a horizontal list in a right-to-left page.
 
 `NativeSelect` takes an `options` array where shadcn has `NativeSelectOption` and `NativeSelectOptGroup`, and `Marker` takes `icon` and `label` where shadcn has `MarkerIcon` and `MarkerContent`.
 
@@ -197,7 +203,7 @@ shadcn is a flat `ui/` directory. nebula sorts the same components into layers, 
 ```
 resources/pages/
 ├── lib/          cn, cva, icons, ids, reactive props
-├── primitives/   the headless layer — focus, dismissal, placement, presence
+├── primitives/   the headless layer — focus, dismissal, placement, presence, virtualization
 ├── atoms/        one element, composing nothing from nebula
 ├── molecules/    assembles atoms, or owns state across several elements
 ├── organisms/    portals, traps focus, floats, or coordinates molecules
@@ -207,13 +213,13 @@ resources/pages/
 The rule is composition, not complexity. Slider is an atom though it is interactive, because it is one input. Card is a molecule though it is trivial, because it assembles parts.
 
 <details>
-<summary><strong>All 104 components</strong></summary>
+<summary><strong>All 108 components</strong></summary>
 
-**atoms (24)** — AccessibleIcon, AspectRatio, Avatar, Badge, Button, Checkbox, Direction, Image, Input, Kbd, Label, Marker, NativeSelect, PasswordStrength, Progress, ScrollArea, Separator, Skeleton, Slider, Spinner, Switch, Textarea, Toggle, VisuallyHidden
+**atoms (25)** — AccessibleIcon, AspectRatio, Avatar, Badge, Button, Checkbox, Direction, Image, Input, Kbd, Label, Marker, NativeSelect, PasswordStrength, Progress, RefBadge, ScrollArea, Separator, Skeleton, Slider, Spinner, Switch, Textarea, Toggle, VisuallyHidden
 
-**molecules (28)** — Accordion, Alert, Attachment, Bento, Breadcrumb, Bubble, ButtonGroup, Card, CodeBlock, Collapsible, Empty, Field, InputGroup, InputOTP, Item, Message, Pagination, PasswordInput, Picture, PieceMap, RadioGroup, Resizable, Table, Tabs, ToggleGroup, Toolbar, Trace, Typography
+**molecules (30)** — Accordion, Alert, Attachment, Bento, Breadcrumb, Bubble, ButtonGroup, Card, CodeBlock, Collapsible, CommitGraphCell, Empty, Field, InputGroup, InputOTP, Item, Markdown, Message, Pagination, PasswordInput, Picture, PieceMap, RadioGroup, Resizable, Table, Tabs, ToggleGroup, Toolbar, Trace, Typography
 
-**organisms (28)** — Agenda, AlertDialog, Calendar, Carousel, Chart, Combobox, Command, CommandDialog, ContextMenu, DataTable, DatePicker, DateRangePicker, Dialog, Drawer, DropdownMenu, Form, HoverCard, Menubar, MessageScroller, NavigationMenu, Popover, Questionnaire, Select, Sheet, Sidebar, Sonner, Toast, Tooltip
+**organisms (29)** — Agenda, AlertDialog, Calendar, Carousel, Chart, Combobox, Command, CommandDialog, CommitGraph, ContextMenu, DataTable, DatePicker, DateRangePicker, Dialog, Drawer, DropdownMenu, Form, HoverCard, Menubar, MessageScroller, NavigationMenu, Popover, Questionnaire, Select, Sheet, Sidebar, Sonner, Toast, Tooltip
 
 **templates (3)** — AppShell, AuthLayout, SettingsLayout
 
@@ -263,7 +269,7 @@ Dialog({ children: () => html`
 ` })
 ```
 
-A few components take data instead of parts: `NativeSelect` (`options`), `Chart`, `DataTable`, `Agenda`, `Questionnaire`, `PieceMap`, and `Combobox` when given `options` and no children.
+A few components take data instead of parts: `NativeSelect` (`options`), `Chart`, `DataTable`, `CommitGraph`, `Agenda`, `Questionnaire`, `PieceMap`, and `Combobox` when given `options` and no children.
 
 There is no `asChild`. React's Slot clones an element and merges props into it; Aurora templates are compiled markup with nothing to clone. Where shadcn writes `<Button asChild><a/></Button>`, nebula exports the variants:
 
@@ -293,6 +299,7 @@ The headless layer is most of this package, and it is where shadcn's behaviour a
 - **Dismissable layers** — one stack. Escape reaches the topmost layer that accepts it; a pointer outside closes layers above the one it landed in and no further.
 - **Roving focus** — a menu, tab list or toolbar is one tab stop.
 - **Type-ahead** — accumulating buffer, and a repeated letter cycles.
+- **Virtual lists** — roving focus cannot reach an item that is not mounted, so `virtualActive` tracks the active item by index: focus stays on the listbox or the input, `aria-activedescendant` names the item, every move scrolls it into view, and each mounted item carries `aria-setsize` and `aria-posinset` so a reader announces "12 of 50,000" while forty exist.
 - **Charts** — the same data is emitted as a visually hidden `<table>`. No ARIA makes an SVG readable.
 - **Live regions** — mounted empty before anything arrives. `Sonner` announces a toast politely and an error assertively; a `Toast` with `priority: "high"` is announced at once.
 
@@ -300,6 +307,7 @@ The headless layer is most of this package, and it is where shadcn's behaviour a
 
 ```bash
 pnpm test        # unit tests (vitest, jsdom)
+pnpm test:browser # what needs a layout engine, in Chromium (Playwright); NEBULA_CHROMIUM points at a binary
 pnpm typecheck
 pnpm lint
 pnpm registry    # regenerate registry.json from the source tree

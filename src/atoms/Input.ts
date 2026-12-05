@@ -10,6 +10,10 @@
  * There is no controlled/uncontrolled split. Pass a signal and the field is
  * controlled; pass nothing and the DOM owns the value, which is the right
  * default for a form posted the classic way — the shape aurora apps use.
+ *
+ * "The DOM owns it" means no `.value` binding at all, not one bound to `""`:
+ * hydration runs every binding once, and a `.value=""` would erase what the
+ * person typed into the server-rendered field before the script arrived.
  */
 
 import { component, html } from "@c9up/aurora";
@@ -36,6 +40,12 @@ export interface InputProps {
 	disabled?: Reactive<boolean>;
 	readonly?: Reactive<boolean>;
 	required?: Reactive<boolean>;
+	/**
+	 * The shortest and longest text accepted (`minlength`, `maxlength`). The
+	 * browser checks them before a classic post, as it checks `required`.
+	 */
+	minlength?: Reactive<number | undefined>;
+	maxlength?: Reactive<number | undefined>;
 	/** Renders `aria-invalid`, which the focus ring and border both key off. */
 	invalid?: Reactive<boolean>;
 	/** Names the element describing the error, for screen readers. */
@@ -71,25 +81,71 @@ function inputValue(event: Event): string {
 }
 
 export const Input = component<InputProps>((props) => {
+	const slot = props.dataSlot ?? "input";
+	const type = accessor(props.type, "text");
+	const placeholder = accessor(props.placeholder, undefined);
+	const spellcheck =
+		props.spellcheck === undefined ? undefined : String(props.spellcheck);
+	const invalid = () => (read(props.invalid) === true ? "true" : undefined);
+	const describedBy = accessor(props.describedBy, undefined);
+	const label = accessor(props.label, undefined);
+	const disabled = accessor(props.disabled, false);
+	const readonly = accessor(props.readonly, false);
+	const required = accessor(props.required, false);
+	const minlength = accessor(props.minlength, undefined);
+	const maxlength = accessor(props.maxlength, undefined);
+	const classes = () => cn(inputClasses, read(props.class));
+	const onInput = (event: Event) => props.onInput?.(inputValue(event), event);
+	const onChange = (event: Event) => props.onChange?.(inputValue(event), event);
+
+	// Two templates because a binding cannot be left out of one: with no
+	// value, the field must carry no `.value` slot at all (see the header).
+	if (props.value === undefined)
+		return html`<input
+			data-slot="${slot}"
+			id="${props.id}"
+			name="${props.name}"
+			type="${type}"
+			placeholder="${placeholder}"
+			autocomplete="${props.autocomplete}"
+			spellcheck="${spellcheck}"
+			autocapitalize="${props.autocapitalize}"
+			aria-invalid="${invalid}"
+			aria-describedby="${describedBy}"
+			aria-label="${label}"
+			?disabled="${disabled}"
+			?readonly="${readonly}"
+			?required="${required}"
+			minlength="${minlength}"
+			maxlength="${maxlength}"
+			class="${classes}"
+			@input="${onInput}"
+			@change="${onChange}"
+			@blur="${props.onBlur}"
+			@keydown="${props.onKeyDown}"
+		/>`;
+
 	return html`<input
-		data-slot="${props.dataSlot ?? "input"}"
+		data-slot="${slot}"
 		id="${props.id}"
 		name="${props.name}"
-		type="${accessor(props.type, "text")}"
-		placeholder="${accessor(props.placeholder, undefined)}"
+		type="${type}"
+		placeholder="${placeholder}"
 		autocomplete="${props.autocomplete}"
-		spellcheck="${props.spellcheck === undefined ? undefined : String(props.spellcheck)}"
+		spellcheck="${spellcheck}"
 		autocapitalize="${props.autocapitalize}"
-		aria-invalid="${() => (read(props.invalid) === true ? "true" : undefined)}"
-		aria-describedby="${accessor(props.describedBy, undefined)}"
-		aria-label="${accessor(props.label, undefined)}"
-		?disabled="${accessor(props.disabled, false)}"
-		?readonly="${accessor(props.readonly, false)}"
-		?required="${accessor(props.required, false)}"
+		aria-invalid="${invalid}"
+		aria-describedby="${describedBy}"
+		aria-label="${label}"
+		?disabled="${disabled}"
+		?readonly="${readonly}"
+		?required="${required}"
+		minlength="${minlength}"
+		maxlength="${maxlength}"
 		.value="${accessor(props.value, "")}"
-		class="${() => cn(inputClasses, read(props.class))}"
-		@input="${(event: Event) => props.onInput?.(inputValue(event), event)}"
-		@change="${(event: Event) => props.onChange?.(inputValue(event), event)}"
+		class="${classes}"
+		@input="${onInput}"
+		@change="${onChange}"
 		@blur="${props.onBlur}"
 		@keydown="${props.onKeyDown}"
 	/>`;

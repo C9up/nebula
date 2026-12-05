@@ -14,7 +14,13 @@ import {
 	E_NEBULA_UNKNOWN_COMPONENT,
 } from "../errors.js";
 
-export type Layer = "atoms" | "molecules" | "organisms" | "templates";
+/** A component's atomic layer, or `primitives` for a behaviour shipped alone. */
+export type Layer =
+	| "atoms"
+	| "molecules"
+	| "organisms"
+	| "templates"
+	| "primitives";
 
 export interface RegistryItem {
 	name: string;
@@ -34,7 +40,8 @@ function isLayer(value: unknown): value is Layer {
 		value === "atoms" ||
 		value === "molecules" ||
 		value === "organisms" ||
-		value === "templates"
+		value === "templates" ||
+		value === "primitives"
 	);
 }
 

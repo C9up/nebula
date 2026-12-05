@@ -90,6 +90,14 @@ export {
 } from "./PasswordStrength.js";
 export { Progress, type ProgressProps } from "./Progress.js";
 export {
+	type CommitRef,
+	RefBadge,
+	type RefBadgeProps,
+	type RefBadgeVariants,
+	type RefKind,
+	refBadgeVariants,
+} from "./RefBadge.js";
+export {
 	ScrollArea,
 	type ScrollAreaProps,
 	scrollAreaClasses,
