@@ -38,11 +38,17 @@ const trigger = (): HTMLElement | null =>
 const panel = (): HTMLElement | null =>
 	document.querySelector<HTMLElement>("[data-slot='collapsible-content']");
 
-/** jsdom lays nothing out: give every element this size. */
+/**
+ * jsdom lays nothing out: give the panel this size. Other elements (the
+ * trigger aurora measures on a click) keep jsdom's own measurement.
+ */
 function sized(width: number, height: number): string[] {
 	const seen: string[] = [];
+	const measure = HTMLElement.prototype.getBoundingClientRect;
 	vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
 		function (this: HTMLElement) {
+			if (this.dataset.slot !== "collapsible-content")
+				return measure.call(this);
 			// What the animation looked like when the panel was measured.
 			seen.push(this.style.animationName);
 			return new DOMRect(0, 0, width, height);
