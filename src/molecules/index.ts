@@ -260,6 +260,7 @@ export {
 	MessageHeader,
 	type MessageProps,
 } from "./Message.js";
+export { NumberField, type NumberFieldProps } from "./NumberField.js";
 export {
 	type PageSlot,
 	Pagination,
@@ -296,6 +297,12 @@ export {
 	type RadioGroupProps,
 } from "./RadioGroup.js";
 export {
+	Rating,
+	type RatingFill,
+	type RatingProps,
+	ratingFill,
+} from "./Rating.js";
+export {
 	ResizableHandle,
 	type ResizableHandleProps,
 	ResizablePanel,
@@ -303,6 +310,24 @@ export {
 	type ResizablePanelGroupProps,
 	type ResizablePanelProps,
 } from "./Resizable.js";
+export {
+	Stepper,
+	StepperContent,
+	type StepperContentProps,
+	StepperDescription,
+	StepperIndicator,
+	StepperItem,
+	type StepperItemProps,
+	type StepperNavProps,
+	StepperNext,
+	type StepperPartProps,
+	StepperPrevious,
+	type StepperProps,
+	StepperSeparator,
+	StepperTitle,
+	StepperTrigger,
+	type StepState,
+} from "./Stepper.js";
 export {
 	Table,
 	TableBody,
@@ -328,6 +353,15 @@ export {
 	type TabsTriggerProps,
 	tabsListVariants,
 } from "./Tabs.js";
+export {
+	formatTime,
+	localeHourCycle,
+	parseTime,
+	TimeField,
+	type TimeFieldLabels,
+	type TimeFieldProps,
+	type TimeOfDay,
+} from "./TimeField.js";
 export {
 	ToggleGroup,
 	ToggleGroupItem,

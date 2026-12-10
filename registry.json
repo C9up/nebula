@@ -103,6 +103,23 @@
       "dependencies": []
     },
     {
+      "name": "artifact",
+      "title": "Artifact",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/Artifact.ts"
+      ],
+      "dependencies": [
+        "button",
+        "tooltip"
+      ]
+    },
+    {
       "name": "aspect-ratio",
       "title": "AspectRatio",
       "layer": "atoms",
@@ -254,6 +271,25 @@
       ]
     },
     {
+      "name": "canvas",
+      "title": "Canvas",
+      "layer": "organisms",
+      "files": [
+        "lib/canvasGeometry.ts",
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/Canvas.ts"
+      ],
+      "dependencies": [
+        "button",
+        "node",
+        "toolbar"
+      ]
+    },
+    {
       "name": "card",
       "title": "Card",
       "layer": "molecules",
@@ -385,6 +421,32 @@
         "primitives/presence.ts"
       ],
       "dependencies": []
+    },
+    {
+      "name": "color-picker",
+      "title": "ColorPicker",
+      "layer": "organisms",
+      "files": [
+        "lib/cn.ts",
+        "lib/color.ts",
+        "lib/id.ts",
+        "lib/motion.ts",
+        "lib/props.ts",
+        "organisms/ColorPicker.ts",
+        "primitives/direction.ts",
+        "primitives/dismissable.ts",
+        "primitives/floating.ts",
+        "primitives/floatingSurface.ts",
+        "primitives/focusTrap.ts",
+        "primitives/focusable.ts",
+        "primitives/portal.ts",
+        "primitives/presence.ts"
+      ],
+      "dependencies": [
+        "button",
+        "input",
+        "slider"
+      ]
     },
     {
       "name": "combobox",
@@ -650,6 +712,33 @@
       ]
     },
     {
+      "name": "date-time-picker",
+      "title": "DateTimePicker",
+      "layer": "organisms",
+      "files": [
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/DateTimePicker.ts",
+        "primitives/direction.ts",
+        "primitives/dismissable.ts",
+        "primitives/floating.ts",
+        "primitives/floatingSurface.ts",
+        "primitives/focusTrap.ts",
+        "primitives/focusable.ts",
+        "primitives/portal.ts",
+        "primitives/presence.ts"
+      ],
+      "dependencies": [
+        "button",
+        "calendar",
+        "date-picker",
+        "input",
+        "time-field"
+      ]
+    },
+    {
       "name": "dialog",
       "title": "Dialog",
       "layer": "organisms",
@@ -675,6 +764,22 @@
       "dependencies": [
         "button"
       ]
+    },
+    {
+      "name": "diff-view",
+      "title": "DiffView",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/diff.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/DiffView.ts",
+        "primitives/virtualList.ts"
+      ],
+      "dependencies": []
     },
     {
       "name": "direction",
@@ -782,6 +887,24 @@
       ]
     },
     {
+      "name": "file-dropzone",
+      "title": "FileDropzone",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/files.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/FileDropzone.ts"
+      ],
+      "dependencies": [
+        "attachment",
+        "progress"
+      ]
+    },
+    {
       "name": "file-tree",
       "title": "FileTree",
       "layer": "organisms",
@@ -861,6 +984,24 @@
         "input",
         "spinner",
         "textarea"
+      ]
+    },
+    {
+      "name": "generated-image",
+      "title": "GeneratedImage",
+      "layer": "organisms",
+      "files": [
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/props.ts",
+        "lib/url.ts",
+        "organisms/GeneratedImage.ts"
+      ],
+      "dependencies": [
+        "button",
+        "image",
+        "shimmer",
+        "skeleton"
       ]
     },
     {
@@ -998,6 +1139,28 @@
       "dependencies": []
     },
     {
+      "name": "log-view",
+      "title": "LogView",
+      "layer": "organisms",
+      "files": [
+        "lib/ansi.ts",
+        "lib/ansiPalette.ts",
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/LogView.ts",
+        "primitives/controllable.ts",
+        "primitives/virtualList.ts"
+      ],
+      "dependencies": [
+        "button",
+        "input",
+        "toggle"
+      ]
+    },
+    {
       "name": "markdown",
       "title": "Markdown",
       "layer": "molecules",
@@ -1111,6 +1274,42 @@
       ]
     },
     {
+      "name": "message-actions",
+      "title": "MessageActions",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/props.ts",
+        "lib/styled.ts",
+        "organisms/MessageActions.ts",
+        "primitives/direction.ts",
+        "primitives/focusable.ts",
+        "primitives/rovingFocus.ts"
+      ],
+      "dependencies": [
+        "button",
+        "tooltip"
+      ]
+    },
+    {
+      "name": "message-branch",
+      "title": "MessageBranch",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/props.ts",
+        "organisms/MessageBranch.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": [
+        "button"
+      ]
+    },
+    {
       "name": "message-scroller",
       "title": "MessageScroller",
       "layer": "organisms",
@@ -1191,6 +1390,62 @@
         "primitives/presence.ts"
       ],
       "dependencies": []
+    },
+    {
+      "name": "node",
+      "title": "Node",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/props.ts",
+        "lib/styled.ts",
+        "organisms/Node.ts"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "number-field",
+      "title": "NumberField",
+      "layer": "molecules",
+      "files": [
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "molecules/NumberField.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": [
+        "button"
+      ]
+    },
+    {
+      "name": "open-in-chat",
+      "title": "OpenInChat",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "lib/url.ts",
+        "organisms/OpenInChat.ts",
+        "primitives/controllable.ts",
+        "primitives/direction.ts",
+        "primitives/dismissable.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/menu.ts",
+        "primitives/portal.ts",
+        "primitives/rovingFocus.ts",
+        "primitives/typeahead.ts"
+      ],
+      "dependencies": [
+        "button",
+        "dropdown-menu"
+      ]
     },
     {
       "name": "pagination",
@@ -1337,6 +1592,7 @@
       "files": [
         "lib/children.ts",
         "lib/cn.ts",
+        "lib/files.ts",
         "lib/icons.ts",
         "lib/id.ts",
         "lib/props.ts",
@@ -1398,6 +1654,20 @@
         "lib/id.ts",
         "lib/props.ts",
         "molecules/RadioGroup.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "rating",
+      "title": "Rating",
+      "layer": "molecules",
+      "files": [
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "molecules/Rating.ts",
         "primitives/controllable.ts"
       ],
       "dependencies": []
@@ -1551,6 +1821,17 @@
       ]
     },
     {
+      "name": "shimmer",
+      "title": "Shimmer",
+      "layer": "atoms",
+      "files": [
+        "atoms/Shimmer.ts",
+        "lib/cn.ts",
+        "lib/props.ts"
+      ],
+      "dependencies": []
+    },
+    {
       "name": "sidebar",
       "title": "Sidebar",
       "layer": "organisms",
@@ -1655,6 +1936,23 @@
       ]
     },
     {
+      "name": "stepper",
+      "title": "Stepper",
+      "layer": "molecules",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "molecules/Stepper.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": [
+        "button"
+      ]
+    },
+    {
       "name": "subagent",
       "title": "Subagent",
       "layer": "organisms",
@@ -1728,6 +2026,21 @@
       "dependencies": []
     },
     {
+      "name": "tags-input",
+      "title": "TagsInput",
+      "layer": "organisms",
+      "files": [
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/TagsInput.ts",
+        "primitives/controllable.ts",
+        "primitives/direction.ts"
+      ],
+      "dependencies": [
+        "combobox"
+      ]
+    },
+    {
       "name": "task",
       "title": "Task",
       "layer": "organisms",
@@ -1789,6 +2102,20 @@
         "lib/props.ts"
       ],
       "dependencies": []
+    },
+    {
+      "name": "time-field",
+      "title": "TimeField",
+      "layer": "molecules",
+      "files": [
+        "lib/cn.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "molecules/TimeField.ts"
+      ],
+      "dependencies": [
+        "input"
+      ]
     },
     {
       "name": "toast",
@@ -1911,6 +2238,23 @@
       ]
     },
     {
+      "name": "tree",
+      "title": "Tree",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/Tree.ts",
+        "primitives/controllable.ts",
+        "primitives/direction.ts",
+        "primitives/virtualList.ts"
+      ],
+      "dependencies": []
+    },
+    {
       "name": "typeahead",
       "title": "typeahead",
       "layer": "primitives",
@@ -1929,6 +2273,21 @@
         "lib/props.ts",
         "lib/styled.ts",
         "molecules/Typography.ts"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "virtual-grid",
+      "title": "VirtualGrid",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/VirtualGrid.ts",
+        "primitives/direction.ts",
+        "primitives/virtualList.ts"
       ],
       "dependencies": []
     },
@@ -1952,6 +2311,27 @@
         "lib/props.ts"
       ],
       "dependencies": []
+    },
+    {
+      "name": "web-preview",
+      "title": "WebPreview",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "lib/url.ts",
+        "organisms/WebPreview.ts",
+        "primitives/controllable.ts"
+      ],
+      "dependencies": [
+        "button",
+        "collapsible",
+        "input",
+        "tooltip"
+      ]
     }
   ]
 }

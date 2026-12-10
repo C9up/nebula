@@ -75,6 +75,11 @@ export interface SliderProps {
 	disabled?: Reactive<boolean>;
 	label?: Reactive<string | undefined>;
 	/**
+	 * The value as words, for `aria-valuetext`: `(210) => "hue 210°"`. Left
+	 * out, a screen reader reads the bare number.
+	 */
+	valueText?: (value: number) => string;
+	/**
 	 * A row, or a column filled from the bottom. Default `"horizontal"`, as
 	 * Radix's. Written to `data-orientation`. Read once, at setup.
 	 */
@@ -166,6 +171,7 @@ export const Slider = component<SliderProps>((props) => {
 			step="${accessor(props.step, 1)}"
 			value="${() => String(current())}"
 			aria-label="${accessor(props.label, undefined)}"
+			aria-valuetext="${() => props.valueText?.(current())}"
 			aria-orientation="${vertical ? "vertical" : undefined}"
 			?disabled="${disabled}"
 			.value="${() => String(current())}"

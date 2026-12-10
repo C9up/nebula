@@ -7,7 +7,34 @@
  * dependency at all — the same call the workspace made for `cn` itself.
  */
 
+export {
+	type AnsiSpan,
+	type AnsiStyle,
+	ansiClass,
+	parseAnsi,
+	rgbToAnsi,
+	stripAnsi,
+} from "./ansi.js";
+export {
+	type EdgeGeometry,
+	type EdgeType,
+	edgeGeometry,
+	graphOrder,
+} from "./canvasGeometry.js";
 export { type ClassValue, clsx, cn, twMerge } from "./cn.js";
+export {
+	type ColorFormat,
+	formatColor,
+	type Hsva,
+	hsvaToRgba,
+	type Oklch,
+	oklchToRgba,
+	parseColor,
+	type Rgba,
+	rgbaToHsva,
+	rgbaToOklch,
+	sameColor,
+} from "./color.js";
 export {
 	type CommitEdge,
 	type CommitNode,
@@ -25,6 +52,24 @@ export {
 	type VariantSelection,
 	type VariantShape,
 } from "./cva.js";
+export {
+	type DiffFile,
+	type DiffFileStatus,
+	type DiffHunk,
+	type DiffLayout,
+	type DiffLine,
+	type DiffOp,
+	type DiffOptions,
+	type DiffRow,
+	type DiffRowsOptions,
+	type DiffSegment,
+	diffRows,
+	diffSequences,
+	diffTexts,
+	diffWords,
+	parseUnifiedDiff,
+	splitLines,
+} from "./diff.js";
 export { byId, resetIds, uid } from "./id.js";
 export {
 	allSizes,

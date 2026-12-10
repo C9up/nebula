@@ -46,6 +46,9 @@ export type VirtualOrientation = "vertical" | "horizontal";
 /** Where {@link VirtualList.scrollToIndex} puts the item in the viewport. */
 export type ScrollAlign = "start" | "center" | "end" | "auto";
 
+/** The writing direction of a horizontal list. */
+export type VirtualDirection = "ltr" | "rtl";
+
 /** Space around and between items, in CSS pixels. */
 export interface VirtualSpacing {
 	/** Between two items. Default 0. */
@@ -196,6 +199,13 @@ export interface VirtualItem {
 	/** Offset from the start of the list, in CSS pixels. */
 	readonly start: number;
 	readonly size: number;
+	/**
+	 * Set on a sticky item only: the length of its group, from its start to
+	 * the next sticky item's start, or to the end of the list. A wrapper that
+	 * long, holding the item in `position: sticky`, lets the next one push it
+	 * out, as native sticky headers do.
+	 */
+	readonly groupSize?: number;
 }
 
 export type VirtualKey = string | number;
@@ -231,6 +241,14 @@ export interface VirtualListOptions {
 	scrollElement?: () => HTMLElement | Window | null;
 	/** Default `"vertical"`. */
 	orientation?: VirtualOrientation;
+	/**
+	 * The writing direction, for a horizontal list: in `"rtl"` the first item
+	 * is at the right and the offsets run leftwards, as `scrollLeft` does
+	 * there (0 at the right edge, negative beyond). Default: the scroll
+	 * element's computed `direction`, read by `attach()`; `"ltr"` until then,
+	 * and on the server, so a right-to-left page should say it.
+	 */
+	direction?: VirtualDirection;
 	/** Items built beyond each edge of the viewport. Default 3. */
 	overscan?: number;
 	/**
@@ -254,6 +272,14 @@ export interface VirtualListOptions {
 	 * reaches the top. Default `false`: there, an inserted item is shown.
 	 */
 	anchorAtStart?: boolean;
+	/**
+	 * Which items stick to the start of the viewport while their group is in
+	 * view: group headings. The one that governs the first item in view is
+	 * always in `items`, built even when the window has moved past it, and
+	 * carries its `groupSize`; `scrollToIndex` leaves room for it. Read with
+	 * the count, untracked.
+	 */
+	sticky?: (index: number) => boolean;
 }
 
 export interface ScrollToIndexOptions {
@@ -270,6 +296,13 @@ export interface VirtualList {
 	layout(): VirtualLayout;
 	/** The length of the viewport along the axis, as last read. */
 	viewportSize(): number;
+	/**
+	 * The direction offsets run in: `"rtl"` only for a horizontal list in a
+	 * right-to-left scroll element. An item's `start` is then from the right
+	 * edge: place it with `right: 0` and `translateX(-start)`. A signal: it
+	 * changes when `attach()` reads the scroll element's direction.
+	 */
+	readonly direction: ReadSignal<VirtualDirection>;
 	/**
 	 * Start reading the DOM: the scroll offset, the viewport, the measurements.
 	 * Call once the container is mounted. Safe to call twice.
@@ -310,6 +343,9 @@ const SCROLL_RETRIES = 12;
 
 export function virtualList(options: VirtualListOptions): VirtualList {
 	const horizontal = options.orientation === "horizontal";
+	/** Offsets run leftwards: a horizontal list in a right-to-left page. */
+	let rtl = horizontal && options.direction === "rtl";
+	const direction = signal<VirtualDirection>(rtl ? "rtl" : "ltr");
 	const overscan = options.overscan ?? 3;
 	const spacing = (): VirtualSpacing => ({
 		gap: typeof options.gap === "function" ? options.gap() : (options.gap ?? 0),
@@ -326,6 +362,9 @@ export function virtualList(options: VirtualListOptions): VirtualList {
 
 	const items = signal<readonly VirtualItem[]>([]);
 	const totalSize = signal(0);
+	const isSticky = options.sticky;
+	/** The sticky indices, ascending: read again by every rebuild. */
+	let stickies: number[] = [];
 
 	let count = 0;
 	let layout: VirtualLayout = fixedLayout(0, 0, untrack(spacing));
@@ -352,6 +391,12 @@ export function virtualList(options: VirtualListOptions): VirtualList {
 
 	function rebuild(): void {
 		const space = untrack(spacing);
+		if (isSticky !== undefined) {
+			stickies = [];
+			for (let index = 0; index < count; index++) {
+				if (isSticky(index)) stickies.push(index);
+			}
+		}
 		if (typeof options.size === "number" && measured.size === 0) {
 			layout = fixedLayout(count, options.size, space);
 			return;
@@ -363,31 +408,80 @@ export function virtualList(options: VirtualListOptions): VirtualList {
 		layout = variableLayout(sizes, space);
 	}
 
+	/** Where in `stickies` the last one at or before `index` is, or -1. */
+	function stickyAt(index: number): number {
+		let low = 0;
+		let high = stickies.length - 1;
+		let found = -1;
+		while (low <= high) {
+			const middle = (low + high) >> 1;
+			if ((stickies[middle] ?? index + 1) <= index) {
+				found = middle;
+				low = middle + 1;
+			} else high = middle - 1;
+		}
+		return found;
+	}
+
+	/** From the sticky item at `stickies[at]` to the next one, or the end. */
+	function groupSizeOf(at: number): number {
+		const index = stickies[at] ?? 0;
+		const following = stickies[at + 1];
+		const end =
+			following === undefined
+				? layout.startOf(count - 1) + layout.sizeOf(count - 1)
+				: layout.startOf(following);
+		return end - layout.startOf(index);
+	}
+
+	function itemAt(index: number): VirtualItem {
+		const item: VirtualItem = {
+			index,
+			key: keyOf(index),
+			start: layout.startOf(index),
+			size: layout.sizeOf(index),
+		};
+		if (stickies.length === 0) return item;
+		const at = stickyAt(index);
+		return at !== -1 && stickies[at] === index
+			? { ...item, groupSize: groupSizeOf(at) }
+			: item;
+	}
+
 	/** Recompute the window and publish it — only when it changed. */
 	function publish(): void {
-		const range = visibleRange(layout, offset - margin, viewport, overscan);
-		const previous = untrack(() => items());
+		const local = offset - margin;
+		const range = visibleRange(layout, local, viewport, overscan);
 		const next: VirtualItem[] = [];
-		let same = previous.length === range.end - range.start;
-		for (let index = range.start; index < range.end; index++) {
-			const item: VirtualItem = {
-				index,
-				key: keyOf(index),
-				start: layout.startOf(index),
-				size: layout.sizeOf(index),
-			};
-			const before = previous[index - range.start];
+		if (stickies.length > 0 && range.end > range.start) {
+			// The heading of the first item in view, built though out of the window.
+			const at = stickyAt(range.start);
+			const heading = stickies[at];
 			if (
-				before === undefined ||
-				before.index !== item.index ||
-				before.key !== item.key ||
-				before.start !== item.start ||
-				before.size !== item.size
+				heading !== undefined &&
+				heading < range.start &&
+				layout.startOf(heading) <= local
 			) {
-				same = false;
+				next.push(itemAt(heading));
 			}
-			next.push(item);
 		}
+		for (let index = range.start; index < range.end; index++) {
+			next.push(itemAt(index));
+		}
+		const previous = untrack(() => items());
+		const same =
+			previous.length === next.length &&
+			next.every((item, position) => {
+				const before = previous[position];
+				return (
+					before !== undefined &&
+					before.index === item.index &&
+					before.key === item.key &&
+					before.start === item.start &&
+					before.size === item.size &&
+					before.groupSize === item.groupSize
+				);
+			});
 		if (!same) items(next);
 		if (untrack(() => totalSize()) !== layout.totalSize)
 			totalSize(layout.totalSize);
@@ -402,8 +496,11 @@ export function virtualList(options: VirtualListOptions): VirtualList {
 	}
 
 	function readOffset(target: HTMLElement | Window): number {
-		if (isWindow(target)) return horizontal ? target.scrollX : target.scrollY;
-		return horizontal ? target.scrollLeft : target.scrollTop;
+		// Right to left, `scrollLeft` is 0 at the start and negative beyond.
+		const sign = rtl ? -1 : 1;
+		if (isWindow(target))
+			return horizontal ? sign * target.scrollX : target.scrollY;
+		return horizontal ? sign * target.scrollLeft : target.scrollTop;
 	}
 
 	function readViewport(target: HTMLElement | Window): number {
@@ -417,6 +514,23 @@ export function virtualList(options: VirtualListOptions): VirtualList {
 		const container = options.container();
 		if (container === null || container === target) return 0;
 		const box = container.getBoundingClientRect();
+		if (rtl) {
+			// From the right edge: the start of a right-to-left list.
+			if (isWindow(target))
+				return (
+					target.document.documentElement.clientWidth -
+					box.right +
+					readOffset(target)
+				);
+			const frameBox = target.getBoundingClientRect();
+			const scale =
+				target.offsetWidth > 0 && frameBox.width > 0
+					? frameBox.width / target.offsetWidth
+					: 1;
+			const edge =
+				frameBox.left + (target.clientLeft + target.clientWidth) * scale;
+			return (edge - box.right) / scale + readOffset(target);
+		}
 		const near = horizontal ? box.left : box.top;
 		if (isWindow(target)) return near + readOffset(target);
 		const frameBox = target.getBoundingClientRect();
@@ -450,10 +564,11 @@ export function virtualList(options: VirtualListOptions): VirtualList {
 		if (target === null) return;
 		const limit = maxOffset(target);
 		const next = clamp(value, 0, limit);
+		const along = rtl ? -next : next;
 		if (isWindow(target)) {
-			if (horizontal) target.scrollTo(next, target.scrollY);
+			if (horizontal) target.scrollTo(along, target.scrollY);
 			else target.scrollTo(target.scrollX, next);
-		} else if (horizontal) target.scrollLeft = next;
+		} else if (horizontal) target.scrollLeft = along;
 		else target.scrollTop = next;
 		offset = readOffset(target);
 	}
@@ -634,19 +749,32 @@ export function virtualList(options: VirtualListOptions): VirtualList {
 
 	// ── Scrolling to an index ──────────────────────────────────────────────
 
+	/**
+	 * The room the sticky heading of `index` takes at the start of the
+	 * viewport while `index` is in view: none for a heading itself.
+	 */
+	function stickyInset(index: number): number {
+		if (stickies.length === 0) return 0;
+		const heading = stickies[stickyAt(index)];
+		return heading === undefined || heading === index
+			? 0
+			: layout.sizeOf(heading);
+	}
+
 	function targetFor(index: number, align: ScrollAlign): number | null {
 		const start = margin + layout.startOf(index);
 		const end = start + layout.sizeOf(index);
+		const inset = stickyInset(index);
 		switch (align) {
 			case "start":
-				return start;
+				return start - inset;
 			case "end":
 				return end - viewport;
 			case "center":
 				return start + (end - start) / 2 - viewport / 2;
 			case "auto":
-				if (start >= offset && end <= offset + viewport) return null;
-				return start < offset ? start : end - viewport;
+				if (start >= offset + inset && end <= offset + viewport) return null;
+				return start < offset + inset ? start - inset : end - viewport;
 		}
 	}
 
@@ -657,8 +785,9 @@ export function virtualList(options: VirtualListOptions): VirtualList {
 		if (align !== "auto") return align;
 		const start = margin + layout.startOf(index);
 		const end = start + layout.sizeOf(index);
-		if (start >= offset && end <= offset + viewport) return null;
-		return start < offset ? "start" : "end";
+		const inset = stickyInset(index);
+		if (start >= offset + inset && end <= offset + viewport) return null;
+		return start < offset + inset ? "start" : "end";
 	}
 
 	function scrollToIndex(
@@ -729,6 +858,17 @@ export function virtualList(options: VirtualListOptions): VirtualList {
 		const target = scroller();
 		if (target === null) return;
 		attached = true;
+		if (
+			horizontal &&
+			options.direction === undefined &&
+			typeof getComputedStyle !== "undefined"
+		) {
+			const element = isWindow(target)
+				? target.document.documentElement
+				: target;
+			rtl = getComputedStyle(element).direction === "rtl";
+			direction(rtl ? "rtl" : "ltr");
+		}
 		readGeometry();
 		// A gap given as an accessor is read from the laid-out container now.
 		if (typeof options.gap === "function") rebuild();
@@ -767,6 +907,7 @@ export function virtualList(options: VirtualListOptions): VirtualList {
 		totalSize,
 		layout: () => layout,
 		viewportSize: () => viewport,
+		direction,
 		attach,
 		scrollToIndex,
 		refresh(): void {
@@ -788,6 +929,23 @@ export function virtualList(options: VirtualListOptions): VirtualList {
 			pending = null;
 		},
 	};
+}
+
+/**
+ * The bottom margin of a sticky item's wrapper, for items laid in the flow
+ * between two spacers rather than placed. The wrapper is `groupSize` long so
+ * the next heading can push this one out; the negative margin brings the
+ * next built item back to its own start. `position` is the item's place in
+ * `items`.
+ */
+export function stickyFlowMargin(
+	items: readonly VirtualItem[],
+	position: number,
+): number {
+	const item = items[position];
+	if (item === undefined) return 0;
+	const next = items[position + 1]?.start ?? item.start + item.size;
+	return next - item.start - (item.groupSize ?? item.size);
 }
 
 function isWindow(target: HTMLElement | Window): target is Window {

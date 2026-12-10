@@ -199,6 +199,40 @@ describe("CommandItems in a browser", () => {
 		expect(errors).toEqual([]);
 	});
 
+	it("keeps the region heading stuck at the top while its options scroll under it", async () => {
+		cleanups.push(render(Command({ children: parts() }), host));
+		await settle();
+		const box = list();
+		const heading = (text: string): HTMLElement | undefined =>
+			[
+				...document.querySelectorAll<HTMLElement>(
+					"[data-slot='command-items-heading']",
+				),
+			].find((element) => element.textContent === text);
+		// Deep into the Americas: their heading, a thousand options up, is built.
+		box.scrollTop = 60_000;
+		await settle();
+		const americas = heading("Americas");
+		expect(americas, "the heading is not built").toBeDefined();
+		const top = box.getBoundingClientRect().top + box.clientTop;
+		expect(americas?.getBoundingClientRect().top).toBeCloseTo(top, 0);
+		expect(options().length).toBeLessThan(40);
+
+		// The highlight, walked up, stays below the heading rather than under it.
+		input().focus();
+		await key("End");
+		await key("ArrowUp", 20);
+		expectHighlightShown("Country 4979");
+		const oceania = heading("Oceania");
+		const id = input().getAttribute("aria-activedescendant") ?? "";
+		const option = document.getElementById(id);
+		expect(oceania?.getBoundingClientRect().top).toBeCloseTo(top, 0);
+		expect(option?.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			(oceania?.getBoundingClientRect().bottom ?? 0) - 0.5,
+		);
+		expect(errors).toEqual([]);
+	});
+
 	it("filters the whole list and starts again from the top", async () => {
 		cleanups.push(render(Command({ children: parts() }), host));
 		await settle();

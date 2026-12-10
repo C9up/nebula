@@ -8,7 +8,7 @@ Part of **[Ream](https://github.com/C9up/ream)** — a Rust-powered Node.js fram
 
 shadcn/ui is React. [Aurora](https://github.com/C9up/aurora) is a tagged-template DOM runtime with signals and no build step. nebula is the shadcn component set — the same markup, the same Tailwind classes, the same behaviour — written for Aurora. It follows shadcn's **radix-nova** style, the one shadcn's site shows: class strings, variants, sizes and parts are read from the radix-nova registry, component by component.
 
-Eighty-two components across four atomic layers, plus the headless behaviour layer that Radix provides to shadcn. Every component in the radix-nova registry has a counterpart, and so does the Toast of shadcn's Base UI flavour. Some are narrower, and the [parity section](#parity-with-shadcn) says which. Seventeen are not components in shadcn's registry, among them `PasswordInput`, a password field with an eye to show it, and `PasswordStrength`, the five bars that rate it.
+Ninety-nine components across four atomic layers, plus the headless behaviour layer that Radix provides to shadcn. Every component in the radix-nova registry has a counterpart, and so does the Toast of shadcn's Base UI flavour. Some are narrower, and the [parity section](#parity-with-shadcn) says which. Thirty-three are not components in shadcn's registry, among them `PasswordInput`, a password field with an eye to show it, and `PasswordStrength`, the five bars that rate it.
 
 ## Installation
 
@@ -110,7 +110,7 @@ Checked against the radix-nova registry, not from memory. The components that sh
 | ScrollArea | scrollbars redrawn by Radix, `ScrollBar` | native scrollbars, styled; no `ScrollBar` part |
 | Questionnaire | fifteen parts over `@shadcn/react`'s questionnaire | one component that takes a `questions` array: linear steps; single choice, multiple choice and free text; required and skippable questions |
 
-`primitives/virtualList.ts` stands in for `@tanstack/react-virtual`'s core: fixed or measured sizes keyed by item, anchoring when something above the viewport grows or is inserted, `scrollToIndex` with four alignments, a container, an ancestor or `window` as the scroller, either axis, and a first window rendered on the server. It does not do two-dimensional grids (two instances compose one), sticky items, or a horizontal list in a right-to-left page.
+`primitives/virtualList.ts` stands in for `@tanstack/react-virtual`'s core: fixed or measured sizes keyed by item, anchoring when something above the viewport grows or is inserted, `scrollToIndex` with four alignments, a container, an ancestor or `window` as the scroller, either axis, and a first window rendered on the server. A horizontal list works right to left too: the negative `scrollLeft` of a right-to-left page is read as the distance from the start. Sticky items, such as group headings, stay at the top while their group is in view and are pushed out by the next one. `VirtualGrid` lays a gallery of any length out in rows of as many cells as the width holds, its rows one virtual list; a sheet virtualized on both axes, with thousands of columns, is still yours to compose from two instances.
 
 `NativeSelect` takes an `options` array where shadcn has `NativeSelectOption` and `NativeSelectOptGroup`, and `Marker` takes `icon` and `label` where shadcn has `MarkerIcon` and `MarkerContent`.
 
@@ -213,17 +213,17 @@ resources/pages/
 The rule is composition, not complexity. Slider is an atom though it is interactive, because it is one input. Card is a molecule though it is trivial, because it assembles parts.
 
 <details>
-<summary><strong>All 108 components</strong></summary>
+<summary><strong>All 129 components</strong></summary>
 
 **atoms (25)** — AccessibleIcon, AspectRatio, Avatar, Badge, Button, Checkbox, Direction, Image, Input, Kbd, Label, Marker, NativeSelect, PasswordStrength, Progress, RefBadge, ScrollArea, Separator, Skeleton, Slider, Spinner, Switch, Textarea, Toggle, VisuallyHidden
 
-**molecules (30)** — Accordion, Alert, Attachment, Bento, Breadcrumb, Bubble, ButtonGroup, Card, CodeBlock, Collapsible, CommitGraphCell, Empty, Field, InputGroup, InputOTP, Item, Markdown, Message, Pagination, PasswordInput, Picture, PieceMap, RadioGroup, Resizable, Table, Tabs, ToggleGroup, Toolbar, Trace, Typography
+**molecules (34)** — Accordion, Alert, Attachment, Bento, Breadcrumb, Bubble, ButtonGroup, Card, CodeBlock, Collapsible, CommitGraphCell, Empty, Field, InputGroup, InputOTP, Item, Markdown, Message, NumberField, Pagination, PasswordInput, Picture, PieceMap, RadioGroup, Rating, Resizable, Stepper, Table, Tabs, TimeField, ToggleGroup, Toolbar, Trace, Typography
 
-**organisms (29)** — Agenda, AlertDialog, Calendar, Carousel, Chart, Combobox, Command, CommandDialog, CommitGraph, ContextMenu, DataTable, DatePicker, DateRangePicker, Dialog, Drawer, DropdownMenu, Form, HoverCard, Menubar, MessageScroller, NavigationMenu, Popover, Questionnaire, Select, Sheet, Sidebar, Sonner, Toast, Tooltip
+**organisms (37)** — Agenda, AlertDialog, Calendar, Carousel, Chart, ColorPicker, Combobox, Command, CommandDialog, CommitGraph, ContextMenu, DataTable, DatePicker, DateRangePicker, DateTimePicker, Dialog, DiffView, Drawer, DropdownMenu, FileDropzone, Form, HoverCard, LogView, Menubar, MessageScroller, NavigationMenu, Popover, Questionnaire, Select, Sheet, Sidebar, Sonner, TagsInput, Toast, Tooltip, Tree, VirtualGrid
 
 **templates (3)** — AppShell, AuthLayout, SettingsLayout
 
-**AI Elements (21)** — ChainOfThought, Chat (template), Checkpoint, Confirmation, Context, Conversation, FileTree, InlineCitation, ModelSelector, Plan, PromptInput, Queue, Reasoning, Sources, StackTrace, Subagent, Suggestion, Task, Terminal, TestResults, Tool
+**AI Elements (30)** — Artifact, Canvas, ChainOfThought, Chat (template), Checkpoint, Confirmation, Context, Conversation, FileTree, GeneratedImage, InlineCitation, MessageActions, MessageBranch, ModelSelector, Node, OpenInChat, Plan, PromptInput, Queue, Reasoning, Shimmer (atom), Sources, StackTrace, Subagent, Suggestion, Task, Terminal, TestResults, Tool, WebPreview
 
 </details>
 
@@ -269,7 +269,7 @@ Dialog({ children: () => html`
 ` })
 ```
 
-A few components take data instead of parts: `NativeSelect` (`options`), `Chart`, `DataTable`, `CommitGraph`, `Agenda`, `Questionnaire`, `PieceMap`, and `Combobox` when given `options` and no children.
+A few components take data instead of parts: `NativeSelect` (`options`), `Chart`, `DataTable`, `CommitGraph`, `Tree`, `VirtualGrid`, `DiffView`, `LogView`, `Agenda`, `Questionnaire`, `PieceMap`, and `Combobox` when given `options` and no children, `TagsInput` (`suggestions`), and `Canvas` (`nodes`, `edges`).
 
 There is no `asChild`. React's Slot clones an element and merges props into it; Aurora templates are compiled markup with nothing to clone. Where shadcn writes `<Button asChild><a/></Button>`, nebula exports the variants:
 
@@ -300,7 +300,23 @@ The headless layer is most of this package, and it is where shadcn's behaviour a
 - **Roving focus** — a menu, tab list or toolbar is one tab stop.
 - **Type-ahead** — accumulating buffer, and a repeated letter cycles.
 - **Virtual lists** — roving focus cannot reach an item that is not mounted, so `virtualActive` tracks the active item by index: focus stays on the listbox or the input, `aria-activedescendant` names the item, every move scrolls it into view, and each mounted item carries `aria-setsize` and `aria-posinset` so a reader announces "12 of 50,000" while forty exist.
+- **Trees** — `Tree` flattens its open branches into a virtual list, so its rows are siblings in the DOM: each carries `aria-level`, `aria-setsize` and `aria-posinset`, Right and Left open, enter, close and climb (mirrored in a right-to-left page), and a branch whose children load says `aria-busy`.
+- **Diffs** — `DiffView` is an ARIA table of four columns with `aria-rowcount` and `aria-rowindex`, so a reader knows its place in a diff of which only a window exists; a change is told by its `+` or `-` and in words ("added", "removed"), never by colour alone.
+- **Grids** — `VirtualGrid` follows the WAI-ARIA grid pattern on a grid whose cells are not all built: `aria-rowcount` and `aria-colcount` count them all, each row and cell carries its `aria-rowindex` and `aria-colindex`, and the arrows, Home/End, Ctrl+Home/End and Page Up/Down move an `aria-activedescendant` (left and right mirrored in a right-to-left page).
+- **Logs** — `LogView` tells new lines to a screen reader in a polite `log` region, at most once a second (one line is read, a burst is counted), while the scrolling view stays silent; a level is a tag in words (`ERR`, `WRN`), not a colour alone, and its ANSI colours are classes, so a Content-Security-Policy without `'unsafe-inline'` shows them.
+- **Number fields** — `NumberField` is an ARIA spinbutton: `aria-valuenow`, `-min` and `-max` hold the number and its bounds, `aria-valuetext` the number as the page's language writes it ("CHF 12.50", not "12.5"); the arrows step, Page Up/Down ten steps, Home/End go to the bounds, and the wheel moves it only while it has the focus.
+- **Date and time fields** — `TimeField` is a group of `spinbutton` inputs (hours, minutes, seconds, AM/PM in the locale's order) with `aria-valuenow`/`aria-valuetext`, numeric keypad on phones, and separators hidden from readers so the time reads as one; `DateTimePicker`'s trigger is named by its label then the moment it shows, and its value keeps the chosen wall-clock time across a daylight-saving switch.
+- **Tags** — `TagsInput` announces each tag added or removed in a polite live region, names each chip's remove button after its tag ("Remove design"), and reaches its chips by the arrows from the field: the first Backspace in an empty field selects the last chip, the second removes it. A refused tag stays in the field with `aria-invalid`, its message handed to a `FieldError`.
+- **File drops** — `FileDropzone` is a real, named `<input type="file">` laid over its zone once hydrated, so Tab, Space and Enter open the dialog as on any file input, and before the script the native input posts the files; each file's remove, cancel and retry buttons are named after it, a polite `status` region tells additions, removals and finished or failed uploads, and a refused file is announced by the `Field`'s `role="alert"` error.
+- **Color pickers** — ARIA has no two-dimensional slider: `ColorPicker`'s saturation/brightness square is one `role="slider"` whose `aria-valuetext` says both values ("saturation 80%, brightness 60%"), so a change on either axis is announced; the hue and opacity bars say "hue 210°" and "opacity 50%", and before the script a native `<input type="color">` carries the same `id` and `name`.
+- **Ratings** — `Rating` is native radios in a `radiogroup`, each named ("3 stars out of 5"), so the arrow keys work and the score posts before the script; read-only it is one `role="img"` named by its score.
+- **Steppers** — the current step carries `aria-current="step"`, a completed or failing step says so in words and in its glyph, not by colour alone, moving to a step focuses its title and announces it, and before the script every step is shown in order so the form still submits.
 - **Charts** — the same data is emitted as a visually hidden `<table>`. No ARIA makes an SVG readable.
+- **Message tools** — `MessageActions` is a named toolbar with one tab stop, and a copy action says "Copied" in a polite live region; `MessageBranch` hides the other branches (server render included), disables its ends with `aria-disabled` so focus stays, and announces "Branch 2 of 3"; `OpenIn` links say "(opens in a new tab)" and carry `rel="noopener noreferrer"`.
+- **Waiting** — `Shimmer` is plain text read once, never a live region, and stands still under reduced motion; `GeneratedImage` holds the image's exact size while it generates, says so in a polite status mounted from the start, and reads an error as an alert.
+- **Frames** — `WebPreview`'s iframe has a title and an `allow-scripts`-only sandbox with no referrer; its address bar is a named field that loads only http(s) and says why it refused; its console is a `log` region where each line starts with its level in words.
+- **Panels** — `Artifact` is a `<section>` named by its title and described by its description; `ArtifactClose` gives the focus back to what had it when the panel appeared.
+- **Graphs** — `Canvas` is an ordered list in graph order before its script, and stays one for a screen reader after: each node is a Tab stop named by its label and described by its links ("From Plan. To Write."); the SVG edges are hidden, as they are read through the nodes. Positions are set by script only, so the server's markup carries no `style`.
 - **Live regions** — mounted empty before anything arrives. `Sonner` announces a toast politely and an error assertively; a `Toast` with `priority: "high"` is announced at once.
 
 ## Development

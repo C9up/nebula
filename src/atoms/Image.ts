@@ -91,6 +91,12 @@ export interface ImageProps {
 	loading?: Reactive<"lazy" | "eager" | undefined>;
 	decoding?: Reactive<"async" | "sync" | "auto" | undefined>;
 	fetchPriority?: Reactive<"high" | "low" | "auto" | undefined>;
+	/**
+	 * Serve `src` as given: no `srcset`, no `sizes`, no resolver. For a source
+	 * no image endpoint can transform, such as the `data:` URL of an image a
+	 * model returned. `width` and `height` still reserve the space.
+	 */
+	unoptimized?: Reactive<boolean>;
 	class?: Reactive<string>;
 }
 
@@ -117,6 +123,7 @@ export function resolvedSrcSet(
 	props: ImageProps,
 	format: ImageFormat | undefined,
 ): string | undefined {
+	if (readOr(props.unoptimized, false)) return undefined;
 	const quality = read(props.quality);
 	const width = read(props.width);
 	const densities = read(props.densities);
@@ -145,6 +152,7 @@ export function resolvedSrcSet(
 
 /** The `sizes` for this image, or `undefined` when it carries `x` descriptors. */
 export function resolvedSizes(props: ImageProps): string | undefined {
+	if (readOr(props.unoptimized, false)) return undefined;
 	const explicit = read(props.sizes);
 	if (explicit !== undefined) return explicit;
 	// Density srcsets describe themselves; a `sizes` alongside them means
@@ -171,7 +179,7 @@ export function resolvedSrc(
 ): string {
 	const src = read(props.src);
 	const width = read(props.width);
-	if (width === undefined) return src;
+	if (width === undefined || readOr(props.unoptimized, false)) return src;
 	return imageUrl(src, {
 		// Snapped like every other entry: the declared width is almost never a
 		// width the endpoint offers, and this URL is the one a browser without

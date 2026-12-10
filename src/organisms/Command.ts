@@ -49,7 +49,11 @@ import { CheckIcon, SearchIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { InputGroup, InputGroupAddon } from "../molecules/InputGroup.js";
-import { type VirtualList, virtualList } from "../primitives/virtualList.js";
+import {
+	stickyFlowMargin,
+	type VirtualList,
+	virtualList,
+} from "../primitives/virtualList.js";
 
 /** What the filter is given. */
 export interface CommandCandidate {
@@ -703,6 +707,14 @@ interface OptionRow<T> {
 
 type ItemsRow<T> = HeadingRow | OptionRow<T>;
 
+/** A row built, with its place in the list and, for a heading, its group. */
+interface BuiltRow<T> {
+	readonly row: ItemsRow<T>;
+	readonly index: number;
+	/** A heading's group length, and the margin that ends its wrapper. */
+	readonly group: { readonly size: number; readonly margin: number };
+}
+
 /**
  * A long list of options, given as data: only the ones in view are built.
  *
@@ -710,7 +722,9 @@ type ItemsRow<T> = HeadingRow | OptionRow<T>;
  * the list to the next one, which builds it. The options lie in the flow
  * between two empty blocks that hold the height of those not built, inside
  * `CommandList`, which scrolls. Each option is measured once built, so an
- * option on two lines takes its height.
+ * option on two lines takes its height. A heading stays at the top of the
+ * list while its options scroll under it, built even once the window has
+ * moved past it.
  *
  * Generic, as `DataTable`: a function around a component, so `T` stays the
  * caller's own type.
@@ -800,6 +814,8 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 		overscan: 5,
 		initialViewport: props.initialViewport ?? 288,
 		getKey: (index) => rows()[index]?.key ?? index,
+		// A heading stays at the top while its options scroll under it.
+		sticky: (index) => rows()[index]?.kind === "heading",
 	});
 	list = windowed;
 
@@ -814,16 +830,24 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 		unregister();
 	});
 
-	const built = memo((): readonly ItemsRow<T>[] => {
+	const built = memo((): readonly BuiltRow<T>[] => {
 		const all = rows();
-		const out: ItemsRow<T>[] = [];
-		for (const item of windowed.items()) {
+		const items = windowed.items();
+		const out: BuiltRow<T>[] = [];
+		items.forEach((item, position) => {
 			const row = all[item.index];
-			if (row !== undefined) out.push(row);
-		}
+			if (row === undefined) return;
+			out.push({
+				row,
+				index: item.index,
+				group: {
+					size: item.groupSize ?? item.size,
+					margin: stickyFlowMargin(items, position),
+				},
+			});
+		});
 		return out;
 	});
-	const first = memo(() => windowed.items()[0]?.index ?? 0);
 	const above = memo(() => windowed.items()[0]?.start ?? 0);
 	const below = memo(() => {
 		const last = windowed.items().at(-1);
@@ -856,13 +880,27 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 		>${() => (props.render === undefined ? item().textValue : slot(props.render(option().data))())}${checkMark()}</div>`;
 	}
 
-	function renderHeading(heading: () => HeadingRow, index: () => number) {
+	/**
+	 * The heading, `sticky` in a wrapper as long as its group: it stays at the
+	 * top while its options pass under it, and the next heading pushes it out.
+	 * Clicks go through the wrapper to the options it lies over.
+	 */
+	function renderHeading(
+		heading: () => HeadingRow,
+		index: () => number,
+		group: () => BuiltRow<T>["group"],
+	) {
 		return html`<div
+			data-slot="command-items-group"
+			role="presentation"
+			class="pointer-events-none relative z-10"
+			.style="${() => `height:${group().size}px;margin-bottom:${group().margin}px`}"
+		><div
 			data-slot="command-items-heading"
 			role="presentation"
 			data-index="${index}"
-			class="${() => cn(headingClasses, !heading().first && "pt-3")}"
-		>${() => heading().text}</div>`;
+			class="${() => cn(headingClasses, "pointer-events-auto sticky top-0 bg-popover", !heading().first && "pt-3")}"
+		>${() => heading().text}</div></div>`;
 	}
 
 	const spacer = (height: () => number) =>
@@ -875,19 +913,24 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 		class="${() => cn("px-1", read(props.class))}"
 	>${() => (above() > 0 ? spacer(above) : null)}${each(
 		built,
-		(row) => row.key,
-		(row, position) => {
-			const index = () => first() + position();
+		(entry) => entry.row.key,
+		(entry) => {
+			const index = () => entry().index;
+			const row = () => entry().row;
 			// The key holds the kind: a row stays a heading or an option, and
 			// keeps its last value of that kind.
 			const initial = row();
 			if (initial.kind === "heading") {
 				let last: HeadingRow = initial;
-				return renderHeading(() => {
-					const now = row();
-					if (now.kind === "heading") last = now;
-					return last;
-				}, index);
+				return renderHeading(
+					() => {
+						const now = row();
+						if (now.kind === "heading") last = now;
+						return last;
+					},
+					index,
+					() => entry().group,
+				);
 			}
 			let last: OptionRow<T> = initial;
 			return renderOption(() => {

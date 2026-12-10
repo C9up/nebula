@@ -25,7 +25,7 @@ import { type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { cva, type VariantProps } from "../lib/cva.js";
 import { XIcon } from "../lib/icons.js";
-import { type Reactive, read } from "../lib/props.js";
+import { type Reactive, read, readOr } from "../lib/props.js";
 import { styledDiv } from "../lib/styled.js";
 
 export const attachmentVariants = cva(
@@ -57,8 +57,8 @@ export type AttachmentState =
 	| "done";
 
 interface AttachmentCommonProps {
-	/** Default `"done"`. */
-	state?: AttachmentState;
+	/** Default `"done"`. Reactive, for a file whose upload moves on. */
+	state?: Reactive<AttachmentState>;
 	/** Default `"horizontal"`: media beside the text. */
 	orientation?: "horizontal" | "vertical";
 	class?: Reactive<string>;
@@ -152,7 +152,7 @@ export function formatBytes(
 }
 
 export const Attachment = component<AttachmentProps>((props) => {
-	const state = props.state ?? "done";
+	const state = (): AttachmentState => readOr(props.state, "done");
 	const orientation = props.orientation ?? "horizontal";
 
 	if (props.name === undefined) {

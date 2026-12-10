@@ -70,7 +70,11 @@ import { isRightToLeft } from "../primitives/direction.js";
 import type { Align, Placement, Side } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { focusSilently } from "../primitives/focusable.js";
-import { type VirtualList, virtualList } from "../primitives/virtualList.js";
+import {
+	stickyFlowMargin,
+	type VirtualList,
+	virtualList,
+} from "../primitives/virtualList.js";
 
 /**
  * NAMED DEVIATION — nova sizes the popup from the bare input:
@@ -956,6 +960,8 @@ interface InputElementOptions {
 	readonly invalid: () => boolean;
 	readonly disabled: () => boolean;
 	readonly onKeyDown?: (event: KeyboardEvent) => void;
+	/** Posts the field's own text with the form. */
+	readonly name?: Reactive<string | undefined>;
 }
 
 /**
@@ -972,6 +978,7 @@ function comboboxInputElement(
 		type="text"
 		data-slot="${options.dataSlot}"
 		id="${options.id}"
+		name="${accessor(options.name, undefined)}"
 		role="combobox"
 		aria-expanded="${() => (combobox.open() ? "true" : "false")}"
 		aria-haspopup="listbox"
@@ -1384,6 +1391,14 @@ interface ItemsOptionRow<T> {
 
 type ItemsRow<T> = ItemsLabelRow | ItemsOptionRow<T>;
 
+/** A row built, with its place in the list and, for a label, its group. */
+interface BuiltRow<T> {
+	readonly row: ItemsRow<T>;
+	readonly index: number;
+	/** A label's group length, and the margin that ends its wrapper. */
+	readonly group: { readonly size: number; readonly margin: number };
+}
+
 /**
  * A long list of options, given as data, inside `ComboboxList`: only the
  * ones in view are built.
@@ -1391,7 +1406,8 @@ type ItemsRow<T> = ItemsLabelRow | ItemsOptionRow<T>;
  * The combobox filters and walks every option, built or not; the arrows
  * scroll the list to the one they highlight, which builds it. The options lie
  * between two empty blocks that hold the height of those not built, and each
- * is measured once built.
+ * is measured once built. A label stays at the top of the list while its
+ * options scroll under it.
  *
  * Generic, as `DataTable`: a function around a component, so `T` stays the
  * caller's own type.
@@ -1492,6 +1508,8 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 		overscan: 5,
 		initialViewport: props.initialViewport ?? 252,
 		getKey: (index) => rows()[index]?.key ?? index,
+		// A label stays at the top while its options scroll under it.
+		sticky: (index) => rows()[index]?.kind === "label",
 	});
 	list = windowed;
 
@@ -1521,16 +1539,24 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 		unregister();
 	});
 
-	const built = memo((): readonly ItemsRow<T>[] => {
+	const built = memo((): readonly BuiltRow<T>[] => {
 		const all = rows();
-		const out: ItemsRow<T>[] = [];
-		for (const item of windowed.items()) {
+		const items = windowed.items();
+		const out: BuiltRow<T>[] = [];
+		items.forEach((item, position) => {
 			const row = all[item.index];
-			if (row !== undefined) out.push(row);
-		}
+			if (row === undefined) return;
+			out.push({
+				row,
+				index: item.index,
+				group: {
+					size: item.groupSize ?? item.size,
+					margin: stickyFlowMargin(items, position),
+				},
+			});
+		});
 		return out;
 	});
-	const first = memo(() => windowed.items()[0]?.index ?? 0);
 	const above = memo(() => windowed.items()[0]?.start ?? 0);
 	const below = memo(() => {
 		const last = windowed.items().at(-1);
@@ -1571,13 +1597,27 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 			chosen() ? checkIndicator() : null}</div>`;
 	}
 
-	function renderLabel(label: () => ItemsLabelRow, index: () => number) {
+	/**
+	 * The label, `sticky` in a wrapper as long as its group: it stays at the
+	 * top while its options pass under it, and the next label pushes it out.
+	 * Clicks go through the wrapper to the options it lies over.
+	 */
+	function renderLabel(
+		label: () => ItemsLabelRow,
+		index: () => number,
+		group: () => BuiltRow<T>["group"],
+	) {
 		return html`<div
+			data-slot="combobox-items-group"
+			role="presentation"
+			class="pointer-events-none relative z-10"
+			.style="${() => `height:${group().size}px;margin-bottom:${group().margin}px`}"
+		><div
 			data-slot="combobox-items-label"
 			role="presentation"
 			data-index="${index}"
-			class="${labelClasses}"
-		>${() => label().text}</div>`;
+			class="${cn(labelClasses, "pointer-events-auto sticky top-0 bg-popover")}"
+		>${() => label().text}</div></div>`;
 	}
 
 	const spacer = (height: () => number) =>
@@ -1590,19 +1630,24 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 		class="${() => cn(read(props.class))}"
 	>${() => (above() > 0 ? spacer(above) : null)}${each(
 		built,
-		(row) => row.key,
-		(row, position) => {
-			const index = () => first() + position();
+		(entry) => entry.row.key,
+		(entry) => {
+			const index = () => entry().index;
+			const row = () => entry().row;
 			// The key holds the kind: a row stays a label or an option, and
 			// keeps its last value of that kind.
 			const initial = row();
 			if (initial.kind === "label") {
 				let last: ItemsLabelRow = initial;
-				return renderLabel(() => {
-					const now = row();
-					if (now.kind === "label") last = now;
-					return last;
-				}, index);
+				return renderLabel(
+					() => {
+						const now = row();
+						if (now.kind === "label") last = now;
+						return last;
+					},
+					index,
+					() => entry().group,
+				);
 			}
 			let last: ItemsOptionRow<T> = initial;
 			return renderOption(() => {
@@ -1743,6 +1788,17 @@ export interface ComboboxChipsInputProps {
 	labelledBy?: Reactive<string | undefined>;
 	describedBy?: Reactive<string | undefined>;
 	invalid?: Reactive<boolean>;
+	/**
+	 * Posts the text typed in the field under this name. The chosen values
+	 * go through the root's `name`; this one is for a field whose text means
+	 * something before a script takes it in (TagsInput's).
+	 */
+	name?: Reactive<string | undefined>;
+	/**
+	 * Runs before the field's own keys. Calling `preventDefault()` skips them:
+	 * the chips' Backspace and ArrowLeft, and the combobox's.
+	 */
+	onKeyDown?: (event: KeyboardEvent) => void;
 	class?: Reactive<string>;
 }
 
@@ -1756,6 +1812,8 @@ export const ComboboxChipsInput = component<ComboboxChipsInputProps>(
 		const id = combobox.claimInputId(props.id, false);
 
 		function onKeyDown(event: KeyboardEvent): void {
+			props.onKeyDown?.(event);
+			if (event.defaultPrevented) return;
 			const field = event.currentTarget;
 			if (!(field instanceof HTMLInputElement) || combobox.disabled()) return;
 			const chips = chipsOf(field);
@@ -1783,6 +1841,7 @@ export const ComboboxChipsInput = component<ComboboxChipsInputProps>(
 			invalid: () => read(props.invalid) === true || combobox.invalid(),
 			disabled: () => combobox.disabled(),
 			onKeyDown,
+			name: props.name,
 		});
 	},
 );

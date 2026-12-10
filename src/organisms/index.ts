@@ -54,6 +54,23 @@ export {
 	type AlertDialogTriggerProps,
 } from "./AlertDialog.js";
 export {
+	Artifact,
+	ArtifactAction,
+	type ArtifactActionProps,
+	ArtifactActions,
+	type ArtifactActionsProps,
+	ArtifactClose,
+	type ArtifactCloseProps,
+	ArtifactContent,
+	type ArtifactContentProps,
+	ArtifactDescription,
+	ArtifactHeader,
+	type ArtifactHeaderProps,
+	type ArtifactProps,
+	type ArtifactTextProps,
+	ArtifactTitle,
+} from "./Artifact.js";
+export {
 	addDays,
 	addMonths,
 	Calendar,
@@ -64,6 +81,19 @@ export {
 	monthGrid,
 	startOfDay,
 } from "./Calendar.js";
+export {
+	Canvas,
+	type CanvasEdge,
+	type CanvasNode,
+	type CanvasProps,
+	Controls,
+	type ControlsProps,
+	Edge,
+	type EdgeProps,
+	Panel,
+	type PanelPosition,
+	type PanelProps,
+} from "./Canvas.js";
 export {
 	Carousel,
 	type CarouselApi,
@@ -114,6 +144,13 @@ export {
 	CheckpointTrigger,
 	type CheckpointTriggerProps,
 } from "./Checkpoint.js";
+export {
+	ColorPicker,
+	type ColorPickerLabels,
+	type ColorPickerProps,
+	type ColorSwatch,
+	colorPickerSurface,
+} from "./ColorPicker.js";
 export {
 	Combobox,
 	ComboboxChip,
@@ -267,6 +304,14 @@ export {
 	type DateRangePickerProps,
 } from "./DateRangePicker.js";
 export {
+	DateTimePicker,
+	type DateTimePickerLabels,
+	type DateTimePickerProps,
+	localTimeZone,
+	toISOWithOffset,
+	zonedTimeToInstant,
+} from "./DateTimePicker.js";
+export {
 	Dialog,
 	DialogClose,
 	type DialogCloseProps,
@@ -290,6 +335,11 @@ export {
 	dialogPanelClasses,
 	useDialog,
 } from "./Dialog.js";
+export {
+	DiffView,
+	type DiffViewLabels,
+	type DiffViewProps,
+} from "./DiffView.js";
 export {
 	Drawer,
 	DrawerClose,
@@ -341,6 +391,18 @@ export {
 	type DropdownMenuTriggerProps,
 } from "./DropdownMenu.js";
 export {
+	FileDropzone,
+	type FileDropzoneError,
+	type FileDropzoneLabels,
+	type FileDropzoneProps,
+	type FileDropzoneRejection,
+	type FileDropzoneRejectionCode,
+	type FileDropzoneStatus,
+	type FileDropzoneUpload,
+	type FileDropzoneUploadOptions,
+	fileDropzoneZoneClasses,
+} from "./FileDropzone.js";
+export {
 	FileTree,
 	FileTreeActions,
 	FileTreeFile,
@@ -363,6 +425,11 @@ export {
 	TextField,
 	type TextFieldProps,
 } from "./Form.js";
+export {
+	GeneratedImage,
+	type GeneratedImageProps,
+	generatedImageSrc,
+} from "./GeneratedImage.js";
 export {
 	HoverCard,
 	HoverCardContent,
@@ -395,6 +462,17 @@ export {
 	type InlineCitationSourceProps,
 	InlineCitationText,
 } from "./InlineCitation.js";
+export {
+	formatLogTime,
+	guessLogLevel,
+	LOG_LEVELS,
+	type LogEntry,
+	type LogLevel,
+	type LogLine,
+	LogView,
+	type LogViewLabels,
+	type LogViewProps,
+} from "./LogView.js";
 export {
 	Menubar,
 	MenubarCheckboxItem,
@@ -429,6 +507,27 @@ export {
 	MenubarTrigger,
 	type MenubarTriggerProps,
 } from "./Menubar.js";
+export {
+	MessageAction,
+	type MessageActionProps,
+	MessageActions,
+	type MessageActionsProps,
+	MessageToolbar,
+} from "./MessageActions.js";
+export {
+	MessageBranch,
+	MessageBranchContent,
+	type MessageBranchContentProps,
+	MessageBranchNext,
+	type MessageBranchNextProps,
+	MessageBranchPage,
+	type MessageBranchPageProps,
+	MessageBranchPrevious,
+	type MessageBranchPreviousProps,
+	type MessageBranchProps,
+	MessageBranchSelector,
+	type MessageBranchSelectorProps,
+} from "./MessageBranch.js";
 export {
 	MessageScroller,
 	MessageScrollerButton,
@@ -497,6 +596,38 @@ export {
 	navigationMenuTriggerStyle,
 	triggerClasses,
 } from "./NavigationMenu.js";
+export {
+	Node,
+	NodeAction,
+	NodeContent,
+	NodeDescription,
+	NodeFooter,
+	NodeHeader,
+	NodeTitle,
+} from "./Node.js";
+export {
+	OpenIn,
+	OpenInChatGPT,
+	OpenInClaude,
+	OpenInContent,
+	type OpenInContentProps,
+	OpenInCursor,
+	OpenInItem,
+	type OpenInItemProps,
+	OpenInLabel,
+	type OpenInLabelProps,
+	type OpenInProps,
+	type OpenInProvider,
+	type OpenInProviderProps,
+	OpenInScira,
+	OpenInSeparator,
+	type OpenInSeparatorProps,
+	OpenInT3,
+	OpenInTrigger,
+	type OpenInTriggerProps,
+	OpenInv0,
+	openInProviders,
+} from "./OpenInChat.js";
 export {
 	Plan,
 	PlanAction,
@@ -779,6 +910,11 @@ export {
 	type SuggestionsProps,
 } from "./Suggestion.js";
 export {
+	TagsInput,
+	type TagsInputLabels,
+	type TagsInputProps,
+} from "./TagsInput.js";
+export {
 	Task,
 	TaskContent,
 	type TaskContentProps,
@@ -899,3 +1035,34 @@ export {
 	TooltipTrigger,
 	type TooltipTriggerProps,
 } from "./Tooltip.js";
+export {
+	type FlattenTreeOptions,
+	flattenTree,
+	Tree,
+	type TreeChildren,
+	type TreeLabels,
+	type TreeLoadStatus,
+	type TreeNode,
+	type TreeProps,
+} from "./Tree.js";
+export {
+	VirtualGrid,
+	type VirtualGridProps,
+} from "./VirtualGrid.js";
+export {
+	WEB_PREVIEW_SANDBOX,
+	WebPreview,
+	WebPreviewBody,
+	type WebPreviewBodyProps,
+	WebPreviewConsole,
+	type WebPreviewConsoleProps,
+	type WebPreviewLevelLabels,
+	type WebPreviewLog,
+	WebPreviewNavigation,
+	WebPreviewNavigationButton,
+	type WebPreviewNavigationButtonProps,
+	type WebPreviewNavigationProps,
+	type WebPreviewProps,
+	WebPreviewUrl,
+	type WebPreviewUrlProps,
+} from "./WebPreview.js";

@@ -87,7 +87,11 @@ import type {
 } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { focusSilently } from "../primitives/focusable.js";
-import { type VirtualList, virtualList } from "../primitives/virtualList.js";
+import {
+	stickyFlowMargin,
+	type VirtualList,
+	virtualList,
+} from "../primitives/virtualList.js";
 
 /** Keys on `data-size` and `data-placeholder`, which the trigger writes. */
 export const selectTriggerClasses =
@@ -815,6 +819,14 @@ interface ItemsOptionRow<T> {
 
 type ItemsRow<T> = ItemsLabelRow | ItemsOptionRow<T>;
 
+/** A row built, with its place in the list and, for a label, its group. */
+interface BuiltRow<T> {
+	readonly row: ItemsRow<T>;
+	readonly index: number;
+	/** A label's group length, and the margin that ends its wrapper. */
+	readonly group: { readonly size: number; readonly margin: number };
+}
+
 /** What a `SelectItems` derives from its data, once per list it is given. */
 interface ItemsData<T> {
 	readonly list: readonly T[];
@@ -964,6 +976,8 @@ export function SelectItems<T>(props: SelectItemsProps<T>): TemplateResult {
 			initialOffset,
 			initialViewport,
 			getKey: (index) => data().rows[index]?.key ?? index,
+			// A label stays at the top while its options scroll under it.
+			sticky: (index) => data().rows[index]?.kind === "label",
 		});
 		const entry = { container, list: windowed };
 		blocks.add(entry);
@@ -973,16 +987,24 @@ export function SelectItems<T>(props: SelectItemsProps<T>): TemplateResult {
 			windowed.destroy();
 		});
 
-		const built = memo((): readonly ItemsRow<T>[] => {
-			const { rows } = data();
-			const out: ItemsRow<T>[] = [];
-			for (const item of windowed.items()) {
-				const row = rows[item.index];
-				if (row !== undefined) out.push(row);
-			}
+		const built = memo((): readonly BuiltRow<T>[] => {
+			const all = data().rows;
+			const items = windowed.items();
+			const out: BuiltRow<T>[] = [];
+			items.forEach((item, position) => {
+				const row = all[item.index];
+				if (row === undefined) return;
+				out.push({
+					row,
+					index: item.index,
+					group: {
+						size: item.groupSize ?? item.size,
+						margin: stickyFlowMargin(items, position),
+					},
+				});
+			});
 			return out;
 		});
-		const first = memo(() => windowed.items()[0]?.index ?? 0);
 		const above = memo(() => windowed.items()[0]?.start ?? 0);
 		const below = memo(() => {
 			const last = windowed.items().at(-1);
@@ -995,19 +1017,24 @@ export function SelectItems<T>(props: SelectItemsProps<T>): TemplateResult {
 
 		return html`<div id="${blockId}">${() => (above() > 0 ? spacer(above) : null)}${each(
 			built,
-			(row) => row.key,
-			(row, position) => {
-				const index = () => first() + position();
+			(entry) => entry.row.key,
+			(entry) => {
+				const index = () => entry().index;
+				const row = () => entry().row;
 				// The key holds the kind: a row stays a label or an option, and
 				// keeps its last value of that kind.
 				const initial = row();
 				if (initial.kind === "label") {
 					let last: ItemsLabelRow = initial;
-					return renderItemsLabel(() => {
-						const now = row();
-						if (now.kind === "label") last = now;
-						return last;
-					}, index);
+					return renderItemsLabel(
+						() => {
+							const now = row();
+							if (now.kind === "label") last = now;
+							return last;
+						},
+						index,
+						() => entry().group,
+					);
 				}
 				let last: ItemsOptionRow<T> = initial;
 				return renderItemsOption(
@@ -1035,16 +1062,27 @@ export function SelectItems<T>(props: SelectItemsProps<T>): TemplateResult {
 	>${() => block()}</div>`;
 }
 
+/**
+ * The label, `sticky` in a wrapper as long as its group: it stays at the top
+ * while its options pass under it, and the next label pushes it out. Clicks
+ * go through the wrapper to the options it lies over.
+ */
 function renderItemsLabel(
 	label: () => ItemsLabelRow,
 	index: () => number,
+	group: () => { readonly size: number; readonly margin: number },
 ): TemplateResult {
 	return html`<div
+		data-slot="select-items-group"
+		role="presentation"
+		class="pointer-events-none relative z-10"
+		.style="${() => `height:${group().size}px;margin-bottom:${group().margin}px`}"
+	><div
 		data-slot="select-items-label"
 		role="presentation"
 		data-index="${index}"
-		class="px-1.5 py-1 text-xs text-muted-foreground"
-	>${() => label().text}</div>`;
+		class="pointer-events-auto sticky top-0 bg-popover px-1.5 py-1 text-xs text-muted-foreground"
+	>${() => label().text}</div></div>`;
 }
 
 function renderItemsOption<T>(

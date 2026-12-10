@@ -3,8 +3,8 @@
  *
  * Measuring real sizes, holding the reading position when something above it
  * grows or is inserted, scrolling to an index under each alignment, `window`
- * as the scroller, the horizontal axis, the keyboard reaching an item that is
- * not mounted yet, and hydrating the server's first window without a jump.
+ * as the scroller, the horizontal axis, right to left, sticky headings, the
+ * keyboard reaching an item that is not mounted yet, and hydrating the server's first window without a jump.
  */
 
 import {
@@ -65,9 +65,14 @@ interface Setup {
 function mountList(
 	keys: ReadSignal<readonly string[]>,
 	sizeOf: (key: string) => number,
-	options: Partial<VirtualListOptions> & { horizontal?: boolean } = {},
+	options: Partial<VirtualListOptions> & {
+		horizontal?: boolean;
+		/** A right-to-left page: the scroller has `direction: rtl`. */
+		rtl?: boolean;
+	} = {},
 ): Setup {
 	const horizontal = options.horizontal === true;
+	const rtl = options.rtl === true;
 	let container: HTMLElement | null = null;
 	let scroller: HTMLElement | null = null;
 	const list = virtualList({
@@ -83,12 +88,15 @@ function mountList(
 
 	const axis = horizontal ? "width" : "height";
 	const cross = horizontal ? "height:40px" : "width:100%";
+	// Right to left, an item's start is from the right edge.
 	const place = (item: VirtualItem) =>
 		horizontal
-			? `transform:translateX(${item.start}px)`
-			: `transform:translateY(${item.start}px)`;
+			? list.direction() === "rtl"
+				? `right:0;transform:translateX(${-item.start}px)`
+				: `left:0;transform:translateX(${item.start}px)`
+			: `left:0;transform:translateY(${item.start}px)`;
 	const frameStyle = horizontal
-		? "width:200px;height:60px;overflow:auto;position:relative"
+		? `width:200px;height:60px;overflow:auto;position:relative${rtl ? ";direction:rtl" : ""}`
 		: "height:200px;width:300px;overflow:auto;position:relative";
 
 	const dispose = render(
@@ -98,7 +106,7 @@ function mountList(
 				(item) => item.key,
 				(item) =>
 					html`<div class="row" data-index="${() => item().index}" data-key="${() => item().key}" .style="${() =>
-						`position:absolute;top:0;left:0;${cross};${axis}:${sizeOf(String(item().key))}px;${place(item())}`}">${() => item().key}</div>`,
+						`position:absolute;top:0;${cross};${axis}:${sizeOf(String(item().key))}px;${place(item())}`}">${() => item().key}</div>`,
 			)}</div>
 		</div>`,
 		host,
@@ -393,6 +401,220 @@ describe("the horizontal axis", () => {
 		const frameBox = view.scroller.getBoundingClientRect();
 		expect(box.left + box.width / 2 - frameBox.left).toBeCloseTo(100, 0);
 		expect(view.scroller.scrollTop).toBe(0);
+	});
+});
+
+describe("a horizontal list right to left", () => {
+	/** Distance of a column's right edge from the scroller's right edge. */
+	const fromRight = (scroller: HTMLElement, column: HTMLElement): number =>
+		scroller.getBoundingClientRect().right -
+		scroller.clientLeft -
+		(scroller.getBoundingClientRect().width -
+			scroller.clientLeft -
+			scroller.clientWidth) -
+		column.getBoundingClientRect().right;
+
+	it("reads the direction, starts at the right, and follows a negative scrollLeft", async () => {
+		const keys = signal<readonly string[]>(keysOf(1000));
+		const view = mountList(keys, () => 50, {
+			horizontal: true,
+			rtl: true,
+			size: 50,
+		});
+		await settle(2);
+		expect(view.list.direction()).toBe("rtl");
+		expect(view.mounted()).toEqual([0, 1, 2, 3, 4, 5]);
+		const first = view.row(0);
+		if (first === null) throw new Error("column 0 unmounted");
+		expect(fromRight(view.scroller, first)).toBeCloseTo(0, 0);
+
+		// Scrolling towards the end, leftwards: scrollLeft goes negative.
+		view.scroller.scrollLeft = -5000;
+		await settle(2);
+		expect(view.scroller.scrollLeft).toBe(-5000);
+		expect(view.mounted()).toContain(100);
+		expect(view.mounted()).not.toContain(0);
+		const column = view.row(100);
+		if (column === null) throw new Error("column 100 unmounted");
+		expect(fromRight(view.scroller, column)).toBeCloseTo(0, 0);
+	});
+
+	it("scrolls to an index under each alignment", async () => {
+		const keys = signal<readonly string[]>(keysOf(1000));
+		const view = mountList(keys, () => 50, {
+			horizontal: true,
+			rtl: true,
+			size: 50,
+		});
+		await settle(2);
+		view.list.scrollToIndex(400, { align: "start" });
+		await settle(2);
+		let column = view.row(400);
+		if (column === null) throw new Error("column 400 unmounted");
+		expect(view.scroller.scrollLeft).toBe(-20_000);
+		expect(fromRight(view.scroller, column)).toBeCloseTo(0, 0);
+
+		view.list.scrollToIndex(600, { align: "center" });
+		await settle(2);
+		column = view.row(600);
+		if (column === null) throw new Error("column 600 unmounted");
+		const box = column.getBoundingClientRect();
+		const frameBox = view.scroller.getBoundingClientRect();
+		expect(box.left + box.width / 2 - frameBox.left).toBeCloseTo(100, 0);
+
+		view.list.scrollToIndex(0, { align: "auto" });
+		await settle(2);
+		expect(view.scroller.scrollLeft).toBe(0);
+	});
+
+	it("measures columns and holds the one in view when columns are inserted before it", async () => {
+		const keys = signal<readonly string[]>(keysOf(500));
+		// Real widths of 30 to 90 px, which the list learns by measuring.
+		const width = (key: string): number => 30 + (Number(key.slice(1)) % 7) * 10;
+		const view = mountList(keys, width, {
+			horizontal: true,
+			rtl: true,
+			direction: "rtl",
+			measure: true,
+			size: 50,
+		});
+		await settle();
+		view.list.scrollToIndex(200, { align: "start" });
+		// A scroll to an index corrects itself for twelve frames, and holds
+		// no anchor meanwhile.
+		await settle(14);
+		const column = view.row(200);
+		if (column === null) throw new Error("column 200 unmounted");
+		expect(fromRight(view.scroller, column)).toBeCloseTo(0, 0);
+
+		// The reader scrolls a little further, into the column.
+		view.scroller.scrollLeft -= 10;
+		await settle();
+		const into = fromRight(view.scroller, column);
+		keys([...keysOf(20, "new"), ...keys()]);
+		await settle();
+		const moved =
+			view.container.querySelector<HTMLElement>('[data-key="k200"]');
+		if (moved === null) throw new Error("k200 unmounted");
+		expect(fromRight(view.scroller, moved)).toBeCloseTo(into, 0);
+		expect(view.scroller.scrollLeft).toBeLessThan(-10_000 - 20 * 30);
+	});
+});
+
+describe("sticky items", () => {
+	/**
+	 * 100 rows of 20 px, a heading every 10th. A heading sits in a wrapper as
+	 * long as its group, in `position: sticky`: the next wrapper pushes it out.
+	 * The wrapper is placed with `top`: Chromium works out a sticky offset
+	 * without an ancestor's transform, and a `translateY` throws it off.
+	 */
+	function mountSticky(): Setup {
+		let container: HTMLElement | null = null;
+		let scroller: HTMLElement | null = null;
+		const list = virtualList({
+			container: () => container,
+			scrollElement: () => scroller,
+			count: 100,
+			size: 20,
+			overscan: 2,
+			sticky: (index) => index % 10 === 0,
+		});
+		const dispose = render(
+			html`<div class="scroller" .style="${"height:200px;width:300px;overflow:auto;position:relative"}">
+				<div class="rows" .style="${() => `position:relative;height:${list.totalSize()}px`}">${each(
+					list.items,
+					(item) => item.key,
+					(item) =>
+						item().groupSize === undefined
+							? html`<div class="row" data-index="${() => item().index}" .style="${() =>
+									`position:absolute;top:0;left:0;width:100%;height:20px;transform:translateY(${item().start}px)`}">${() => item().index}</div>`
+							: html`<div class="group" .style="${() =>
+									`position:absolute;left:0;width:100%;z-index:1;pointer-events:none;height:${item().groupSize}px;top:${item().start}px`}"><div class="row heading" data-index="${() => item().index}" .style="${"position:sticky;top:0;height:20px;background:white"}">${() => item().index}</div></div>`,
+				)}</div>
+			</div>`,
+			host,
+		);
+		scroller = host.querySelector<HTMLElement>(".scroller");
+		container = host.querySelector<HTMLElement>(".rows");
+		if (scroller === null || container === null) throw new Error("not mounted");
+		list.attach();
+		cleanups.push(() => {
+			list.destroy();
+			dispose();
+		});
+		const rows = container;
+		return {
+			list,
+			scroller,
+			container: rows,
+			row: (index) =>
+				rows.querySelector<HTMLElement>(`[data-index="${index}"]`),
+			mounted: () =>
+				[...rows.querySelectorAll<HTMLElement>("[data-index]")]
+					.map((row) => Number(row.dataset.index))
+					.sort((a, b) => a - b),
+		};
+	}
+
+	function mountedRow(view: Setup, index: number): HTMLElement {
+		const row = view.row(index);
+		if (row === null) throw new Error(`row ${index} is not mounted`);
+		return row;
+	}
+
+	async function scrollTo(view: Setup, top: number): Promise<void> {
+		view.scroller.scrollTop = top;
+		view.scroller.dispatchEvent(new Event("scroll"));
+		await settle(2);
+	}
+
+	it("keeps the heading of the rows in view built and stuck at the top", async () => {
+		const view = mountSticky();
+		await settle(2);
+		await scrollTo(view, 25 * 20 + 5);
+		const mounted = view.mounted();
+		expect(mounted[0]).toBe(20);
+		expect(mounted[1]).toBeGreaterThan(21);
+		const heading = mountedRow(view, 20);
+		expect(topIn(view.scroller, heading)).toBe(0);
+		expect(view.list.items()[0]).toMatchObject({ index: 20, groupSize: 200 });
+
+		// Further on, the next heading takes its place.
+		await scrollTo(view, 35 * 20);
+		expect(view.mounted()[0]).toBe(30);
+		expect(view.row(20)).toBeNull();
+		expect(topIn(view.scroller, mountedRow(view, 30))).toBe(0);
+	});
+
+	it("lets the next heading push the one stuck out of the way", async () => {
+		const view = mountSticky();
+		await settle(2);
+		// 10 px short of heading 40: heading 30 is pushed up by 10 px.
+		await scrollTo(view, 39 * 20 + 10);
+		expect(topIn(view.scroller, mountedRow(view, 30))).toBe(-10);
+		expect(topIn(view.scroller, mountedRow(view, 40))).toBe(10);
+	});
+
+	it("scrolls to an index below its heading, not under it", async () => {
+		const view = mountSticky();
+		await settle(2);
+		view.list.scrollToIndex(45, { align: "start" });
+		await settle(2);
+		expect(view.scroller.scrollTop).toBe(45 * 20 - 20);
+		expect(topIn(view.scroller, mountedRow(view, 45))).toBe(20);
+
+		// Above, by the least that shows it below the heading.
+		view.list.scrollToIndex(43);
+		await settle(2);
+		expect(view.scroller.scrollTop).toBe(43 * 20 - 20);
+		// In view below the heading: no scroll.
+		view.list.scrollToIndex(46);
+		await settle(2);
+		expect(view.scroller.scrollTop).toBe(43 * 20 - 20);
+		// A heading itself goes to the very top.
+		view.list.scrollToIndex(50, { align: "start" });
+		await settle(2);
+		expect(view.scroller.scrollTop).toBe(50 * 20);
 	});
 });
 

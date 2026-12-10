@@ -61,6 +61,12 @@ import { type ButtonVariants, buttonVariants } from "../atoms/Button.js";
 import { type Child, type Parts, type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import {
+	dragHasFiles,
+	matchesAccept,
+	previewUrl,
+	releasePreview,
+} from "../lib/files.js";
+import {
 	ArrowUpIcon,
 	FileTextIcon,
 	LoaderCircleIcon,
@@ -217,42 +223,7 @@ export interface PromptInputProps {
 	groupClass?: Reactive<string>;
 }
 
-/** Whether a file matches an `accept` list: MIME types, `type/*`, `.ext`. */
-export function matchesAccept(file: File, accept: string | undefined): boolean {
-	if (accept === undefined || accept.trim() === "") return true;
-	const name = file.name.toLowerCase();
-	return accept
-		.split(",")
-		.map((pattern) => pattern.trim().toLowerCase())
-		.filter((pattern) => pattern !== "")
-		.some((pattern) => {
-			if (pattern.startsWith(".")) return name.endsWith(pattern);
-			if (pattern.endsWith("/*")) {
-				return file.type.toLowerCase().startsWith(pattern.slice(0, -1));
-			}
-			return file.type.toLowerCase() === pattern;
-		});
-}
-
-function dropHasFiles(event: DragEvent): boolean {
-	return event.dataTransfer?.types.includes("Files") === true;
-}
-
-/** A preview URL, or `""` where there is none (on the server, in tests). */
-function blobUrl(file: File): string {
-	if (typeof URL.createObjectURL !== "function") return "";
-	try {
-		return URL.createObjectURL(file);
-	} catch {
-		return "";
-	}
-}
-
-function revoke(url: string): void {
-	if (url !== "" && typeof URL.revokeObjectURL === "function") {
-		URL.revokeObjectURL(url);
-	}
-}
+export { matchesAccept };
 
 /** The form, the hidden file input and the Input Group. */
 export const PromptInput = component<PromptInputProps>((props) => {
@@ -304,7 +275,7 @@ export const PromptInput = component<PromptInputProps>((props) => {
 				file,
 				filename: file.name,
 				mediaType: file.type,
-				url: blobUrl(file),
+				url: previewUrl(file),
 			}),
 		);
 		if (taken.length > 0) files([...current, ...taken]);
@@ -313,12 +284,12 @@ export const PromptInput = component<PromptInputProps>((props) => {
 	function remove(id: string): void {
 		const found = files().find((file) => file.id === id);
 		if (found === undefined) return;
-		revoke(found.url);
+		releasePreview(found.url);
 		files(files().filter((file) => file.id !== id));
 	}
 
 	function clearFiles(): void {
-		for (const file of files()) revoke(file.url);
+		for (const file of files()) releasePreview(file.url);
 		files([]);
 	}
 
@@ -346,10 +317,10 @@ export const PromptInput = component<PromptInputProps>((props) => {
 	provide<PromptInputApi | undefined>(PromptInputContext, api);
 
 	function onDragOver(event: DragEvent): void {
-		if (dropHasFiles(event)) event.preventDefault();
+		if (dragHasFiles(event)) event.preventDefault();
 	}
 	function onDrop(event: DragEvent): void {
-		if (dropHasFiles(event)) event.preventDefault();
+		if (dragHasFiles(event)) event.preventDefault();
 		const dropped = event.dataTransfer?.files;
 		if (dropped !== undefined && dropped.length > 0) add(dropped);
 	}
@@ -361,7 +332,7 @@ export const PromptInput = component<PromptInputProps>((props) => {
 	onUnmount(() => {
 		document.removeEventListener("dragover", onDragOver);
 		document.removeEventListener("drop", onDrop);
-		for (const file of files()) revoke(file.url);
+		for (const file of files()) releasePreview(file.url);
 	});
 
 	function onChange(event: Event): void {
@@ -387,7 +358,7 @@ export const PromptInput = component<PromptInputProps>((props) => {
 		text.set("");
 		// The files sent are revoked; a file added while the promise ran stays.
 		const sent = new Set(message.files.map((file) => file.id));
-		for (const file of message.files) revoke(file.url);
+		for (const file of message.files) releasePreview(file.url);
 		files(files().filter((file) => !sent.has(file.id)));
 	}
 

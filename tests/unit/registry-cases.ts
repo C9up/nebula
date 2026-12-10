@@ -540,6 +540,44 @@ export const cases: readonly Case[] = [
 			}),
 	},
 	{
+		name: "tree",
+		slot: "tree",
+		build: () =>
+			organisms.Tree({
+				items: [{ id: "a", children: [{ id: "a/b" }] }, { id: "c" }],
+				itemId: (item: { id: string }) => item.id,
+				childrenOf: (item: { children?: { id: string }[] }) => item.children,
+				defaultExpanded: new Set(["a"]),
+			}),
+	},
+	{
+		name: "diff-view",
+		slot: "diff-view",
+		build: () =>
+			organisms.DiffView({
+				before: "a\nb\nc",
+				after: "a\nB\nc",
+				path: "notes.txt",
+			}),
+	},
+	{
+		name: "log-view",
+		slot: "log-view",
+		build: () =>
+			organisms.LogView({
+				lines: ["\u001b[32mready\u001b[0m", { text: "slow", level: "warn" }],
+			}),
+	},
+	{
+		name: "virtual-grid",
+		slot: "virtual-grid",
+		build: () =>
+			organisms.VirtualGrid<number>({
+				items: [1, 2, 3],
+				render: (item) => `Item ${item}`,
+			}),
+	},
+	{
 		name: "command",
 		slot: "command",
 		build: () =>
@@ -1137,6 +1175,185 @@ export const cases: readonly Case[] = [
 				title: "Settings",
 				sections: [{ label: "Profile", href: "/p", active: true }],
 				children: "panel",
+			}),
+	},
+	{
+		name: "number-field",
+		slot: "number-field",
+		build: () =>
+			molecules.NumberField({
+				name: "quantity",
+				label: "Quantity",
+				defaultValue: 1,
+				min: 0,
+			}),
+	},
+	{
+		name: "time-field",
+		slot: "time-field",
+		build: () => molecules.TimeField({}),
+	},
+	{
+		name: "date-time-picker",
+		slot: "date-time-picker",
+		build: () => organisms.DateTimePicker({}),
+	},
+	{
+		name: "tags-input",
+		slot: "tags-input",
+		build: () =>
+			organisms.TagsInput({
+				name: "tags",
+				label: "Tags",
+				defaultValue: ["design"],
+			}),
+	},
+	{
+		name: "file-dropzone",
+		slot: "file-dropzone",
+		build: () =>
+			organisms.FileDropzone({
+				name: "files",
+				label: "Files",
+				accept: "image/*,.pdf",
+				multiple: true,
+			}),
+	},
+	{
+		name: "color-picker",
+		slot: "color-picker",
+		build: () =>
+			organisms.ColorPicker({
+				name: "color",
+				defaultValue: "#3b82f6",
+				swatches: ["#ef4444", "#22c55e"],
+			}),
+	},
+	{
+		name: "rating",
+		slot: "rating",
+		build: () => molecules.Rating({ name: "score", defaultValue: 3 }),
+	},
+	{
+		name: "stepper",
+		slot: "stepper",
+		build: () =>
+			molecules.Stepper({
+				children: () =>
+					html`${molecules.StepperItem({
+						step: 1,
+						children: () =>
+							html`${molecules.StepperTrigger({
+								children: html`${molecules.StepperIndicator()}${molecules.StepperTitle({ children: "Cart" })}`,
+							})}${molecules.StepperSeparator()}`,
+					})}${molecules.StepperItem({
+						step: 2,
+						children: () =>
+							molecules.StepperTrigger({
+								children: html`${molecules.StepperIndicator()}${molecules.StepperTitle({ children: "Pay" })}`,
+							}),
+					})}${molecules.StepperContent({ step: 1, children: "Cart" })}${molecules.StepperContent({ step: 2, children: "Pay" })}`,
+			}),
+	},
+	{
+		name: "shimmer",
+		slot: "shimmer",
+		build: () => atoms.Shimmer({ children: "Thinking", duration: 3 }),
+	},
+	{
+		name: "generated-image",
+		slot: "generated-image",
+		build: () =>
+			organisms.GeneratedImage({
+				alt: "A lighthouse",
+				width: 64,
+				height: 64,
+				isGenerating: true,
+			}),
+	},
+	{
+		name: "web-preview",
+		slot: "web-preview",
+		build: () =>
+			organisms.WebPreview({
+				defaultUrl: "https://example.com/",
+				children: () =>
+					html`${organisms.WebPreviewNavigation({
+						children: html`${organisms.WebPreviewNavigationButton({ tooltip: "Reload", children: "R" })}${organisms.WebPreviewUrl({})}`,
+					})}${organisms.WebPreviewBody({})}${organisms.WebPreviewConsole({
+						logs: [{ level: "log", message: "ready", timestamp: new Date(0) }],
+					})}`,
+			}),
+	},
+	{
+		name: "artifact",
+		slot: "artifact",
+		build: () =>
+			organisms.Artifact({
+				children: () =>
+					html`${organisms.ArtifactHeader({
+						children: html`${organisms.ArtifactTitle({ children: "a.ts" })}${organisms.ArtifactActions(
+							{
+								children: html`${organisms.ArtifactAction({ tooltip: "Copy", children: "C" })}${organisms.ArtifactClose({})}`,
+							},
+						)}`,
+					})}${organisms.ArtifactContent({ children: "x" })}`,
+			}),
+	},
+	{
+		name: "message-actions",
+		slot: "message-actions",
+		build: () =>
+			organisms.MessageActions({
+				children: html`${organisms.MessageAction({ label: "Retry" })}${organisms.MessageAction({ label: "Copy", copy: "text" })}`,
+			}),
+	},
+	{
+		name: "message-branch",
+		slot: "message-branch",
+		build: () =>
+			organisms.MessageBranch({
+				children: () =>
+					html`${organisms.MessageBranchContent({ children: ["One", "Two"] })}${organisms.MessageBranchSelector(
+						{
+							children: html`${organisms.MessageBranchPrevious({})}${organisms.MessageBranchPage({})}${organisms.MessageBranchNext({})}`,
+						},
+					)}`,
+			}),
+	},
+	{
+		name: "open-in-chat",
+		slot: "dropdown-menu-trigger",
+		build: () =>
+			organisms.OpenIn({
+				query: "q",
+				children: () =>
+					html`${organisms.OpenInTrigger({})}${organisms.OpenInContent({ children: () => organisms.OpenInChatGPT({}) })}`,
+			}),
+	},
+	{
+		name: "canvas",
+		slot: "canvas",
+		build: () =>
+			organisms.Canvas({
+				label: "Workflow",
+				nodes: [
+					{ id: "a", label: "Plan", position: { x: 0, y: 0 } },
+					{ id: "b", label: "Search", position: { x: 300, y: 0 } },
+				],
+				edges: [{ id: "a-b", source: "a", target: "b", type: "animated" }],
+				children: () =>
+					html`${organisms.Controls()}${organisms.Panel({ children: "Run 12" })}`,
+			}),
+	},
+	{
+		name: "node",
+		slot: "node",
+		build: () =>
+			organisms.Node({
+				children: html`${organisms.NodeHeader({
+					children: html`${organisms.NodeTitle({ children: "Search" })}${organisms.NodeDescription({ children: "Tool call" })}`,
+				})}${organisms.NodeContent({ children: "Three sources." })}${organisms.NodeFooter({ children: "Done" })}`,
 			}),
 	},
 ];

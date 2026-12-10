@@ -103,6 +103,7 @@ export {
 	scrollAreaClasses,
 } from "./ScrollArea.js";
 export { Separator, type SeparatorProps } from "./Separator.js";
+export { Shimmer, type ShimmerProps, shimmerStyle } from "./Shimmer.js";
 export { Skeleton, type SkeletonProps } from "./Skeleton.js";
 export { Slider, type SliderProps, sliderClasses } from "./Slider.js";
 export { Spinner, type SpinnerProps } from "./Spinner.js";

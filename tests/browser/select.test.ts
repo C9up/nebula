@@ -196,6 +196,25 @@ describe("SelectItems in a browser", () => {
 		expect(errors).toEqual([]);
 	});
 
+	it("keeps the region label stuck at the top while its options scroll under it", async () => {
+		cleanups.push(render(picker({ position: "popper" }), host));
+		await settle();
+		await open();
+		const box = panel();
+		// Deep into Asia: its label, hundreds of options up, is built.
+		box.scrollTop = 60_000;
+		await settle();
+		const label = [
+			...box.querySelectorAll<HTMLElement>("[data-slot=select-items-label]"),
+		].find((element) => element.textContent === "Asia");
+		expect(label, "the label is not built").toBeDefined();
+		const top = box.getBoundingClientRect().top + box.clientTop;
+		expect(label?.getBoundingClientRect().top).toBeCloseTo(top, 0);
+		expectBoxCovered();
+		expect(options().length).toBeLessThan(60);
+		expect(errors).toEqual([]);
+	});
+
 	it("opens item-aligned on a chosen option far down, laid on the trigger", async () => {
 		cleanups.push(render(picker({ defaultValue: "c4321" }), host));
 		await settle();
