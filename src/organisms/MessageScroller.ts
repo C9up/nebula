@@ -203,6 +203,8 @@ interface MessageScrollerApi extends MessageScrollerCommands {
 	preservesPrepend(): boolean;
 	/** A block of messages given as data; returns its removal. */
 	registerSource(source: MessageSource): () => void;
+	/** Whether a block of messages given as data is in the log. */
+	readonly virtualized: ReadSignal<boolean>;
 	/** A source's messages changed; call once the DOM holds them. */
 	handleSourceChange(source: MessageSource, change: SourceChange): void;
 	dispose(): void;
@@ -370,6 +372,16 @@ function createMessageScroller(
 	const visibleIds = new Set<string>();
 	const handledAnchors = new WeakSet<HTMLElement>();
 	const sources = new Set<MessageSource>();
+	/*
+	 * A block of messages given as data keeps the reader in place itself: its
+	 * window anchors on the row read when a row above it is measured again.
+	 * The browser's own scroll anchoring moves the view for that growth first,
+	 * a frame earlier, and the window then anchors from the moved offset with
+	 * the old sizes: twice the growth. While such a block is in the log, the
+	 * viewport turns the browser's anchoring off (`overflow-anchor: none`); a
+	 * log of items alone keeps it.
+	 */
+	const virtualized = signal(false);
 	/** A jump into virtual messages, aimed again while they get measured. */
 	let settling: (() => void) | null = null;
 	let settleFrames = 0;
@@ -1201,8 +1213,10 @@ function createMessageScroller(
 		registerSource(source) {
 			// Counted by the next change: the content's, when the block mounts.
 			sources.add(source);
+			virtualized(true);
 			return () => {
 				sources.delete(source);
+				virtualized(sources.size > 0);
 				if (streamingTurn !== null && isVirtual(streamingTurn)) {
 					if (streamingTurn.source === source) streamingTurn = null;
 				}
@@ -1215,6 +1229,7 @@ function createMessageScroller(
 				}
 			};
 		},
+		virtualized,
 		handleSourceChange,
 	};
 }
@@ -1313,6 +1328,7 @@ export const MessageScrollerViewport = component<MessageScrollerViewportProps>(
 			data-pending-scroll="${() => (api.pending() ? "" : undefined)}"
 			data-scrollable="${() => edgesAttribute(api.scrollable())}"
 			data-autoscrolling="${() => (api.autoscrolling() ? "" : undefined)}"
+			.style="${() => (api.virtualized() ? "overflow-anchor:none" : "")}"
 			class="${() =>
 				cn(
 					"size-full min-h-0 min-w-0 scroll-fade-b scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-content data-autoscrolling:scrollbar-thumb-transparent data-autoscrolling:scrollbar-track-transparent data-pending-scroll:invisible",
