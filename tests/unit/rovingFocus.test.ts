@@ -127,6 +127,22 @@ describe("rovingFocus", () => {
 		nav.destroy();
 	});
 
+	it("leaves Enter and Space to the browser when nothing handles them", () => {
+		// A toolbar of plain buttons gives no onSelect: cancelling the keys there
+		// stopped Enter and Space from pressing the buttons, and a text field in
+		// the bar from typing a space.
+		const container = group(2);
+		const nav = rovingFocus({ container: () => container });
+		nav.focusFirst();
+
+		for (const key of ["Enter", " "]) {
+			const event = press(key, { cancelable: true });
+			document.activeElement?.dispatchEvent(event);
+			expect(event.defaultPrevented).toBe(false);
+		}
+		nav.destroy();
+	});
+
 	it("leaves horizontal arrows alone in a vertical group", () => {
 		const container = group(3);
 		const nav = rovingFocus({

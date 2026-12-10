@@ -152,6 +152,10 @@ export function rovingFocus(options: RovingFocusOptions): RovingFocus {
 		}
 
 		if (event.key === "Enter" || event.key === " ") {
+			// A group that gives no `onSelect` (a toolbar of plain buttons and
+			// fields) leaves the key to the browser: Enter and Space then press a
+			// button natively, and a text field in the group still types a space.
+			if (!options.onSelect) return;
 			const active = document.activeElement;
 			if (!(active instanceof HTMLElement)) return;
 			if (!items().includes(active)) return;
