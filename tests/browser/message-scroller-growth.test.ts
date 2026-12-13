@@ -3,11 +3,18 @@
  * above what they read is made up for once, and a row that grows within it
  * moves nothing above it. The browser's own scroll anchoring and the window's
  * anchor must not both make up for it, nor the browser alone anchor on a
- * message built in full after the block.
+ * message built in full after the block. A message built in full before the
+ * block that grows is made up for as well.
  */
 
 import "../../nebula.css";
-import { html, type ReadSignal, render, signal } from "@c9up/aurora";
+import {
+	html,
+	type ReadSignal,
+	render,
+	signal,
+	type TemplateResult,
+} from "@c9up/aurora";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	MessageScroller,
@@ -68,8 +75,14 @@ async function settle(frames = 4): Promise<void> {
 	for (let i = 0; i < frames; i++) await frame();
 }
 
-/** The log; `live` adds a message built in full after the block. */
-function mountLog(turns: ReadSignal<readonly Turn[]>, live = false): void {
+/**
+ * The log; `live` adds a message built in full after the block, `before` one
+ * before it.
+ */
+function mountLog(
+	turns: ReadSignal<readonly Turn[]>,
+	{ live = false, before }: { live?: boolean; before?: TemplateResult } = {},
+): void {
 	cleanups.push(
 		render(
 			MessageScrollerProvider({
@@ -79,7 +92,14 @@ function mountLog(turns: ReadSignal<readonly Turn[]>, live = false): void {
 							children: MessageScrollerContent({
 								class: "p-4",
 								children: () =>
-									html`${MessageScrollerItems<Turn>({
+									html`${
+										before === undefined
+											? null
+											: MessageScrollerItem({
+													messageId: "before",
+													children: before,
+												})
+									}${MessageScrollerItems<Turn>({
 										items: turns,
 										messageId: (t) => t.id,
 										scrollAnchor: (t) => t.role === "user",
@@ -197,7 +217,7 @@ describe("MessageScrollerItems, a row that grows while the reader is up", () => 
 
 	it("does the same with a message built in full in view after the block", async () => {
 		const turns = signal<readonly Turn[]>(conversation(400));
-		mountLog(turns, true);
+		mountLog(turns, { live: true });
 		await settle(8);
 		const box = viewport();
 		// From the end, whose rows are measured, up until that message is
@@ -219,6 +239,37 @@ describe("MessageScrollerItems, a row that grows while the reader is up", () => 
 		grow(turns, within.read);
 		await settle(6);
 		expect(topOf(within.read)).toBeCloseTo(withinTop, 0);
+		expect(errors).toEqual([]);
+	});
+
+	it("keeps the message read in place when a message built in full before the block grows", async () => {
+		const turns = signal<readonly Turn[]>(conversation(400));
+		const extra = signal(0);
+		mountLog(turns, {
+			before: html`<p class="text-sm">${LONG}</p><div .style="${() => `height:${extra()}px`}"></div>`,
+		});
+		await settle(8);
+		const before = document.querySelector<HTMLElement>(
+			"[data-message-id=before]",
+		);
+		if (before === null) throw new Error("no message before the block");
+		// Laid out though off screen, as one near the viewport is.
+		before.style.contentVisibility = "visible";
+		await settle(2);
+		await readAt(viewport().scrollHeight / 2);
+		const height = before.getBoundingClientRect().height;
+		const first = aroundTop();
+		const firstTop = topOf(first.read);
+		extra(120);
+		await settle(12);
+		expect(before.getBoundingClientRect().height).toBeCloseTo(height + 120, 0);
+		expect(topOf(first.read)).toBeCloseTo(firstTop, 0);
+		// A row of the block above the one read still moves it once.
+		const then = aroundTop();
+		const thenTop = topOf(then.read);
+		grow(turns, then.hidden);
+		await settle(12);
+		expect(topOf(then.read)).toBeCloseTo(thenTop, 0);
 		expect(errors).toEqual([]);
 	});
 });

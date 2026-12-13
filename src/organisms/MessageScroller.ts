@@ -380,8 +380,18 @@ function createMessageScroller(
 	 * the old sizes: twice the growth. While such a block is in the log, the
 	 * viewport turns the browser's anchoring off (`overflow-anchor: none`); a
 	 * log of items alone keeps it.
+	 *
+	 * The items in the DOM are then kept in place here: one that changes
+	 * height wholly above the viewport moves the view by as much, as the
+	 * browser's anchoring would have. Done by hand rather than by keeping the
+	 * browser's anchoring on all but the block, which anchors on an item after
+	 * the block once the block's rows are left out and so moves again for a
+	 * row, and which Safari does not have.
 	 */
 	const virtualized = signal(false);
+	/** The items in the DOM watched while a block is in the log, by height. */
+	const heights = new Map<Element, number>();
+	let resizes: ResizeObserver | null = null;
 	/** A jump into virtual messages, aimed again while they get measured. */
 	let settling: (() => void) | null = null;
 	let settleFrames = 0;
@@ -951,11 +961,65 @@ function createMessageScroller(
 		return undefined;
 	}
 
+	/** Watch `items` for height changes while a block is in the log. */
+	function watchHeights(items: readonly HTMLElement[]): void {
+		if (sources.size === 0 || typeof ResizeObserver === "undefined") {
+			resizes?.disconnect();
+			resizes = null;
+			heights.clear();
+			return;
+		}
+		const watched = resizes ?? new ResizeObserver(keepAboveInPlace);
+		resizes = watched;
+		const current = new Set<Element>(items);
+		for (const item of heights.keys()) {
+			if (current.has(item)) continue;
+			watched.unobserve(item);
+			heights.delete(item);
+		}
+		for (const item of items) {
+			if (heights.has(item)) continue;
+			heights.set(item, item.getBoundingClientRect().height);
+			watched.observe(item);
+		}
+	}
+
+	/**
+	 * Items that changed height wholly above the viewport move the view by as
+	 * much, in the frame they were laid out in. In document order: an item's
+	 * top before the change is its top now less what changed above it.
+	 */
+	function keepAboveInPlace(entries: readonly ResizeObserverEntry[]): void {
+		const box = viewport();
+		const list = content();
+		if (box === null || list === null) return;
+		const sizes = new Map<Element, number>();
+		for (const entry of entries) {
+			const size = entry.borderBoxSize?.[0];
+			sizes.set(
+				entry.target,
+				size?.blockSize ?? entry.target.getBoundingClientRect().height,
+			);
+		}
+		let shift = 0;
+		for (const item of itemsOf(list, spacer())) {
+			const height = sizes.get(item);
+			const before = heights.get(item);
+			if (height === undefined || before === undefined) continue;
+			heights.set(item, height);
+			if (topIn(item, box) - shift + before <= EPSILON) {
+				shift += height - before;
+			}
+		}
+		if (Math.abs(shift) > EPSILON) box.scrollTop += shift;
+	}
+
 	function handleContentChange(): void {
 		const list = content();
 		if (list === null) return;
 		// The blocks of messages given as data report their own changes.
 		const items = itemsOf(list, spacer()).filter((item) => !isBlock(item));
+		watchHeights(items);
 		const before = itemCount;
 		const domBefore = domCount;
 		const previousFirst = firstItem;
@@ -1203,6 +1267,7 @@ function createMessageScroller(
 			}
 			if (autoscrollTimer !== null) clearTimeout(autoscrollTimer);
 			visibilityObserver?.disconnect();
+			resizes?.disconnect();
 		},
 		measureSpacerGap() {
 			// The spacer's negative margin cancels the content's gap above it.
@@ -1217,6 +1282,7 @@ function createMessageScroller(
 			return () => {
 				sources.delete(source);
 				virtualized(sources.size > 0);
+				if (sources.size === 0) watchHeights([]);
 				if (streamingTurn !== null && isVirtual(streamingTurn)) {
 					if (streamingTurn.source === source) streamingTurn = null;
 				}
