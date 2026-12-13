@@ -619,8 +619,15 @@ describe("sticky items", () => {
 });
 
 describe("the active item by index", () => {
-	it("reaches an unmounted item from the keyboard", async () => {
-		const count = 10_000;
+	/** A listbox of `count` options of 20px, focused, its keys handled. */
+	function activeListbox(
+		count: number,
+		onSelect?: (index: number) => void,
+	): {
+		container: HTMLElement;
+		current: ReturnType<typeof virtualActive>;
+		press: (key: string) => void;
+	} {
 		let container: HTMLElement | null = null;
 		const list = virtualList({
 			container: () => container,
@@ -632,6 +639,7 @@ describe("the active item by index", () => {
 			container: () => container,
 			count,
 			id: (index) => `option-${index}`,
+			onSelect,
 		});
 		const dispose = render(
 			html`<div class="rows" role="listbox" tabindex="0" aria-activedescendant="${() => current.activeDescendant()}" .style="${() =>
@@ -653,11 +661,18 @@ describe("the active item by index", () => {
 			list.destroy();
 			dispose();
 		});
-		container.focus();
-		const press = (key: string) =>
-			container?.dispatchEvent(
+		const element = container;
+		element.focus();
+		const press = (key: string): void => {
+			element.dispatchEvent(
 				new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
 			);
+		};
+		return { container: element, current, press };
+	}
+
+	it("reaches an unmounted item from the keyboard", async () => {
+		const { container, current, press } = activeListbox(10_000);
 
 		press("End");
 		await settle(2);
@@ -679,6 +694,32 @@ describe("the active item by index", () => {
 		await settle(2);
 		expect(container.scrollTop).toBe(0);
 		expect(container.getAttribute("aria-activedescendant")).toBe("option-0");
+	});
+
+	it("names no option scrolled out of the built ones, and keeps the active index", async () => {
+		const selected: number[] = [];
+		const { container, current, press } = activeListbox(10_000, (index) =>
+			selected.push(index),
+		);
+		press("ArrowDown");
+		press("ArrowDown");
+		await settle(2);
+		expect(container.getAttribute("aria-activedescendant")).toBe("option-1");
+
+		// The wheel takes the active option far out of the built ones.
+		container.scrollTop = 100_000;
+		await settle(2);
+		expect(document.getElementById("option-1")).toBeNull();
+		expect(container.hasAttribute("aria-activedescendant")).toBe(false);
+		expect(current.active()).toBe(1);
+
+		press("Enter");
+		expect(selected).toEqual([1]);
+		// The next key goes on from it, back into view and named.
+		press("ArrowDown");
+		await settle(2);
+		expect(container.getAttribute("aria-activedescendant")).toBe("option-2");
+		expect(document.getElementById("option-2")).not.toBeNull();
 	});
 });
 

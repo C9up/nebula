@@ -64,11 +64,12 @@ async function settle(frames = 3): Promise<void> {
 	for (let i = 0; i < frames; i++) await frame();
 }
 
-function graph(rows: readonly Commit[]) {
+function graph(rows: readonly Commit[], onSelect?: (row: Commit) => void) {
 	return CommitGraph<Commit>({
 		rows,
 		commit: (row) => row,
 		columns: [{ key: "summary", header: "Message" }],
+		onSelect,
 	});
 }
 
@@ -156,6 +157,47 @@ describe("CommitGraph in a browser", () => {
 		expect(option?.getAttribute("aria-posinset")).toBe(String(rows.length));
 		expect(option?.textContent).toContain("Commit 49999");
 		expectViewportCovered(list);
+	});
+
+	it("names no row scrolled out of the built ones, and keeps the active row", async () => {
+		const rows = history(50_000);
+		const selected: string[] = [];
+		cleanups.push(
+			render(
+				graph(rows, (row) => selected.push(row.summary)),
+				host,
+			),
+		);
+		await settle();
+		const list = listbox();
+		list.focus();
+		const press = async (key: string): Promise<void> => {
+			list.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+			await settle();
+		};
+		for (let step = 0; step < 3; step++) await press("ArrowDown");
+		const id = list.getAttribute("aria-activedescendant");
+		expect(document.getElementById(id ?? "")?.textContent).toContain(
+			"Commit 1",
+		);
+
+		// The wheel takes the active row far out of the built ones.
+		list.scrollTop = 700_000;
+		await settle();
+		expect(document.getElementById(id ?? "")).toBeNull();
+		expect(list.hasAttribute("aria-activedescendant")).toBe(false);
+
+		await press("Enter");
+		expect(selected).toEqual(["Commit 1"]);
+		// The next key goes on from it, back into view and named.
+		await press("ArrowDown");
+		const next = list.getAttribute("aria-activedescendant");
+		const option = next === null ? null : document.getElementById(next);
+		expect(option?.textContent).toContain("Commit 2");
+		const box = list.getBoundingClientRect();
+		const rect = option?.getBoundingClientRect();
+		expect(rect !== undefined && rect.top >= box.top - 0.5).toBe(true);
+		expect(rect !== undefined && rect.bottom <= box.bottom + 0.5).toBe(true);
 	});
 
 	it("reads before its script runs: the server's rows one under the other", () => {

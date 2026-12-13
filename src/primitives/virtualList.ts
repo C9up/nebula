@@ -986,7 +986,10 @@ export interface VirtualActive {
 	readonly active: ReadSignal<number>;
 	/**
 	 * The value for `aria-activedescendant` on the element holding focus:
-	 * `undefined` (the attribute removed) when nothing is active.
+	 * `undefined` (the attribute removed) when nothing is active, or while the
+	 * active item is not among the items built (scrolled away with the wheel),
+	 * so the attribute never names a missing element. The active index is
+	 * kept: Enter acts on it, and the next key scrolls it back into view.
 	 */
 	activeDescendant(): string | undefined;
 	/** Make `index` active and scroll it into view. */
@@ -1123,7 +1126,10 @@ export function virtualActive(options: VirtualActiveOptions): VirtualActive {
 		active,
 		activeDescendant() {
 			const index = active();
-			return index === -1 ? undefined : options.id(index);
+			if (index === -1) return undefined;
+			return options.list.items().some((item) => item.index === index)
+				? options.id(index)
+				: undefined;
 		},
 		setActive,
 		handleKey,

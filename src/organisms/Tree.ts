@@ -23,7 +23,9 @@
  * The WAI-ARIA tree pattern, flat: the rows are siblings in the DOM, so each
  * carries its `aria-level`, `aria-setsize` and `aria-posinset`, which the
  * pattern asks for exactly when the DOM does not nest. DOM focus stays on the
- * tree, and `aria-activedescendant` names the active row. The arrows move it;
+ * tree, and `aria-activedescendant` names the active row while it is built
+ * (scrolled away, the attribute is left out rather than naming a missing
+ * element; the next key scrolls the row back in). The arrows move it;
  * Right opens a branch or enters it, Left closes it or goes up to its parent
  * (the other way round in a right-to-left page); Home and End jump; `*` opens
  * every sibling of the active row; a letter moves to the next row whose text
@@ -349,6 +351,20 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 		return id === undefined ? -1 : (indexById().get(id) ?? -1);
 	});
 
+	/**
+	 * The id for `aria-activedescendant`: the active row's while it is built,
+	 * none otherwise. A scroll can leave the row out of the rows built, and the
+	 * attribute must not name a missing element; the keyboard still starts
+	 * from it, and its next move scrolls it back into view.
+	 */
+	const activeDescendant = memo((): string | undefined => {
+		const at = activeIndex();
+		if (at === -1) return undefined;
+		return list.items().some((item) => item.index === at)
+			? rowId(at)
+			: undefined;
+	});
+
 	function setActive(index: number): void {
 		const node = untrack(nodes)[index];
 		if (node === undefined) return;
@@ -544,10 +560,7 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 			tabindex="0"
 			aria-label="${props.label ?? "Tree"}"
 			aria-multiselectable="${mode === "multiple" ? "true" : undefined}"
-			aria-activedescendant="${() => {
-				const at = activeIndex();
-				return at === -1 ? undefined : rowId(at);
-			}}"
+			aria-activedescendant="${activeDescendant}"
 			?hidden="${empty}"
 			class="group/tree relative min-h-0 flex-1 overflow-auto px-1 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
 			@keydown="${onKeyDown}"

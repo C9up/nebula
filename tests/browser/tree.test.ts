@@ -52,7 +52,7 @@ async function settle(frames = 4): Promise<void> {
 	for (let i = 0; i < frames; i++) await frame();
 }
 
-function mountTree(): HTMLElement {
+function mountTree(onAction?: (entry: Entry) => void): HTMLElement {
 	cleanups.push(
 		render(
 			Tree<Entry>({
@@ -61,6 +61,7 @@ function mountTree(): HTMLElement {
 				childrenOf: (entry) => entry.children,
 				textValue: (entry) => entry.name,
 				defaultExpanded: new Set(roots.map((root) => root.id)),
+				onAction,
 			}),
 			host,
 		),
@@ -133,6 +134,31 @@ describe("Tree in a browser", () => {
 		await press(tree, "PageUp");
 		expect(inView(tree, activeRow(tree))).toBe(true);
 		expect(rows().length).toBeLessThan(50);
+		expect(errors).toEqual([]);
+	});
+
+	it("names no row scrolled out of the built ones, and keeps the active row", async () => {
+		const acted: string[] = [];
+		const tree = mountTree((entry) => acted.push(entry.name));
+		await settle(6);
+		tree.focus();
+		await settle(2);
+		for (let step = 0; step < 3; step++) await press(tree, "ArrowDown");
+		const id = tree.getAttribute("aria-activedescendant");
+		expect(activeRow(tree)?.textContent).toContain("File 0.2");
+
+		// The wheel takes the active row far out of the built ones.
+		tree.scrollTop = 1_234_567;
+		await settle(4);
+		expect(document.getElementById(id ?? "")).toBeNull();
+		expect(tree.hasAttribute("aria-activedescendant")).toBe(false);
+
+		await press(tree, "Enter");
+		expect(acted).toEqual(["File 0.2"]);
+		// The next key goes on from it, back into view and named.
+		await press(tree, "ArrowDown");
+		expect(activeRow(tree)?.textContent).toContain("File 0.3");
+		expect(inView(tree, activeRow(tree))).toBe(true);
 		expect(errors).toEqual([]);
 	});
 });
