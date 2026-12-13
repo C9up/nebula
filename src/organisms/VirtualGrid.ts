@@ -22,8 +22,10 @@
  * Up and Page Down a screen of rows. Enter or Space activates the cell.
  * `aria-rowcount`, `aria-colcount`, `aria-rowindex` and `aria-colindex` count
  * the cells that are not built. The active cell follows its item by `itemKey`
- * when the items change, or keeps its place within those left: it always
- * names a cell that exists.
+ * when the items change, or keeps its place within those left. While its row
+ * is not built (scrolled away, or moved there by new items) the attribute is
+ * left out rather than naming a missing element, and the view is not moved
+ * for it: the next key scrolls it back in, Enter activates it as it is.
  *
  * Until its script runs, the server's first rows sit in the flow, each cell a
  * share of its row: no `style` attribute.
@@ -203,6 +205,22 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 		return Math.min(at, items.length - 1);
 	});
 
+	/**
+	 * The id for `aria-activedescendant`: the active cell's while its row is
+	 * built, none otherwise. A scroll or a change of items can leave the cell
+	 * out of the rows built, and the attribute must not name a missing
+	 * element; the keyboard still starts from it, and its next move scrolls it
+	 * back into view.
+	 */
+	const activeDescendant = memo((): string | undefined => {
+		const at = current();
+		if (at === -1) return undefined;
+		const row = Math.floor(at / columns());
+		return list.items().some((item) => item.index === row)
+			? cellId(at)
+			: undefined;
+	});
+
 	// An emptied grid forgets its cell: filled again, it starts as a new one.
 	effect(() => {
 		if (count() === 0) untrack(() => active(-1));
@@ -322,10 +340,7 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 			aria-label="${props.label ?? "Grid"}"
 			aria-rowcount="${rowCount}"
 			aria-colcount="${columns}"
-			aria-activedescendant="${() => {
-				const at = current();
-				return at === -1 ? undefined : cellId(at);
-			}}"
+			aria-activedescendant="${activeDescendant}"
 			?hidden="${empty}"
 			class="group/grid min-h-0 flex-1 overflow-auto p-1 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
 			@keydown="${onKeyDown}"

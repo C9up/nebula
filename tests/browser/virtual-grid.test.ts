@@ -225,4 +225,87 @@ describe("VirtualGrid in Chromium", () => {
 		expect(activated).toEqual([0]);
 		expect(errors).toEqual([]);
 	});
+
+	describe("when the items change under an active cell that is not built", () => {
+		const range = (from: number, to: number): number[] =>
+			Array.from({ length: to - from }, (_, index) => from + index);
+		let data: ReturnType<typeof signal<readonly number[]>>;
+		let activated: number[];
+
+		/** 1,000 items, keyed by value, focused at the top: Item 0 active. */
+		async function mountFocused(): Promise<HTMLElement> {
+			data = signal<readonly number[]>(range(0, 1000));
+			activated = [];
+			cleanups.push(
+				render(
+					VirtualGrid<number>({
+						items: data,
+						itemKey: (item) => item,
+						minItemWidth: 150,
+						rowHeight: 120,
+						onActivate: (item) => activated.push(item),
+						render: (item) =>
+							html`<div class="h-[120px] rounded-lg border">Item ${item}</div>`,
+					}),
+					host,
+				),
+			);
+			await settle();
+			const grid = scroller();
+			grid.focus();
+			await settle();
+			expect(named(grid)?.textContent).toBe("Item 0");
+			return grid;
+		}
+
+		function named(grid: HTMLElement): HTMLElement | null {
+			const id = grid.getAttribute("aria-activedescendant");
+			return id === null ? null : document.getElementById(id);
+		}
+
+		/** The attribute is absent, or names a cell built inside the grid. */
+		function expectNoDanglingId(grid: HTMLElement): void {
+			if (!grid.hasAttribute("aria-activedescendant")) return;
+			const cell = named(grid);
+			expect(cell, "aria-activedescendant names no element").not.toBeNull();
+			expect(grid.contains(cell)).toBe(true);
+			expect(cell?.getAttribute("role")).toBe("gridcell");
+		}
+
+		const press = async (grid: HTMLElement, key: string): Promise<void> => {
+			grid.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+			await settle();
+		};
+
+		it("names no cell scrolled out of the rows built when the active item goes", async () => {
+			const grid = await mountFocused();
+			grid.scrollTop = 3000;
+			await settle();
+			data(range(1, 900));
+			await settle();
+			expectNoDanglingId(grid);
+
+			await press(grid, "Enter");
+			expect(activated).toEqual([1]);
+			// The next key goes on from the item that took its place, into view.
+			await press(grid, "ArrowRight");
+			expect(named(grid)?.textContent).toBe("Item 2");
+			expect(shown(named(grid) ?? undefined)).toBe(true);
+			expect(errors).toEqual([]);
+		});
+
+		it("names no cell when the active item moves past the rows built", async () => {
+			const grid = await mountFocused();
+			data([...range(1, 900), 0]);
+			await settle();
+			expectNoDanglingId(grid);
+
+			await press(grid, "Enter");
+			expect(activated).toEqual([0]);
+			await press(grid, "ArrowLeft");
+			expect(named(grid)?.textContent).toBe("Item 899");
+			expect(shown(named(grid) ?? undefined)).toBe(true);
+			expect(errors).toEqual([]);
+		});
+	});
 });
