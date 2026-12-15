@@ -272,4 +272,33 @@ describe("MessageScrollerItems, a row that grows while the reader is up", () => 
 		expect(topOf(then.read)).toBeCloseTo(thenTop, 0);
 		expect(errors).toEqual([]);
 	});
+
+	it("keeps the message read in place when a message before the block grows by its padding or border", async () => {
+		const turns = signal<readonly Turn[]>(conversation(400));
+		mountLog(turns, { before: html`<p class="text-sm">${LONG}</p>` });
+		await settle(8);
+		const before = document.querySelector<HTMLElement>(
+			"[data-message-id=before]",
+		);
+		if (before === null) throw new Error("no message before the block");
+		// Laid out though off screen, as one near the viewport is.
+		before.style.contentVisibility = "visible";
+		await settle(2);
+		await readAt(viewport().scrollHeight / 2);
+		// Its content box stays the same size: only its border box grows.
+		const height = before.getBoundingClientRect().height;
+		const first = aroundTop();
+		const firstTop = topOf(first.read);
+		before.style.paddingBottom = "120px";
+		await settle(12);
+		expect(before.getBoundingClientRect().height).toBeCloseTo(height + 120, 0);
+		expect(topOf(first.read)).toBeCloseTo(firstTop, 0);
+		const then = aroundTop();
+		const thenTop = topOf(then.read);
+		before.style.borderBottom = "40px solid transparent";
+		await settle(12);
+		expect(before.getBoundingClientRect().height).toBeCloseTo(height + 160, 0);
+		expect(topOf(then.read)).toBeCloseTo(thenTop, 0);
+		expect(errors).toEqual([]);
+	});
 });

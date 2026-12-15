@@ -389,8 +389,11 @@ function createMessageScroller(
 	 * row, and which Safari does not have.
 	 */
 	const virtualized = signal(false);
-	/** The items in the DOM watched while a block is in the log, by height. */
-	const heights = new Map<Element, number>();
+	/**
+	 * The items in the DOM watched while a block is in the log, by border-box
+	 * height as their observer reports it; `null` until its first report.
+	 */
+	const heights = new Map<Element, number | null>();
 	let resizes: ResizeObserver | null = null;
 	/** A jump into virtual messages, aimed again while they get measured. */
 	let settling: (() => void) | null = null;
@@ -979,15 +982,18 @@ function createMessageScroller(
 		}
 		for (const item of items) {
 			if (heights.has(item)) continue;
-			heights.set(item, item.getBoundingClientRect().height);
-			watched.observe(item);
+			// The first report, due once observed, is the baseline: every
+			// height compared is the same box, read the same way.
+			heights.set(item, null);
+			watched.observe(item, { box: "border-box" });
 		}
 	}
 
 	/**
 	 * Items that changed height wholly above the viewport move the view by as
 	 * much, in the frame they were laid out in. In document order: an item's
-	 * top before the change is its top now less what changed above it.
+	 * top before the change is its top now less what changed above it. The
+	 * border box is observed, so padding and borders count as content does.
 	 */
 	function keepAboveInPlace(entries: readonly ResizeObserverEntry[]): void {
 		const box = viewport();
@@ -1007,6 +1013,7 @@ function createMessageScroller(
 			const before = heights.get(item);
 			if (height === undefined || before === undefined) continue;
 			heights.set(item, height);
+			if (before === null) continue;
 			if (topIn(item, box) - shift + before <= EPSILON) {
 				shift += height - before;
 			}
