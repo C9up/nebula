@@ -41,7 +41,7 @@ import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
-import { Markdown } from "../molecules/Markdown.js";
+import { Markdown, type MarkdownUrlOptions } from "../molecules/Markdown.js";
 import {
 	Trace,
 	TraceCollapsible,
@@ -216,7 +216,7 @@ export const ReasoningTrigger = component<ReasoningTriggerProps>((props) => {
 			: TraceCollapsibleTrigger({ class: props.class, children: line() })}`;
 });
 
-export interface ReasoningContentProps {
+export interface ReasoningContentProps extends MarkdownUrlOptions {
 	/** The reasoning, as it streams. Markdown, unless `plain`. */
 	children: Reactive<string>;
 	/** Shows the text as written, line breaks kept, instead of as Markdown. */
@@ -238,6 +238,13 @@ export const ReasoningContent = component<ReasoningContentProps>((props) => {
 			: TraceCollapsibleContent({
 					class: () =>
 						cn(plain ? "whitespace-pre-wrap" : undefined, read(props.class)),
-					children: plain ? slot(text) : Markdown({ children: text }),
+					children: plain
+						? slot(text)
+						: Markdown({
+								children: text,
+								allowedImagePrefixes: props.allowedImagePrefixes,
+								allowedLinkPrefixes: props.allowedLinkPrefixes,
+								defaultOrigin: props.defaultOrigin,
+							}),
 				})}`;
 });

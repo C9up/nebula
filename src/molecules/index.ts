@@ -248,6 +248,7 @@ export {
 	type MarkdownInline,
 	type MarkdownListItem,
 	type MarkdownProps,
+	type MarkdownUrlOptions,
 	parseMarkdown,
 	parseMarkdownInline,
 } from "./Markdown.js";

@@ -71,6 +71,80 @@ export function safeImageSrc(url: string | undefined): string | undefined {
 	return allowed(url, ["http:", "https:"]);
 }
 
+/** Whether `url` sits under `prefix`, both resolved and of one origin. */
+function matchesPrefix(url: URL, prefix: string, base: string): boolean {
+	let allowed: URL;
+	try {
+		allowed = new URL(prefix.trim(), base);
+	} catch {
+		return false;
+	}
+	if (allowed.protocol !== "https:" && allowed.protocol !== "http:") {
+		return false;
+	}
+	if (allowed.origin !== url.origin) return false;
+	if (
+		(url.username !== "" || url.password !== "") &&
+		(url.username !== allowed.username || url.password !== allowed.password)
+	) {
+		return false;
+	}
+	// Whole path segments: `/img` covers `/img/a.png`, never `/imgevil`.
+	const path = allowed.pathname;
+	if (
+		path.endsWith("/")
+			? !url.pathname.startsWith(path)
+			: url.pathname !== path && !url.pathname.startsWith(`${path}/`)
+	) {
+		return false;
+	}
+	if (allowed.search !== "") {
+		if (url.pathname !== path) return false;
+		if (
+			url.search !== allowed.search &&
+			!url.search.startsWith(`${allowed.search}&`)
+		) {
+			return false;
+		}
+	}
+	if (allowed.hash !== "") {
+		return (
+			url.pathname === path &&
+			url.search === allowed.search &&
+			url.hash === allowed.hash
+		);
+	}
+	return true;
+}
+
+/**
+ * Whether a web URL is under one of `prefixes`, as Streamdown's
+ * `allowedImagePrefixes` / `allowedLinkPrefixes` (rehype-harden): `"*"`
+ * allows any; otherwise the URL and each prefix are resolved against
+ * `origin`, or without one against a stand-in for the page's own origin (so
+ * `"/"` covers the site's relative URLs), and must share an origin and a
+ * path, by whole segments. Resolved, not compared as written:
+ * `//evil.test/x` or `/img/../x` cannot pass for a prefix they only look
+ * like. A URL that is not `http(s)`, such as `mailto:`, is left to the
+ * scheme allow-list.
+ */
+export function underPrefix(
+	url: string,
+	prefixes: readonly string[],
+	origin?: string,
+): boolean {
+	if (prefixes.includes("*")) return true;
+	const base = origin ?? CHECK_BASE;
+	let target: URL;
+	try {
+		target = new URL(url.trim(), base);
+	} catch {
+		return false;
+	}
+	if (target.protocol !== "https:" && target.protocol !== "http:") return true;
+	return prefixes.some((prefix) => matchesPrefix(target, prefix, base));
+}
+
 /**
  * Whether a link leaves the site: an absolute web URL, or one that starts
  * with two slashes (the browser reads `\` as `/` there).
