@@ -818,6 +818,14 @@ interface Target {
 }
 
 /**
+ * How deep the parentheses of a link destination may nest, as micromark's
+ * `linkResourceDestinationBalanceMax`. CommonMark lets a parser limit it; the
+ * limit is what keeps a run of unclosed `[a](` linear: without it, every `[`
+ * scans its destination to the end of the text.
+ */
+const MAX_DESTINATION_DEPTH = 32;
+
+/**
  * The `(destination "title")` of a link, from just after its `(`. `"open"`
  * when the text ends inside it.
  */
@@ -846,6 +854,7 @@ function linkTarget(text: string, from: number): Target | "open" | undefined {
 			if (char === "\\" && ASCII_PUNCTUATION.test(text[at + 1] ?? "")) {
 				at += 2;
 			} else if (char === "(") {
+				if (depth === MAX_DESTINATION_DEPTH) return undefined;
 				depth += 1;
 				at += 1;
 			} else if (char === ")") {
@@ -873,6 +882,9 @@ function linkTarget(text: string, from: number): Target | "open" | undefined {
 		const closer = quote === "(" ? ")" : quote;
 		let end = at + 1;
 		while (end < length && text[end] !== closer) {
+			// A `(title)` holds a `(` only escaped (CommonMark), so a run of
+			// `[a](x (` stops at the next opener instead of the end of the text.
+			if (quote === "(" && text[end] === "(") return undefined;
 			end += text[end] === "\\" ? 2 : 1;
 		}
 		if (end >= length) return "open";

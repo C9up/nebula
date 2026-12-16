@@ -542,4 +542,37 @@ describe("parseMarkdown", () => {
 		const brackets = `${"[".repeat(5000)}x${"](u)".repeat(5000)}`;
 		expect(() => parseMarkdownInline(brackets)).not.toThrow();
 	});
+
+	it("reads a long run of unclosed link openers in linear time", () => {
+		// Each `[` used to scan its destination to the end of the text: 128 KB
+		// of "[a](" took about 12 s, a frozen tab for a model's answer.
+		for (const unit of ["[a](", "![a](", "[[a](", "[a](x ("]) {
+			const text = unit.repeat(32_000);
+			const started = performance.now();
+			parseMarkdownInline(text);
+			parseMarkdownInline(text, { incomplete: true });
+			expect(performance.now() - started).toBeLessThan(1000);
+		}
+	});
+
+	it("nests a destination's parentheses 32 deep, as micromark, and no deeper", () => {
+		const nested = (depth: number) =>
+			`[a](/u${"(".repeat(depth)}${")".repeat(depth)})`;
+		expect(parseMarkdownInline(nested(32))[0]?.type).toBe("link");
+		expect(parseMarkdownInline(nested(33))).toEqual([
+			{ type: "text", value: nested(33) },
+		]);
+	});
+
+	it("takes a ( in a (title) only escaped, as CommonMark", () => {
+		expect(parseMarkdownInline("[a](/u (x \\( y))")).toEqual([
+			{
+				type: "link",
+				href: "/u",
+				title: "x ( y",
+				children: [{ type: "text", value: "a" }],
+			},
+		]);
+		expect(parseMarkdownInline("[a](/u (x (y)))")[0]?.type).toBe("text");
+	});
 });
