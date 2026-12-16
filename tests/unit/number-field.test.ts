@@ -52,6 +52,21 @@ const increment = (): HTMLButtonElement =>
 const decrement = (): HTMLButtonElement =>
 	element("[data-slot=number-field-decrement]", HTMLButtonElement);
 
+/**
+ * de-CH's group separator as this runtime's ICU data writes it: `’` in some
+ * Node versions, `'` in others. The field writes whatever Intl gives.
+ */
+function deChGroup(): string {
+	const group = new Intl.NumberFormat("de-CH")
+		.formatToParts(1234)
+		.find((part) => part.type === "group");
+	if (group === undefined) throw new Error("de-CH writes no group separator");
+	return group.value;
+}
+
+/** `1’234.50` with de-CH's group separator of this runtime. */
+const deCh = (text: string): string => text.replaceAll("’", deChGroup());
+
 function numberField(props: NumberFieldProps) {
 	return mount(html`<form>${NumberField({ name: "amount", ...props })}</form>`);
 }
@@ -84,7 +99,7 @@ describe("NumberField > the page's format", () => {
 			locale: "de-CH",
 			formatOptions: { minimumFractionDigits: 2 },
 		});
-		expect(field().value).toBe("1’234.50");
+		expect(field().value).toBe(deCh("1’234.50"));
 		document.body.innerHTML = "";
 		numberField({
 			defaultValue: 1234.5,
@@ -97,7 +112,7 @@ describe("NumberField > the page's format", () => {
 	it("takes the page's language when given none", () => {
 		document.documentElement.lang = "de-CH";
 		numberField({ defaultValue: 1234.5 });
-		expect(field().value).toBe("1’234.5");
+		expect(field().value).toBe(deCh("1’234.5"));
 	});
 
 	it("reads back what is typed in that format, with any group separator", () => {
@@ -109,7 +124,7 @@ describe("NumberField > the page's format", () => {
 		});
 		typeAndLeave("1’234.5");
 		expect(hidden().value).toBe("1234.5");
-		expect(field().value).toBe("1’234.50");
+		expect(field().value).toBe(deCh("1’234.50"));
 		typeAndLeave("2'000");
 		expect(hidden().value).toBe("2000");
 		typeAndLeave("3 000,25");
@@ -247,7 +262,7 @@ describe("NumberField > spinbutton", () => {
 		expect(input.getAttribute("aria-valuenow")).toBe("1234.5");
 		expect(input.getAttribute("aria-valuemin")).toBe("0");
 		expect(input.getAttribute("aria-valuemax")).toBe("5000");
-		expect(input.getAttribute("aria-valuetext")).toBe("1’234.50");
+		expect(input.getAttribute("aria-valuetext")).toBe(deCh("1’234.50"));
 	});
 
 	it("steps with the arrows, ten steps with the page keys, to the bounds with Home and End", () => {
@@ -544,7 +559,7 @@ describe("NumberField > before the script", () => {
 
 	it("formats the server's number once hydrated, the name moved to the hidden input", () => {
 		const host = serverThenHydrate(page);
-		expect(field().value).toBe("1’234.50");
+		expect(field().value).toBe(deCh("1’234.50"));
 		expect(field().hasAttribute("name")).toBe(false);
 		expect(increment().disabled).toBe(false);
 		const posted = new FormData(element("form", HTMLFormElement, host));
