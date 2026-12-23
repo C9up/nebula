@@ -44,6 +44,11 @@ import type { Align, Placement, Side } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { dropdownMenuClasses, wireMenu } from "../primitives/menu.js";
 import { createMenuParts, type MenuOwner } from "../primitives/menuParts.js";
+import {
+	type MenuRows,
+	MenuRowsContext,
+	menuSurface,
+} from "../primitives/menuRows.js";
 
 interface RegisteredContent {
 	readonly body: Child;
@@ -108,6 +113,14 @@ export const DropdownMenu = component<DropdownMenuProps>((props) => {
 		},
 	});
 
+	const surface = menuSurface({
+		triggerId,
+		panelId: contentId,
+		open: () => state.current(),
+		onClose: close,
+	});
+	provide(MenuRowsContext, surface.rows);
+
 	const parts = props.children?.();
 
 	if (content !== undefined) {
@@ -116,14 +129,30 @@ export const DropdownMenu = component<DropdownMenuProps>((props) => {
 			registered.align === "center"
 				? registered.side
 				: `${registered.side}-${registered.align}`;
+		const panel = () =>
+			renderPanel(
+				registered,
+				{ id: contentId, labelledBy: triggerId },
+				surface.rows,
+			);
+		const wired = surface.wire({
+			placement,
+			offset: registered.sideOffset,
+			content: panel,
+			enter() {
+				const enterItems = enterOnOpen;
+				enterOnOpen = false;
+				return enterItems;
+			},
+		});
+		if (wired) return html`${parts}`;
 		floatingSurface({
 			anchor: () => document.getElementById(triggerId),
 			open: () => state.current(),
 			onClose: close,
 			placement,
 			offset: registered.sideOffset,
-			content: () =>
-				renderPanel(registered, { id: contentId, labelledBy: triggerId }),
+			content: panel,
 			onOpened: (panel) => {
 				const enterItems = enterOnOpen;
 				enterOnOpen = false;
@@ -261,6 +290,7 @@ export type {
 function renderPanel(
 	registered: RegisteredContent,
 	ids: { id: string; labelledBy: string },
+	rows: MenuRows,
 ): TemplateResult {
 	return html`<div
 		data-slot="dropdown-menu-content"
@@ -269,6 +299,8 @@ function renderPanel(
 		aria-labelledby="${ids.labelledBy}"
 		aria-orientation="vertical"
 		tabindex="-1"
+		data-state="${rows.live ? "open" : undefined}"
+		@keydown="${rows.onKeyDown}"
 		class="${cn(dropdownMenuClasses.panel, read(registered.class))}"
 	>${registered.body}</div>`;
 }

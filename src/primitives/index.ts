@@ -73,8 +73,20 @@ export {
 	menuPanelClasses,
 	wireMenu,
 } from "./menu.js";
+export {
+	type MenuRow,
+	type MenuRowOptions,
+	type MenuRows,
+	MenuRowsContext,
+	type MenuSurface,
+	type MenuSurfaceOptions,
+	menuSurface,
+	type Submenu,
+} from "./menuRows.js";
 export { type ModalSurfaceOptions, modalSurface } from "./modalSurface.js";
 export {
+	type LayerPlace,
+	type Layers,
 	type OrbitParts,
 	orbitPlatform,
 	type Platform,
@@ -102,7 +114,9 @@ export { isScrollLocked, lockScroll } from "./scrollLock.js";
 export {
 	type Typeahead,
 	type TypeaheadOptions,
+	type TypeaheadOverOptions,
 	typeahead,
+	typeaheadOver,
 } from "./typeahead.js";
 export {
 	fixedLayout,

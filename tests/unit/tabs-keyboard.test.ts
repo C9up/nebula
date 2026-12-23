@@ -13,6 +13,7 @@ import {
 } from "../../src/molecules/Tabs.js";
 import { orbitPlatform, usePlatform } from "../../src/primitives/platform.js";
 import { press as keydown, mount } from "./helpers.js";
+import { playOrbit } from "./orbit-parts.js";
 
 afterEach(() => usePlatform(null));
 
@@ -121,6 +122,7 @@ describe("Tabs by the keyboard", () => {
 		const text = (id: string) => document.getElementById(id)?.textContent;
 		usePlatform(
 			orbitPlatform({
+				...playOrbit(),
 				// Laid out as C, then B on its line, A below; nothing else shows.
 				boxOf: (id) => {
 					const places: Record<string, [number, number]> = {

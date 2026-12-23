@@ -42,7 +42,25 @@ export interface Typeahead {
 	reset(): void;
 }
 
+/** Type-ahead over the elements of a live widget. */
 export function typeahead(options: TypeaheadOptions): Typeahead {
+	return typeaheadOver<HTMLElement>({
+		...options,
+		current: options.current ?? focusedElement,
+		textOf: options.textOf ?? ((item) => item.textContent ?? ""),
+	});
+}
+
+/** The same over anything that has a text: ids, where there is no DOM. */
+export interface TypeaheadOverOptions<T> {
+	items: () => readonly T[];
+	current: () => T | null;
+	onMatch: (item: T) => void;
+	textOf: (item: T) => string;
+	resetAfter?: number;
+}
+
+export function typeaheadOver<T>(options: TypeaheadOverOptions<T>): Typeahead {
 	const resetAfter = options.resetAfter ?? RESET_AFTER_MS;
 	let buffer = "";
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -75,7 +93,7 @@ export function typeahead(options: TypeaheadOptions): Typeahead {
 			const query = allSameCharacter(buffer) ? (buffer[0] ?? "") : buffer;
 			const skipCurrent = allSameCharacter(buffer) && buffer.length > 1;
 
-			const from = startIndex(items, options.current?.() ?? focusedElement());
+			const from = startIndex(items, options.current());
 			const match = findFrom(items, query, from, skipCurrent, options.textOf);
 			if (match !== null) options.onMatch(match);
 			return true;
@@ -118,10 +136,7 @@ function focusedElement(): HTMLElement | null {
 	return active instanceof HTMLElement ? active : null;
 }
 
-function startIndex(
-	items: readonly HTMLElement[],
-	current: HTMLElement | null,
-): number {
+function startIndex<T>(items: readonly T[], current: T | null): number {
 	if (current === null) return 0;
 	const index = items.indexOf(current);
 	return index === -1 ? 0 : index;
@@ -134,22 +149,20 @@ function startIndex(
  * item already selected. A fresh search keeps the current item eligible, so
  * typing the first letters of what is already highlighted does not jump away.
  */
-function findFrom(
-	items: readonly HTMLElement[],
+function findFrom<T>(
+	items: readonly T[],
 	query: string,
 	from: number,
 	skipCurrent: boolean,
-	textOf?: (item: HTMLElement) => string,
-): HTMLElement | null {
+	textOf: (item: T) => string,
+): T | null {
 	if (query === "") return null;
 
 	const offset = skipCurrent ? 1 : 0;
 	for (let i = 0; i < items.length; i += 1) {
 		const item = items[(from + i + offset) % items.length];
 		if (item === undefined) continue;
-		const text = (textOf?.(item) ?? item.textContent ?? "")
-			.trim()
-			.toLowerCase();
+		const text = textOf(item).trim().toLowerCase();
 		if (text.startsWith(query)) return item;
 	}
 	return null;

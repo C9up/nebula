@@ -208,6 +208,10 @@ export interface RovingItemsOptions {
 export interface RovingItems {
 	/** Add an item; returns what takes it away. Order is what is on screen. */
 	add(item: RovingItem): () => void;
+	/** The item that has the focus, if one does. */
+	current(): string | null;
+	/** The enabled items on screen, in order. */
+	shown(): string[];
 	/** Whether Tab stops on this item (reactive): one of the group does. */
 	isTabStop(id: string): boolean;
 	/** The group's `@keydown`. */
@@ -260,6 +264,8 @@ export function rovingItems(options: RovingItemsOptions): RovingItems {
 				if (untrack(() => focused()) === item.id) focused(null);
 			};
 		},
+		current: () => untrack(() => focused()),
+		shown,
 		isTabStop(id) {
 			const at = focused();
 			if (enabled(at)) return at === id;

@@ -321,16 +321,16 @@ The headless layer is most of this package, and it is where shadcn's behaviour a
 
 ## Without a DOM (orbit, experimental)
 
-A component that only needs its template runs in an app drawn by orbit as it is. One that also moves the focus asks a small `Platform` for it instead of the DOM, and the app says which one, before it mounts:
+A component that only needs its template runs in an app drawn by orbit as it is. One that also moves the focus or floats a panel asks a small `Platform` for it instead of the DOM, and the app says which one, before it mounts:
 
 ```ts
-import { boxOf } from "@c9up/orbit";
+import * as orbit from "@c9up/orbit";
 import { orbitPlatform, usePlatform } from "@c9up/nebula/primitives";
 
-usePlatform(orbitPlatform({ boxOf, focus })); // `focus(id)`: orbit desktop's js/keyboard.ts
+usePlatform(orbitPlatform({ ...orbit, focus })); // `focus(id)`: orbit desktop's js/keyboard.ts
 ```
 
-A browser needs none of this. If `nebula add` copied the components into your project, import these two from the copied `primitives/platform`, the one they read. `Tabs`, `Checkbox`, `Switch`, `Input` and `Textarea` work this way so far; the menus, the overlays and the rest still read the DOM.
+A browser needs none of this. If `nebula add` copied the components into your project, import these two from the copied `primitives/platform`, the one they read. `Tabs`, `DropdownMenu`, `Checkbox`, `Switch`, `Input` and `Textarea` work this way so far; the other menus and overlays, and the rest, still read the DOM.
 
 ## Development
 

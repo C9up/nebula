@@ -6,14 +6,16 @@
  * (`@c9up/orbit`) has no DOM, and gives its own answers once, before it
  * mounts anything:
  *
- *     import { boxOf } from "@c9up/orbit";
+ *     import * as orbit from "@c9up/orbit";
  *     import { orbitPlatform, usePlatform } from "@c9up/nebula/primitives";
- *     usePlatform(orbitPlatform({ boxOf, focus }));
+ *     usePlatform(orbitPlatform({ ...orbit, focus }));
  *
  * Elements are named by their `id`, the one thing both sides have.
  */
 
+import type { TemplateResult } from "@c9up/aurora";
 import { isRightToLeft } from "./direction.js";
+import type { Rect, Viewport } from "./floating.js";
 import { focusSilently, isVisible } from "./focusable.js";
 
 export interface Platform {
@@ -23,6 +25,33 @@ export interface Platform {
 	inOrder(ids: readonly string[]): string[];
 	/** Whether the element reads from right to left. */
 	isRightToLeft(id: string): boolean;
+	/** What floats above the app; null in a browser, where the DOM does. */
+	readonly layers: Layers | null;
+}
+
+/** Where a layer goes, in the window. */
+export interface LayerPlace {
+	x: number;
+	y: number;
+	/** As wide as this, instead of as its content. */
+	width?: number;
+	maxHeight?: number;
+}
+
+export interface Layers {
+	/** Show `content` above the app; `at` is null while its place is unknown. */
+	open(
+		content: () => TemplateResult,
+		options: { at: () => LayerPlace | null },
+	): () => void;
+	/** Tell where an element is, now and each time it moves. */
+	watchBox(id: string, listener: (box: Rect | null) => void): () => void;
+	/** Tell of a press outside of the elements with these `ids`. */
+	onPressOutside(ids: readonly string[], listener: () => void): () => void;
+	/** The window's size (reactive). */
+	windowSize(): Viewport;
+	/** The text an element shows. */
+	textOf(id: string): string;
 }
 
 const browser: Platform = {
@@ -39,6 +68,7 @@ const browser: Platform = {
 			)
 			.map((element) => element.id),
 	isRightToLeft: (id) => isRightToLeft(document.getElementById(id)),
+	layers: null,
 };
 
 let current: Platform = browser;
@@ -54,12 +84,11 @@ export function usePlatform(next: Platform | null): void {
 }
 
 /** What `orbitPlatform` needs of orbit, which nebula does not depend on. */
-export interface OrbitParts {
+export interface OrbitParts extends Omit<Layers, "open"> {
 	/** Where an element is in the window; null when it is not in it. */
-	boxOf(
-		id: string,
-	): { x: number; y: number; width: number; height: number } | null;
+	boxOf(id: string): Rect | null;
 	focus(id: string): void;
+	overlay: Layers["open"];
 }
 
 export function orbitPlatform(orbit: OrbitParts): Platform {
@@ -79,5 +108,12 @@ export function orbitPlatform(orbit: OrbitParts): Platform {
 				.map(({ id }) => id),
 		// orbit lays everything out from left to right.
 		isRightToLeft: () => false,
+		layers: {
+			open: orbit.overlay,
+			watchBox: orbit.watchBox,
+			onPressOutside: orbit.onPressOutside,
+			windowSize: orbit.windowSize,
+			textOf: orbit.textOf,
+		},
 	};
 }

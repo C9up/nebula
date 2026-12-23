@@ -603,6 +603,7 @@
         "primitives/focusable.ts",
         "primitives/menu.ts",
         "primitives/menuParts.ts",
+        "primitives/menuRows.ts",
         "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts",
@@ -850,6 +851,7 @@
         "primitives/focusable.ts",
         "primitives/menu.ts",
         "primitives/menuParts.ts",
+        "primitives/menuRows.ts",
         "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts",
@@ -1230,8 +1232,25 @@
         "primitives/focusable.ts",
         "primitives/menu.ts",
         "primitives/menuParts.ts",
+        "primitives/menuRows.ts",
         "primitives/platform.ts",
         "primitives/portal.ts",
+        "primitives/rovingFocus.ts",
+        "primitives/typeahead.ts"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "menu-rows",
+      "title": "menuRows",
+      "layer": "primitives",
+      "files": [
+        "lib/id.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/menuRows.ts",
+        "primitives/platform.ts",
         "primitives/rovingFocus.ts",
         "primitives/typeahead.ts"
       ],
@@ -1256,6 +1275,7 @@
         "primitives/focusable.ts",
         "primitives/menu.ts",
         "primitives/menuParts.ts",
+        "primitives/menuRows.ts",
         "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts",
@@ -1292,6 +1312,7 @@
         "lib/styled.ts",
         "organisms/MessageActions.ts",
         "primitives/direction.ts",
+        "primitives/floating.ts",
         "primitives/focusable.ts",
         "primitives/platform.ts",
         "primitives/rovingFocus.ts"
@@ -1548,6 +1569,7 @@
       "layer": "primitives",
       "files": [
         "primitives/direction.ts",
+        "primitives/floating.ts",
         "primitives/focusable.ts",
         "primitives/platform.ts"
       ],
@@ -1740,6 +1762,7 @@
       "layer": "primitives",
       "files": [
         "primitives/direction.ts",
+        "primitives/floating.ts",
         "primitives/focusable.ts",
         "primitives/platform.ts",
         "primitives/rovingFocus.ts"
@@ -2042,6 +2065,7 @@
         "lib/props.ts",
         "molecules/Tabs.ts",
         "primitives/direction.ts",
+        "primitives/floating.ts",
         "primitives/focusable.ts",
         "primitives/platform.ts",
         "primitives/rovingFocus.ts"
@@ -2215,6 +2239,7 @@
         "lib/props.ts",
         "molecules/Toolbar.ts",
         "primitives/direction.ts",
+        "primitives/floating.ts",
         "primitives/focusable.ts",
         "primitives/platform.ts",
         "primitives/rovingFocus.ts"

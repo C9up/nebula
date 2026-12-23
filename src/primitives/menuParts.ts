@@ -38,6 +38,7 @@ import { CheckIcon, ChevronRightIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { type MenuClasses, registerSubmenu } from "./menu.js";
+import { type MenuRows, MenuRowsContext, type Submenu } from "./menuRows.js";
 import { portalOnMount } from "./portal.js";
 
 /** What a row needs from the menu it is in. */
@@ -145,6 +146,7 @@ interface RadioGroupApi {
 
 interface SubmenuApi {
 	readonly triggerId: string;
+	readonly submenu: Submenu;
 	register(body: Child, className: Reactive<string> | undefined): void;
 }
 
@@ -180,6 +182,10 @@ export function createMenuParts(
 			props.onSelect?.();
 			menu.closeAll();
 		}
+		const row = inject(MenuRowsContext).row({
+			disabled: props.disabled,
+			select: activate,
+		});
 		return html`<div
 			data-slot="${`${prefix}-item`}"
 			data-nebula-item
@@ -189,6 +195,11 @@ export function createMenuParts(
 			data-disabled="${props.disabled === true ? "" : undefined}"
 			aria-disabled="${props.disabled === true ? "true" : undefined}"
 			tabindex="-1"
+			id="${row.id}"
+			@focus="${row.focus}"
+			@blur="${row.blur}"
+			@mouseenter="${row.enter}"
+			@mouseleave="${row.leave}"
 			class="${() => cn(classes.item, read(props.class))}"
 			@click="${activate}"
 		>${slot(props.children)}</div>`;
@@ -202,6 +213,10 @@ export function createMenuParts(
 			props.onCheckedChange?.(!checked());
 			menu.closeAll();
 		}
+		const row = inject(MenuRowsContext).row({
+			disabled: props.disabled,
+			select: activate,
+		});
 		return html`<div
 			data-slot="${`${prefix}-checkbox-item`}"
 			data-nebula-item
@@ -212,6 +227,11 @@ export function createMenuParts(
 			data-disabled="${props.disabled === true ? "" : undefined}"
 			aria-disabled="${props.disabled === true ? "true" : undefined}"
 			tabindex="-1"
+			id="${row.id}"
+			@focus="${row.focus}"
+			@blur="${row.blur}"
+			@mouseenter="${row.enter}"
+			@mouseleave="${row.leave}"
 			class="${() => cn(classes.checkboxItem, read(props.class))}"
 			@click="${activate}"
 		><span
@@ -246,6 +266,10 @@ export function createMenuParts(
 			if (props.disabled === true) return;
 			group.select(props.value);
 		}
+		const row = inject(MenuRowsContext).row({
+			disabled: props.disabled,
+			select: activate,
+		});
 		return html`<div
 			data-slot="${`${prefix}-radio-item`}"
 			data-nebula-item
@@ -256,6 +280,11 @@ export function createMenuParts(
 			data-disabled="${props.disabled === true ? "" : undefined}"
 			aria-disabled="${props.disabled === true ? "true" : undefined}"
 			tabindex="-1"
+			id="${row.id}"
+			@focus="${row.focus}"
+			@blur="${row.blur}"
+			@mouseenter="${row.enter}"
+			@mouseleave="${row.leave}"
 			class="${() => cn(classes.radioItem, read(props.class))}"
 			@click="${activate}"
 		><span
@@ -294,8 +323,22 @@ export function createMenuParts(
 		let body: Child;
 		let panelClass: Reactive<string> | undefined;
 
+		const panel = (id: string, rows?: MenuRows) => html`<div
+				data-slot="${`${prefix}-sub-content`}"
+				id="${id}"
+				role="menu"
+				aria-orientation="vertical"
+				tabindex="-1"
+				data-state="${rows ? "open" : undefined}"
+				@keydown="${rows?.onKeyDown}"
+				class="${cn(classes.subPanel, read(panelClass))}"
+			>${body}</div>`;
+
 		provide<SubmenuApi>(SubContext, {
 			triggerId,
+			submenu: inject(MenuRowsContext).submenu(triggerId, (rows) =>
+				panel(rows.panelId, rows),
+			),
 			register(registered, className) {
 				body = registered;
 				panelClass = className;
@@ -307,41 +350,45 @@ export function createMenuParts(
 		// Registered AFTER the parts are built, so `body` is the panel the
 		// `SubContent` among them just handed over. A submenu is built fresh on
 		// each open, which is why this is a factory.
-		registerSubmenu(
-			triggerId,
-			({ id }) => html`<div
-				data-slot="${`${prefix}-sub-content`}"
-				id="${id}"
-				role="menu"
-				aria-orientation="vertical"
-				tabindex="-1"
-				class="${cn(classes.subPanel, read(panelClass))}"
-			>${body}</div>`,
-		);
+		registerSubmenu(triggerId, ({ id }) => panel(id));
 
 		return html`${parts}`;
 	});
 
 	const SubTrigger = component<MenuSubTriggerProps>((props) => {
 		const sub = inject(SubContext);
+		const { isOpen, open } = sub.submenu;
+		const row = inject(MenuRowsContext).row({
+			disabled: props.disabled,
+			select: open,
+			submenu: sub.submenu,
+		});
 		return html`<div
 			data-slot="${`${prefix}-sub-trigger`}"
 			data-nebula-item
 			data-submenu="${sub.triggerId}"
 			role="menuitem"
 			aria-haspopup="menu"
-			aria-expanded="false"
-			data-state="closed"
+			aria-expanded="${() => (isOpen() ? "true" : "false")}"
+			data-state="${() => (isOpen() ? "open" : "closed")}"
+			@click="${props.disabled === true ? undefined : row.enter}"
 			data-inset="${props.inset === true ? "" : undefined}"
 			data-disabled="${props.disabled === true ? "" : undefined}"
 			aria-disabled="${props.disabled === true ? "true" : undefined}"
 			tabindex="-1"
+			id="${row.id}"
+			@focus="${row.focus}"
+			@blur="${row.blur}"
+			@mouseenter="${row.enter}"
+			@mouseleave="${row.leave}"
 			class="${() => cn(classes.subTrigger, read(props.class))}"
 		>${slot(props.children)}${ChevronRightIcon({ class: classes.subTriggerIcon })}</div>`;
 	});
 
 	const SubContent = component<MenuSubContentProps>((props) => {
 		const sub = inject(SubContext);
+		// The rows in the submenu announce themselves to it, not to its parent.
+		provide(MenuRowsContext, sub.submenu.rows);
 		sub.register(props.children?.(), props.class);
 		return html``;
 	});
