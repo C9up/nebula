@@ -19,8 +19,10 @@
  * which is not a budget worth optimising against correctness.
  */
 
-import { forward } from "./direction.js";
+import { signal, untrack } from "@c9up/aurora";
+import { isRightToLeft } from "./direction.js";
 import { focusSilently, isVisible } from "./focusable.js";
+import { platform } from "./platform.js";
 
 export type Orientation = "vertical" | "horizontal" | "both";
 
@@ -133,7 +135,9 @@ export function rovingFocus(options: RovingFocusOptions): RovingFocus {
 		// A modifier means the user is talking to the browser, not the widget.
 		if (event.altKey || event.ctrlKey || event.metaKey) return;
 
-		const direction = directionFor(event.key, orientation, container);
+		const direction = directionFor(event.key, orientation, () =>
+			isRightToLeft(container),
+		);
 		if (direction !== 0) {
 			event.preventDefault();
 			move(direction);
@@ -182,6 +186,120 @@ export function rovingFocus(options: RovingFocusOptions): RovingFocus {
 	};
 }
 
+export interface RovingItem {
+	/** The element's `id`. */
+	readonly id: string;
+	readonly disabled?: boolean;
+}
+
+export interface RovingItemsOptions {
+	/** The `id` of the element that holds the items. */
+	group: string;
+	/** Where Tab enters the group when the focus was never in it. */
+	entry?: () => string | undefined;
+	orientation?: Orientation;
+	loop?: boolean;
+	/** Enter / Space on the focused item. */
+	onSelect?: (id: string) => void;
+	/** An arrow, Home or End moved the focus to an item. */
+	onFocusChange?: (id: string) => void;
+}
+
+export interface RovingItems {
+	/** Add an item; returns what takes it away. Order is what is on screen. */
+	add(item: RovingItem): () => void;
+	/** Whether Tab stops on this item (reactive): one of the group does. */
+	isTabStop(id: string): boolean;
+	/** The group's `@keydown`. */
+	onKeyDown(event: KeyboardEvent): void;
+	/** Each item's `@focus` and `@blur`. */
+	onFocus(id: string): void;
+	onBlur(id: string): void;
+}
+
+/**
+ * Roving focus over items that announce themselves, for a component that
+ * writes its own handlers in its template. Nothing here reads the DOM: the
+ * `platform` answers, so the same component runs in a browser and in orbit.
+ */
+export function rovingItems(options: RovingItemsOptions): RovingItems {
+	const orientation = options.orientation ?? "vertical";
+	const items = signal<readonly RovingItem[]>([]);
+	const focused = signal<string | null>(null);
+
+	const enabled = (id: string | null | undefined): boolean =>
+		items().some((item) => item.id === id && item.disabled !== true);
+
+	function shown(): string[] {
+		const ids = untrack(() => items()).filter((item) => item.disabled !== true);
+		return platform().inOrder(ids.map((item) => item.id));
+	}
+
+	/** The item the key was typed in: the event's, else the last one focused. */
+	function currentId(event: KeyboardEvent): string | null {
+		const target = event.target;
+		if (target !== null && "id" in target && typeof target.id === "string") {
+			const { id } = target;
+			if (untrack(() => items()).some((item) => item.id === id)) return id;
+		}
+		return untrack(() => focused());
+	}
+
+	function go(id: string | undefined): void {
+		if (id === undefined) return;
+		focused(id);
+		platform().focus(id);
+		options.onFocusChange?.(id);
+	}
+
+	return {
+		add(item) {
+			items([...untrack(() => items()), item]);
+			return () => {
+				items(untrack(() => items()).filter((other) => other !== item));
+				if (untrack(() => focused()) === item.id) focused(null);
+			};
+		},
+		isTabStop(id) {
+			const at = focused();
+			if (enabled(at)) return at === id;
+			const entry = options.entry?.();
+			if (enabled(entry)) return entry === id;
+			return items().find((item) => item.disabled !== true)?.id === id;
+		},
+		onFocus: (id) => void focused(id),
+		onBlur(id) {
+			if (untrack(() => focused()) === id) focused(null);
+		},
+		onKeyDown(event) {
+			// A modifier means the user is talking to the browser, not the widget.
+			if (event.altKey || event.ctrlKey || event.metaKey) return;
+			const from = currentId(event);
+			const direction = directionFor(event.key, orientation, () =>
+				platform().isRightToLeft(options.group),
+			);
+			if (direction !== 0) {
+				event.preventDefault();
+				const ids = shown();
+				if (ids.length === 0) return;
+				const at = from === null ? -1 : ids.indexOf(from);
+				const next = step(at, direction, ids.length, options.loop !== false);
+				if (next !== null) go(ids[next]);
+			} else if (event.key === "Home") {
+				event.preventDefault();
+				go(shown()[0]);
+			} else if (event.key === "End") {
+				event.preventDefault();
+				go(shown().at(-1));
+			} else if (event.key === "Enter" || event.key === " ") {
+				if (!options.onSelect || !untrack(() => enabled(from))) return;
+				event.preventDefault();
+				if (from !== null) options.onSelect(from);
+			}
+		},
+	};
+}
+
 /**
  * `-1` for previous, `+1` for next, `0` when the key is not ours.
  *
@@ -193,7 +311,7 @@ export function rovingFocus(options: RovingFocusOptions): RovingFocus {
 function directionFor(
 	key: string,
 	orientation: Orientation,
-	container: HTMLElement,
+	rightToLeft: () => boolean,
 ): number {
 	const vertical = orientation === "vertical" || orientation === "both";
 	const horizontal = orientation === "horizontal" || orientation === "both";
@@ -201,7 +319,7 @@ function directionFor(
 	if (vertical && key === "ArrowDown") return 1;
 	if (vertical && key === "ArrowUp") return -1;
 	if (horizontal && (key === "ArrowRight" || key === "ArrowLeft")) {
-		return forward(key, container);
+		return (key === "ArrowRight") === rightToLeft() ? -1 : 1;
 	}
 	return 0;
 }

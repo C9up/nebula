@@ -35,7 +35,6 @@ import {
 	html,
 	inject,
 	onMount,
-	onUnmount,
 	provide,
 	signal,
 } from "@c9up/aurora";
@@ -45,7 +44,7 @@ import { cn } from "../lib/cn.js";
 import { cva, type VariantProps } from "../lib/cva.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
-import { type RovingFocus, rovingFocus } from "../primitives/rovingFocus.js";
+import { type RovingItems, rovingItems } from "../primitives/rovingFocus.js";
 
 export const tabsListVariants = cva(
 	"group/tabs-list inline-flex w-fit items-center justify-center rounded-lg p-[3px] text-muted-foreground group-data-horizontal/tabs:h-8 group-data-vertical/tabs:h-fit group-data-vertical/tabs:flex-col data-[variant=line]:rounded-none",
@@ -84,7 +83,10 @@ interface TabIds {
 
 interface TabsApi {
 	readonly orientation: "horizontal" | "vertical";
-	readonly activateOnFocus: boolean;
+	/** The `id` of the element that holds the triggers. */
+	readonly listId: string;
+	/** The arrows between the triggers. */
+	readonly keys: RovingItems;
 	readonly active: () => string;
 	select(value: string): void;
 	/**
@@ -138,19 +140,35 @@ export const Tabs = component<TabsProps>((props) => {
 		props.onValueChange?.(value);
 	}
 
+	function idsOf(value: string): TabIds {
+		let found = ids.get(value);
+		if (found === undefined) {
+			found = { tab: uid("tab"), panel: uid("tab-panel") };
+			ids.set(value, found);
+		}
+		return found;
+	}
+
+	function selectTab(id: string): void {
+		for (const [value, { tab }] of ids) if (tab === id) select(value);
+	}
+
+	const listId = uid("tabs-list");
 	provide<TabsApi>(TabsContext, {
 		orientation,
-		activateOnFocus: props.activateOnFocus !== false,
+		listId,
+		keys: rovingItems({
+			group: listId,
+			orientation,
+			entry: () => ids.get(active())?.tab,
+			onSelect: selectTab,
+			onFocusChange: (id) => {
+				if (props.activateOnFocus !== false) selectTab(id);
+			},
+		}),
 		active,
 		select,
-		ids(value) {
-			let found = ids.get(value);
-			if (found === undefined) {
-				found = { tab: uid("tab"), panel: uid("tab-panel") };
-				ids.set(value, found);
-			}
-			return found;
-		},
+		ids: idsOf,
 		registerTrigger(value, disabled) {
 			if (disabled) return;
 			if (props.defaultValue !== undefined || internal() !== "") return;
@@ -174,41 +192,20 @@ export interface TabsListProps extends TabsListVariants {
 /**
  * The row of triggers, and the single tab stop that holds them.
  *
- * `rovingFocus` is wired here rather than in `Tabs`: it needs the element the
- * tabs are actually in, and only this part has one.
+ * It hears the arrows for all of them (see `rovingItems`).
  */
 export const TabsList = component<TabsListProps>((props) => {
 	const tabs = inject(TabsContext);
-	const listId = uid("tabs-list");
-	let group: RovingFocus | undefined;
-
-	onMount(() => {
-		group = rovingFocus({
-			container: () => document.getElementById(listId),
-			itemSelector: "[role='tab']",
-			orientation: tabs.orientation,
-			onFocusChange: (item) => {
-				if (!tabs.activateOnFocus) return;
-				const value = item.getAttribute("data-value");
-				if (value !== null) tabs.select(value);
-			},
-			onSelect: (item) => {
-				const value = item.getAttribute("data-value");
-				if (value !== null) tabs.select(value);
-			},
-		});
-		group.sync();
-	});
-	onUnmount(() => group?.destroy());
 
 	return html`<div
 		data-slot="tabs-list"
-		id="${listId}"
+		id="${tabs.listId}"
 		role="tablist"
 		data-variant="${props.variant ?? "default"}"
 		aria-orientation="${tabs.orientation}"
 		class="${() =>
 			cn(tabsListVariants({ variant: props.variant }), read(props.class))}"
+		@keydown="${tabs.keys.onKeyDown}"
 	>${slot(props.children)}</div>`;
 });
 
@@ -224,6 +221,15 @@ export const TabsTrigger = component<TabsTriggerProps>((props) => {
 	const ids = tabs.ids(props.value);
 	tabs.registerTrigger(props.value, props.disabled === true);
 	const selected = (): boolean => tabs.active() === props.value;
+	const disabled = props.disabled === true;
+	// Without its script the page has no arrows: Tab has to reach every tab,
+	// so none is left out of its way before the mount.
+	const mounted = signal(false);
+	onMount(() => {
+		const remove = tabs.keys.add({ id: ids.tab, disabled });
+		mounted(true);
+		return remove;
+	});
 
 	return html`<button
 		type="button"
@@ -233,10 +239,11 @@ export const TabsTrigger = component<TabsTriggerProps>((props) => {
 		data-value="${props.value}"
 		data-state="${() => (selected() ? "active" : "inactive")}"
 		data-orientation="${tabs.orientation}"
-		data-disabled="${props.disabled === true ? "" : undefined}"
+		data-disabled="${disabled ? "" : undefined}"
 		aria-selected="${() => (selected() ? "true" : "false")}"
 		aria-controls="${ids.panel}"
-		?disabled="${props.disabled === true}"
+		?disabled="${disabled}"
+		tabindex="${() => (!mounted() || disabled ? undefined : tabs.keys.isTabStop(ids.tab) ? "0" : "-1")}"
 		class="${() =>
 			cn(
 				triggerClasses,
@@ -246,6 +253,8 @@ export const TabsTrigger = component<TabsTriggerProps>((props) => {
 				read(props.class),
 			)}"
 		@click="${() => tabs.select(props.value)}"
+		@focus="${() => tabs.keys.onFocus(ids.tab)}"
+		@blur="${() => tabs.keys.onBlur(ids.tab)}"
 	>${slot(props.children)}</button>`;
 });
 

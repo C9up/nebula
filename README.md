@@ -319,6 +319,19 @@ The headless layer is most of this package, and it is where shadcn's behaviour a
 - **Graphs** — `Canvas` is an ordered list in graph order before its script, and stays one for a screen reader after: each node is a Tab stop named by its label and described by its links ("From Plan. To Write."); the SVG edges are hidden, as they are read through the nodes. Positions are set by script only, so the server's markup carries no `style`.
 - **Live regions** — mounted empty before anything arrives. `Sonner` announces a toast politely and an error assertively; a `Toast` with `priority: "high"` is announced at once.
 
+## Without a DOM (orbit, experimental)
+
+A component that only needs its template runs in an app drawn by orbit as it is. One that also moves the focus asks a small `Platform` for it instead of the DOM, and the app says which one, before it mounts:
+
+```ts
+import { boxOf } from "@c9up/orbit";
+import { orbitPlatform, usePlatform } from "@c9up/nebula/primitives";
+
+usePlatform(orbitPlatform({ boxOf, focus })); // `focus(id)`: orbit desktop's js/keyboard.ts
+```
+
+A browser needs none of this. If `nebula add` copied the components into your project, import these two from the copied `primitives/platform`, the one they read. `Tabs`, `Checkbox`, `Switch`, `Input` and `Textarea` work this way so far; the menus, the overlays and the rest still read the DOM.
+
 ## Development
 
 ```bash

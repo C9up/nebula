@@ -13,6 +13,7 @@
 
 import { component, html } from "@c9up/aurora";
 import { cn } from "../lib/cn.js";
+import { fieldChecked, fieldInput } from "../lib/events.js";
 import { accessor, type Reactive, read, readOr } from "../lib/props.js";
 
 /**
@@ -51,17 +52,11 @@ export interface SwitchProps {
 	onCheckedChange?: (checked: boolean, event: Event) => void;
 }
 
-function inputChecked(event: Event): boolean {
-	const target = event.target;
-	return target instanceof HTMLInputElement ? target.checked : false;
-}
-
 /** A click flips the switch without touching any prop, so the attribute follows here. */
 function syncState(event: Event): void {
-	const target = event.target;
-	if (target instanceof HTMLInputElement) {
+	const target = fieldInput(event);
+	if (target !== null)
 		target.dataset.state = target.checked ? "checked" : "unchecked";
-	}
 }
 
 export const Switch = component<SwitchProps>((props) => {
@@ -90,7 +85,7 @@ export const Switch = component<SwitchProps>((props) => {
 			class="${switchTrackClasses}"
 			@change="${(event: Event) => {
 				syncState(event);
-				props.onCheckedChange?.(inputChecked(event), event);
+				props.onCheckedChange?.(fieldChecked(event), event);
 			}}"
 		/>
 		<span

@@ -74,6 +74,13 @@ export {
 	wireMenu,
 } from "./menu.js";
 export { type ModalSurfaceOptions, modalSurface } from "./modalSurface.js";
+export {
+	type OrbitParts,
+	orbitPlatform,
+	type Platform,
+	platform,
+	usePlatform,
+} from "./platform.js";
 export { type Portal, type PortalOptions, portal } from "./portal.js";
 export {
 	onExitFinished,
@@ -85,7 +92,11 @@ export {
 	type Orientation,
 	type RovingFocus,
 	type RovingFocusOptions,
+	type RovingItem,
+	type RovingItems,
+	type RovingItemsOptions,
 	rovingFocus,
+	rovingItems,
 } from "./rovingFocus.js";
 export { isScrollLocked, lockScroll } from "./scrollLock.js";
 export {

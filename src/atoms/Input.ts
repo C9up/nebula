@@ -18,6 +18,7 @@
 
 import { component, html } from "@c9up/aurora";
 import { cn } from "../lib/cn.js";
+import { fieldValue } from "../lib/events.js";
 import { accessor, type Reactive, read } from "../lib/props.js";
 
 export const inputClasses =
@@ -67,19 +68,6 @@ export interface InputProps {
 	onKeyDown?: (event: KeyboardEvent) => void;
 }
 
-/**
- * Pull the current text out of an input event.
- *
- * Reads the target rather than trusting the caller to, so a handler receives a
- * plain string. The guard is not defensive padding: `event.target` is typed as
- * the general `EventTarget`, and narrowing it here is what keeps the callback
- * signature honest without a cast at every call site.
- */
-function inputValue(event: Event): string {
-	const target = event.target;
-	return target instanceof HTMLInputElement ? target.value : "";
-}
-
 export const Input = component<InputProps>((props) => {
 	const slot = props.dataSlot ?? "input";
 	const type = accessor(props.type, "text");
@@ -95,8 +83,8 @@ export const Input = component<InputProps>((props) => {
 	const minlength = accessor(props.minlength, undefined);
 	const maxlength = accessor(props.maxlength, undefined);
 	const classes = () => cn(inputClasses, read(props.class));
-	const onInput = (event: Event) => props.onInput?.(inputValue(event), event);
-	const onChange = (event: Event) => props.onChange?.(inputValue(event), event);
+	const onInput = (event: Event) => props.onInput?.(fieldValue(event), event);
+	const onChange = (event: Event) => props.onChange?.(fieldValue(event), event);
 
 	// Two templates because a binding cannot be left out of one: with no
 	// value, the field must carry no `.value` slot at all (see the header).

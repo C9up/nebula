@@ -30,6 +30,7 @@
 
 import { component, html } from "@c9up/aurora";
 import { cn } from "../lib/cn.js";
+import { fieldChecked, fieldInput } from "../lib/events.js";
 import { CheckIcon, MinusIcon } from "../lib/icons.js";
 import { accessor, type Reactive, read, readOr } from "../lib/props.js";
 
@@ -67,17 +68,11 @@ function stateOf(checked: boolean, indeterminate: boolean): CheckedState {
 	return checked ? "checked" : "unchecked";
 }
 
-function inputChecked(event: Event): boolean {
-	const target = event.target;
-	return target instanceof HTMLInputElement ? target.checked : false;
-}
-
 /** A click changes the box without touching any prop, so the attribute follows here. */
 function syncState(event: Event): void {
-	const target = event.target;
-	if (target instanceof HTMLInputElement) {
+	const target = fieldInput(event);
+	if (target !== null)
 		target.dataset.state = stateOf(target.checked, target.indeterminate);
-	}
 }
 
 export const Checkbox = component<CheckboxProps>((props) => {
@@ -104,7 +99,7 @@ export const Checkbox = component<CheckboxProps>((props) => {
 			class="${() => cn(checkboxClasses, read(props.class))}"
 			@change="${(event: Event) => {
 				syncState(event);
-				props.onCheckedChange?.(inputChecked(event), event);
+				props.onCheckedChange?.(fieldChecked(event), event);
 			}}"
 		/>
 		${CheckIcon({ class: cn(marker, "peer-checked:opacity-100 peer-indeterminate:opacity-0") })}

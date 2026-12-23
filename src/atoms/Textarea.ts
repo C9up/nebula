@@ -10,6 +10,7 @@
 
 import { component, html } from "@c9up/aurora";
 import { cn } from "../lib/cn.js";
+import { fieldValue } from "../lib/events.js";
 import { accessor, type Reactive, read } from "../lib/props.js";
 
 export const textareaClasses =
@@ -45,11 +46,6 @@ export interface TextareaProps {
 	onCompositionEnd?: (event: CompositionEvent) => void;
 }
 
-function inputValue(event: Event): string {
-	const target = event.target;
-	return target instanceof HTMLTextAreaElement ? target.value : "";
-}
-
 export const Textarea = component<TextareaProps>((props) => {
 	const slot = props.dataSlot ?? "textarea";
 	const placeholder = accessor(props.placeholder, undefined);
@@ -61,8 +57,8 @@ export const Textarea = component<TextareaProps>((props) => {
 	const readonly = accessor(props.readonly, false);
 	const required = accessor(props.required, false);
 	const classes = () => cn(textareaClasses, read(props.class));
-	const onInput = (event: Event) => props.onInput?.(inputValue(event), event);
-	const onChange = (event: Event) => props.onChange?.(inputValue(event), event);
+	const onInput = (event: Event) => props.onInput?.(fieldValue(event), event);
+	const onChange = (event: Event) => props.onChange?.(fieldValue(event), event);
 
 	// As Input: with no value the DOM owns the text, so there is no `.value`
 	// slot at all. One bound to "" would erase, on hydration, what the person

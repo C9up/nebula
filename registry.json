@@ -368,6 +368,7 @@
       "files": [
         "atoms/Checkbox.ts",
         "lib/cn.ts",
+        "lib/events.ts",
         "lib/icons.ts",
         "lib/props.ts"
       ],
@@ -602,6 +603,7 @@
         "primitives/focusable.ts",
         "primitives/menu.ts",
         "primitives/menuParts.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts",
         "primitives/rovingFocus.ts",
@@ -848,6 +850,7 @@
         "primitives/focusable.ts",
         "primitives/menu.ts",
         "primitives/menuParts.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts",
         "primitives/rovingFocus.ts",
@@ -1065,6 +1068,7 @@
       "files": [
         "atoms/Input.ts",
         "lib/cn.ts",
+        "lib/events.ts",
         "lib/props.ts"
       ],
       "dependencies": []
@@ -1203,6 +1207,7 @@
         "primitives/floating.ts",
         "primitives/focusable.ts",
         "primitives/menu.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/rovingFocus.ts",
         "primitives/typeahead.ts"
@@ -1225,6 +1230,7 @@
         "primitives/focusable.ts",
         "primitives/menu.ts",
         "primitives/menuParts.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/rovingFocus.ts",
         "primitives/typeahead.ts"
@@ -1250,6 +1256,7 @@
         "primitives/focusable.ts",
         "primitives/menu.ts",
         "primitives/menuParts.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts",
         "primitives/rovingFocus.ts",
@@ -1286,6 +1293,7 @@
         "organisms/MessageActions.ts",
         "primitives/direction.ts",
         "primitives/focusable.ts",
+        "primitives/platform.ts",
         "primitives/rovingFocus.ts"
       ],
       "dependencies": [
@@ -1438,6 +1446,7 @@
         "primitives/floating.ts",
         "primitives/focusable.ts",
         "primitives/menu.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/rovingFocus.ts",
         "primitives/typeahead.ts"
@@ -1532,6 +1541,17 @@
       "dependencies": [
         "trace"
       ]
+    },
+    {
+      "name": "platform",
+      "title": "platform",
+      "layer": "primitives",
+      "files": [
+        "primitives/direction.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
+      ],
+      "dependencies": []
     },
     {
       "name": "popover",
@@ -1721,6 +1741,7 @@
       "files": [
         "primitives/direction.ts",
         "primitives/focusable.ts",
+        "primitives/platform.ts",
         "primitives/rovingFocus.ts"
       ],
       "dependencies": []
@@ -1991,6 +2012,7 @@
       "files": [
         "atoms/Switch.ts",
         "lib/cn.ts",
+        "lib/events.ts",
         "lib/props.ts"
       ],
       "dependencies": []
@@ -2021,6 +2043,7 @@
         "molecules/Tabs.ts",
         "primitives/direction.ts",
         "primitives/focusable.ts",
+        "primitives/platform.ts",
         "primitives/rovingFocus.ts"
       ],
       "dependencies": []
@@ -2099,6 +2122,7 @@
       "files": [
         "atoms/Textarea.ts",
         "lib/cn.ts",
+        "lib/events.ts",
         "lib/props.ts"
       ],
       "dependencies": []
@@ -2192,6 +2216,7 @@
         "molecules/Toolbar.ts",
         "primitives/direction.ts",
         "primitives/focusable.ts",
+        "primitives/platform.ts",
         "primitives/rovingFocus.ts"
       ],
       "dependencies": [
