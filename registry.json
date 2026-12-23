@@ -601,6 +601,7 @@
         "primitives/floatingSurface.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
         "primitives/menu.ts",
         "primitives/menuParts.ts",
         "primitives/menuRows.ts",
@@ -849,6 +850,7 @@
         "primitives/floatingSurface.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
         "primitives/menu.ts",
         "primitives/menuParts.ts",
         "primitives/menuRows.ts",
@@ -1145,6 +1147,33 @@
       "dependencies": []
     },
     {
+      "name": "layer-surface",
+      "title": "layerSurface",
+      "layer": "primitives",
+      "files": [
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
+        "primitives/platform.ts"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "list-layer",
+      "title": "listLayer",
+      "layer": "primitives",
+      "files": [
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
+        "primitives/listLayer.ts",
+        "primitives/platform.ts"
+      ],
+      "dependencies": []
+    },
+    {
       "name": "log-view",
       "title": "LogView",
       "layer": "organisms",
@@ -1230,6 +1259,7 @@
         "primitives/dismissable.ts",
         "primitives/floating.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
         "primitives/menu.ts",
         "primitives/menuParts.ts",
         "primitives/menuRows.ts",
@@ -1249,6 +1279,7 @@
         "primitives/direction.ts",
         "primitives/floating.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
         "primitives/menuRows.ts",
         "primitives/platform.ts",
         "primitives/rovingFocus.ts",
@@ -1273,6 +1304,7 @@
         "primitives/floatingSurface.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
         "primitives/menu.ts",
         "primitives/menuParts.ts",
         "primitives/menuRows.ts",
@@ -1593,6 +1625,8 @@
         "primitives/floatingSurface.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts"
       ],
@@ -1808,6 +1842,9 @@
         "primitives/floatingSurface.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
+        "primitives/listLayer.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts",
         "primitives/virtualList.ts"

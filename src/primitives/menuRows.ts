@@ -10,15 +10,20 @@
  */
 import {
 	createContext,
-	effect,
 	onMount,
 	signal,
 	type TemplateResult,
 	untrack,
 } from "@c9up/aurora";
 import { uid } from "../lib/id.js";
-import { type Placement, type Rect, resolvePosition } from "./floating.js";
-import { type LayerPlace, type Layers, platform } from "./platform.js";
+import type { Placement } from "./floating.js";
+import {
+	insideOpenLayers,
+	layerSurface,
+	showBeside,
+	slidUnderMouse,
+} from "./layerSurface.js";
+import { type Layers, platform } from "./platform.js";
 import { rovingItems } from "./rovingFocus.js";
 import { typeaheadOver } from "./typeahead.js";
 
@@ -27,8 +32,8 @@ export interface MenuRow {
 	readonly id: string | undefined;
 	readonly focus: () => void;
 	readonly blur: () => void;
-	readonly enter: () => void;
-	readonly leave: () => void;
+	readonly enter: (event: unknown) => void;
+	readonly leave: (event: unknown) => void;
 }
 
 export interface MenuRowOptions {
@@ -100,8 +105,6 @@ export const MenuRowsContext = createContext<MenuRows>("MenuRows", INERT);
 /** What the panels of one menu share, the submenus included. */
 interface Shared {
 	readonly layers: Layers;
-	/** The `id`s a press is inside of. */
-	readonly inside: string[];
 	/** Escape, Tab: the whole menu closes. */
 	closeAll(): void;
 }
@@ -164,7 +167,8 @@ function panelRows(
 			});
 			// The pointer leaving a row, or resting on a disabled one, hands the
 			// focus back to the panel: no row stays lit under no pointer.
-			const leave = () => {
+			const leave = (event: unknown) => {
+				if (slidUnderMouse(event)) return;
 				if (opened !== null && opened === options.submenu) return;
 				if (keys.current() === id) platform().focus(panelId);
 			};
@@ -172,7 +176,8 @@ function panelRows(
 				id,
 				focus: () => keys.onFocus(id),
 				blur: () => keys.onBlur(id),
-				enter() {
+				enter(event) {
+					if (slidUnderMouse(event)) return;
 					if (disabled) {
 						if (keys.current() !== null) platform().focus(panelId);
 						return;
@@ -199,24 +204,28 @@ function panelRows(
 				open() {
 					if (hide !== null) return;
 					isOpen(true);
-					shared.inside.push(id);
-					hide = showBeside(shared.layers, {
+					const release = insideOpenLayers(id);
+					const remove = showBeside(shared.layers, {
 						anchorId: triggerId,
 						panelId: id,
 						// Beside its parent, overlapping it slightly: the pointer
 						// crosses no gap on its way in.
 						placement: "right-start",
 						offset: -4,
+						scrolls: true,
 						content: () => panel(inner),
 						onShown: () => inner.focusFirst(),
 					});
+					hide = () => {
+						release();
+						remove();
+					};
 				},
 				close() {
 					if (hide === null) return;
 					inner.closeSubmenu();
 					hide();
 					hide = null;
-					shared.inside.splice(shared.inside.indexOf(id), 1);
 					isOpen(false);
 				},
 			};
@@ -249,54 +258,6 @@ function panelRows(
 	return self;
 }
 
-interface BesideOptions {
-	anchorId: string;
-	panelId: string;
-	placement: Placement;
-	offset: number;
-	/** As wide as the anchor. */
-	matchWidth?: boolean;
-	content: () => TemplateResult;
-	/** The panel is laid out: it can take the focus. */
-	onShown: () => void;
-}
-
-/** Show a panel beside an element, and keep it there; returns what hides it. */
-function showBeside(layers: Layers, options: BesideOptions): () => void {
-	const at = signal<LayerPlace | null>(null);
-	const anchor = signal<Rect | null>(null);
-	const panel = signal<Rect | null>(null);
-	const hide = layers.open(options.content, { at: () => at() });
-	let shown = false;
-	const stops = [
-		layers.watchBox(options.anchorId, (box) => void anchor(box)),
-		layers.watchBox(options.panelId, (box) => {
-			panel(box);
-			if (box === null || shown) return;
-			shown = true;
-			options.onShown();
-		}),
-		effect(() => {
-			const [from, box] = [anchor(), panel()];
-			if (from === null || box === null) return;
-			const to = resolvePosition(from, box, layers.windowSize(), {
-				placement: options.placement,
-				offset: options.offset,
-			});
-			at({
-				x: to.x,
-				y: to.y,
-				maxHeight: to.availableHeight,
-				...(options.matchWidth === true ? { width: from.width } : {}),
-			});
-		}),
-	];
-	return () => {
-		for (const stop of stops) stop();
-		hide();
-	};
-}
-
 export interface MenuSurfaceOptions {
 	triggerId: string;
 	panelId: string;
@@ -325,63 +286,26 @@ export function menuSurface(options: MenuSurfaceOptions): MenuSurface {
 	const { layers } = platform();
 	if (layers === null) return { rows: INERT, wire: () => false };
 	const { triggerId, panelId } = options;
-	const shared: Shared = {
-		layers,
-		inside: [triggerId, panelId],
-		closeAll: options.onClose,
-	};
-	const rows = panelRows(panelId, shared);
-	let hide: (() => void) | null = null;
-
+	const rows = panelRows(panelId, { layers, closeAll: options.onClose });
 	return {
 		rows,
-		wire({ placement, offset, content, enter }) {
-			function close(): void {
-				rows.closeSubmenu();
-				hide?.();
-				hide = null;
-			}
-			function show(): void {
-				const entering = enter();
-				// Pressed elsewhere: the focus is what was pressed, not the trigger.
-				let left = false;
-				const stop = layers?.onPressOutside(shared.inside, () => {
-					left = true;
-					options.onClose();
-					left = false;
-				});
-				const remove = showBeside(shared.layers, {
-					anchorId: triggerId,
-					panelId,
-					placement,
-					offset,
-					matchWidth: true,
-					content,
-					onShown: () => {
-						if (entering) rows.focusFirst();
-						else platform().focus(panelId);
-					},
-				});
-				hide = () => {
-					stop?.();
-					remove();
-					if (!left) platform().focus(triggerId);
-				};
-			}
-			onMount(() => {
-				const stop = effect(() => {
-					const open = options.open();
-					untrack(() => {
-						if (!open) close();
-						else if (hide === null) show();
-					});
-				});
-				return () => {
-					stop();
-					close();
-				};
-			});
-			return true;
-		},
+		wire: ({ placement, offset, content, enter }) =>
+			layerSurface({
+				anchor: () => triggerId,
+				triggerId,
+				panelId,
+				open: options.open,
+				onClose: options.onClose,
+				placement,
+				offset,
+				matchWidth: true,
+				scrolls: true,
+				content,
+				onShown() {
+					if (enter()) rows.focusFirst();
+					else platform().focus(panelId);
+				},
+				onClosed: rows.closeSubmenu,
+			}),
 	};
 }

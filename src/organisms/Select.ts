@@ -87,6 +87,9 @@ import type {
 } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { focusSilently } from "../primitives/focusable.js";
+import { slidUnderMouse } from "../primitives/layerSurface.js";
+import { listLayer } from "../primitives/listLayer.js";
+import { platform } from "../primitives/platform.js";
 import {
 	stickyFlowMargin,
 	type VirtualList,
@@ -167,6 +170,8 @@ interface SelectApi {
 	 * the list's `aria-labelledby`, the focus return — first runs.
 	 */
 	claimTriggerId(id: string | undefined): string;
+	/** The trigger's id, once claimed. */
+	triggerId(): string;
 	readonly listId: string;
 	readonly open: () => boolean;
 	readonly value: () => string | undefined;
@@ -268,6 +273,7 @@ export const Select = component<SelectProps>((props) => {
 	 * before anything is mounted (on the server), in registration order.
 	 */
 	function items(): readonly RegisteredItem[] {
+		if (platform().layers !== null) return laidOutItems();
 		const root = open() && panel?.isConnected === true ? panel : closedHost;
 		if (root === null) {
 			const out = [...registry.values()];
@@ -293,6 +299,18 @@ export const Select = component<SelectProps>((props) => {
 		return out;
 	}
 
+	/** The same where there is no DOM, by where the options are laid out. */
+	function laidOutItems(): readonly RegisteredItem[] {
+		const byId = new Map<string, readonly RegisteredItem[]>();
+		for (const item of registry.values()) {
+			if (!mountedOnce || attached.has(item.value)) byId.set(item.id, [item]);
+		}
+		for (const source of sources) byId.set(source.id, source.items());
+		const shown = platform().inOrder([...byId.keys()]);
+		const order = shown.length > 0 ? shown : [...byId.keys()];
+		return order.flatMap((id) => byId.get(id) ?? []);
+	}
+
 	const enabled = (): readonly RegisteredItem[] =>
 		items().filter((item) => !item.disabled);
 
@@ -300,6 +318,8 @@ export const Select = component<SelectProps>((props) => {
 		selection.set(value);
 		active(value);
 		open(false);
+		// Without a DOM, `listLayer` hands the focus back.
+		if (platform().layers !== null) return;
 		focusSilently(document.getElementById(triggerId));
 	}
 
@@ -311,6 +331,12 @@ export const Select = component<SelectProps>((props) => {
 	 */
 	function reach(value: string | undefined): void {
 		active(value);
+		if (platform().layers !== null) {
+			// The focus is on the option there, which scrolls the list to it.
+			const id = value === undefined ? undefined : find(value)?.id;
+			if (id !== undefined && open()) platform().focus(id);
+			return;
+		}
 		if (value === undefined || !open() || panel?.isConnected !== true) return;
 		if (registry.has(value)) {
 			const id = registry.get(value)?.id;
@@ -386,7 +412,14 @@ export const Select = component<SelectProps>((props) => {
 			return;
 		}
 
-		if (event.key === "ArrowDown") {
+		if (
+			platform().layers !== null &&
+			(event.key === "Escape" || event.key === "Tab")
+		) {
+			event.preventDefault();
+			event.stopPropagation();
+			open(false);
+		} else if (event.key === "ArrowDown") {
 			event.preventDefault();
 			moveActive(1);
 		} else if (event.key === "ArrowUp") {
@@ -417,6 +450,7 @@ export const Select = component<SelectProps>((props) => {
 			if (id !== undefined) triggerId = id;
 			return triggerId;
 		},
+		triggerId: () => triggerId,
 		listId,
 		open: () => open(),
 		value: () => selection.current(),
@@ -504,6 +538,26 @@ export const Select = component<SelectProps>((props) => {
 				? registered.side
 				: `${registered.side}-${registered.align}`;
 		const itemAligned = registered.position === "item-aligned";
+		const wired = listLayer({
+			triggerId,
+			valueId: partId(triggerId, "value"),
+			listId,
+			open: () => open(),
+			onClose: () => open(false),
+			content: () =>
+				renderList(registered, { listId, triggerId }, onTriggerKeyDown),
+			chosen() {
+				const current = active();
+				const id = current === undefined ? undefined : find(current)?.id;
+				return id === undefined
+					? undefined
+					: { id, textId: partId(id, "text") };
+			},
+			...(itemAligned
+				? {}
+				: { beside: { placement, offset: registered.sideOffset } }),
+		});
+		if (wired) return renderSelect();
 		floatingSurface({
 			anchor: () => document.getElementById(triggerId),
 			open: () => open(),
@@ -582,7 +636,8 @@ export const Select = component<SelectProps>((props) => {
 
 	// `contents`: Radix renders no box around the trigger, so a trigger given
 	// `w-full` fills the select's parent, as shadcn's demo does.
-	return html`<div
+	function renderSelect(): TemplateResult {
+		return html`<div
 		data-slot="select"
 		class="${() => cn("contents", read(props.class))}"
 	>${parts}<input
@@ -590,7 +645,31 @@ export const Select = component<SelectProps>((props) => {
 			name="${props.name}"
 			.value="${() => selection.current() ?? ""}"
 		/></div>`;
+	}
+	return renderSelect();
 });
+
+/** The id of a part `listLayer` measures. */
+function partId(id: string, part: "text" | "value"): string {
+	return `${id}-${part}`;
+}
+
+/**
+ * What an option binds where there is no DOM: it takes the focus, and the
+ * mouse is told by `mouseenter`. Nothing in a browser.
+ */
+function optionWithoutDom(id: () => string, onEnter: () => void) {
+	if (platform().layers === null) return {};
+	return {
+		tabindex: "-1",
+		textId: () => partId(id(), "text"),
+		enter(event: unknown) {
+			if (slidUnderMouse(event)) return;
+			onEnter();
+			platform().focus(id());
+		},
+	};
+}
 
 /**
  * `id`, `label`, `labelledBy` and `describedBy`, as on `Combobox`: upstream's
@@ -653,6 +732,7 @@ export const SelectValue = component<SelectValueProps>((props) => {
 	const select = inject(SelectContext);
 	return html`<span
 		data-slot="select-value"
+		id="${() => (platform().layers === null ? undefined : partId(select.triggerId(), "value"))}"
 		class="${() => cn("truncate", read(props.class))}"
 	>${() => select.chosenLabel() ?? props.placeholder ?? "Select…"}</span>`;
 });
@@ -754,6 +834,12 @@ export const SelectItem = component<SelectItemProps>((props) => {
 	onMount(() => select.attachItem(props.value));
 
 	const chosen = (): boolean => select.value() === props.value;
+	const bare = optionWithoutDom(
+		() => id,
+		() => {
+			if (props.disabled !== true) select.setActive(props.value);
+		},
+	);
 	return html`<div
 		data-slot="select-item"
 		id="${id}"
@@ -773,10 +859,13 @@ export const SelectItem = component<SelectItemProps>((props) => {
 				select.setActive(props.value);
 			}
 		}}"
+		tabindex="${bare.tabindex}"
+		@mouseenter="${props.disabled === true ? undefined : bare.enter}"
 	><span
 			data-slot="select-item-indicator"
 			class="pointer-events-none absolute right-2 flex size-4 items-center justify-center"
 		>${() => (chosen() ? CheckIcon({ class: "pointer-events-none" }) : null)}</span><span
+			id="${bare.textId}"
 			>${slot(children)}</span></div>`;
 });
 
@@ -934,6 +1023,42 @@ export function SelectItems<T>(props: SelectItemsProps<T>): TemplateResult {
 		},
 	});
 
+	/** Every option, where no DOM tells which ones are in view. */
+	const whole = component(() => {
+		onMount(() => select.attachSource(sourceId));
+		return html`<div id="${sourceId}">${each(
+			() => data().rows,
+			(row) => row.key,
+			(row, index) => {
+				let last = row();
+				const now = () => {
+					last = row();
+					return last;
+				};
+				if (last.kind === "label") {
+					return SelectLabel({
+						children: () => {
+							const label = now();
+							return label.kind === "label" ? label.text : "";
+						},
+					});
+				}
+				let option: ItemsOptionRow<T> = last;
+				return renderItemsOption(
+					select,
+					() => {
+						const given = now();
+						if (given.kind === "option") option = given;
+						return option;
+					},
+					index,
+					() => data(),
+					props.render,
+				);
+			},
+		)}</div>`;
+	});
+
 	const block = component(() => {
 		const blockId = uid("select-items-block");
 		let element: HTMLElement | null = null;
@@ -1059,7 +1184,7 @@ export function SelectItems<T>(props: SelectItemsProps<T>): TemplateResult {
 		data-source="${sourceId}"
 		role="presentation"
 		class="${() => cn("scroll-my-1 p-1", read(props.class))}"
-	>${() => block()}</div>`;
+	>${() => (platform().layers === null ? block() : whole())}</div>`;
 }
 
 /**
@@ -1095,6 +1220,12 @@ function renderItemsOption<T>(
 	const item = (): RegisteredItem => option().item;
 	const chosen = (): boolean => select.value() === item().value;
 	const active = (): boolean => select.active() === item().value;
+	const bare = optionWithoutDom(
+		() => item().id,
+		() => {
+			if (!item().disabled) select.setActive(item().value);
+		},
+	);
 	return html`<div
 		data-slot="select-item"
 		id="${() => item().id}"
@@ -1118,10 +1249,13 @@ function renderItemsOption<T>(
 				select.setActive(item().value);
 			}
 		}}"
+		tabindex="${bare.tabindex}"
+		@mouseenter="${bare.enter}"
 	><span
 			data-slot="select-item-indicator"
 			class="pointer-events-none absolute right-2 flex size-4 items-center justify-center"
 		>${() => (chosen() ? CheckIcon({ class: "pointer-events-none" }) : null)}</span><span
+			id="${bare.textId}"
 			>${() => (render === undefined ? item().textValue : slot(render(option().data))())}</span></div>`;
 }
 
@@ -1191,6 +1325,8 @@ function scrollButton(
 function renderList(
 	registered: RegisteredContent,
 	ids: { listId: string; triggerId: string },
+	/** Where the focus is in the list: an app without a DOM. */
+	onKeyDown?: (event: KeyboardEvent) => void,
 ): TemplateResult {
 	return html`<div
 		data-slot="select-content"
@@ -1199,6 +1335,9 @@ function renderList(
 		id="${ids.listId}"
 		role="listbox"
 		aria-labelledby="${ids.triggerId}"
+		tabindex="${onKeyDown ? "-1" : undefined}"
+		data-state="${onKeyDown ? "open" : undefined}"
+		@keydown="${onKeyDown}"
 		class="${cn(selectContentClasses, read(registered.class))}"
 	>${registered.body}</div>`;
 }

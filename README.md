@@ -330,7 +330,7 @@ import { orbitPlatform, usePlatform } from "@c9up/nebula/primitives";
 usePlatform(orbitPlatform({ ...orbit, focus })); // `focus(id)`: orbit desktop's js/keyboard.ts
 ```
 
-A browser needs none of this. If `nebula add` copied the components into your project, import these two from the copied `primitives/platform`, the one they read. `Tabs`, `DropdownMenu`, `Checkbox`, `Switch`, `Input` and `Textarea` work this way so far; the other menus and overlays, and the rest, still read the DOM.
+A browser needs none of this. If `nebula add` copied the components into your project, import these two from the copied `primitives/platform`, the one they read. `Tabs`, `DropdownMenu`, `Popover`, `Select`, `Checkbox`, `Switch`, `Input` and `Textarea` work this way so far; the other menus and overlays, and the rest, still read the DOM. `SelectItems` builds every option there, not only those in view.
 
 ## Development
 

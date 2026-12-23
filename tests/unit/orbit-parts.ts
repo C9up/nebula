@@ -27,8 +27,9 @@ export function playOrbit(): PlayedOrbit {
 		boxOf,
 		focus: (id) => document.getElementById(id)?.focus(),
 		overlay(content, { at }) {
-			const mounted = portal(content());
+			// First, as orbit: what the content opens lies above it.
 			open.push(at);
+			const mounted = portal(content());
 			return () => {
 				open.splice(open.indexOf(at), 1);
 				mounted.close();

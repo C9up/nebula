@@ -41,6 +41,8 @@ import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import type { Align, Placement, Side } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
+import { layerSurface } from "../primitives/layerSurface.js";
+import { platform } from "../primitives/platform.js";
 
 export const popoverContentClasses =
 	"z-50 flex w-72 origin-(--nebula-transform-origin) flex-col gap-2.5 rounded-lg bg-popover p-2.5 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden duration-100";
@@ -59,6 +61,7 @@ interface PopoverApi {
 	readonly triggerId: string;
 	readonly contentId: string;
 	readonly open: () => boolean;
+	readonly onKeyDown: ((event: KeyboardEvent) => void) | undefined;
 	toggle(): void;
 	setOpen(next: boolean): void;
 	/** An explicit anchor wins over the trigger — see `PopoverAnchor`. */
@@ -94,7 +97,19 @@ export const Popover = component<PopoverProps>((props) => {
 		onChange: props.onOpenChange,
 	});
 
+	/** Escape, where no `dismissable` listens to the document. */
+	const onKeyDown =
+		platform().layers === null
+			? undefined
+			: (event: KeyboardEvent) => {
+					if (event.key !== "Escape" || !state.current()) return;
+					event.preventDefault();
+					event.stopPropagation();
+					state.set(false);
+				};
+
 	provide<PopoverApi>(PopoverContext, {
+		onKeyDown,
 		triggerId,
 		contentId,
 		open: () => state.current(),
@@ -118,16 +133,32 @@ export const Popover = component<PopoverProps>((props) => {
 			registered.align === "center"
 				? registered.side
 				: `${registered.side}-${registered.align}`;
+		const close = () => state.set(false);
+		const panel = () =>
+			renderContent(registered, contentId, triggerId, onKeyDown);
+		const wired = layerSurface({
+			anchor: () => anchorId,
+			triggerId,
+			panelId: contentId,
+			open: () => state.current(),
+			onClose: close,
+			placement,
+			offset: registered.sideOffset,
+			alignOffset: registered.alignOffset,
+			content: panel,
+			onShown: () => platform().focus(contentId),
+		});
+		if (wired) return html`${parts}`;
 		floatingSurface({
 			anchor: () => document.getElementById(anchorId),
 			open: () => state.current(),
-			onClose: () => state.set(false),
+			onClose: close,
 			placement,
 			offset: registered.sideOffset,
 			alignOffset: registered.alignOffset,
 			trapFocus: registered.modal,
 			autoFocus: !registered.modal,
-			content: () => renderContent(registered, contentId, triggerId),
+			content: panel,
 		});
 	}
 
@@ -151,6 +182,7 @@ export const PopoverTrigger = component<PopoverTriggerProps>((props) => {
 		data-state="${() => (popover.open() ? "open" : "closed")}"
 		class="${() => cn(read(props.class))}"
 		@click="${() => popover.toggle()}"
+		@keydown="${popover.onKeyDown}"
 	>${slot(props.children)}</button>`;
 });
 
@@ -248,13 +280,19 @@ function renderContent(
 	registered: RegisteredContent,
 	contentId: string,
 	triggerId: string,
+	onKeyDown: ((event: KeyboardEvent) => void) | undefined,
 ): TemplateResult {
+	// In a browser `floatingSurface` traps the focus itself.
+	const traps = registered.modal && platform().layers !== null;
 	return html`<div
 		data-slot="popover-content"
 		id="${contentId}"
 		role="dialog"
 		aria-labelledby="${triggerId}"
 		tabindex="-1"
+		aria-modal="${traps ? "true" : undefined}"
+		data-state="${onKeyDown ? "open" : undefined}"
+		@keydown="${onKeyDown}"
 		class="${cn(
 			popoverContentClasses,
 			zoomInOut,
