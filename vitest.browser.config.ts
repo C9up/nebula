@@ -14,7 +14,7 @@ export default defineConfig({
 			enabled: true,
 			headless: true,
 			provider: playwright({
-				launch: executablePath ? { executablePath } : {},
+				launchOptions: executablePath ? { executablePath } : {},
 			}),
 			instances: [{ browser: "chromium" }],
 		},
