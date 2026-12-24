@@ -80,6 +80,9 @@ describe("DropdownMenu without a DOM", () => {
 		expect(focused()).toBe("Edit");
 		expect(orbit.places()).toMatchObject([{ x: 10, width: 100 }]);
 		expect(orbit.places()[0]?.maxHeight).toBeGreaterThan(0);
+		expect(orbit.places()[0]?.vars).toEqual({
+			"--nebula-available-height": `${orbit.places()[0]?.maxHeight}px`,
+		});
 		type("ArrowDown");
 		expect(focused()).toBe("Share");
 		type("End", "ArrowDown");

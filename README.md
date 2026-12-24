@@ -330,7 +330,7 @@ import { orbitPlatform, usePlatform } from "@c9up/nebula/primitives";
 usePlatform(orbitPlatform({ ...orbit, focus, focusIn })); // `focus(id)`: orbit desktop's js/keyboard.ts
 ```
 
-A browser needs none of this. If `nebula add` copied the components into your project, import these two from the copied `primitives/platform`, the one they read. `Tabs`, `DropdownMenu`, `ContextMenu`, `Dialog`, `AlertDialog`, `Sheet`, `Drawer`, `Popover`, `Select`, `Tooltip`, `Accordion`, `Collapsible`, `ToggleGroup`, `Slider`, `NumberField`, `Calendar`, `DatePicker`, `DateRangePicker`, `Combobox`, `Menubar`, `Checkbox`, `Switch`, `Input` and `Textarea` work this way so far; `TimeField`, `HoverCard`, `NavigationMenu`, the other overlays and the rest still read the DOM. `SelectItems` and `ComboboxItems` build every option there, not only those in view.
+A browser needs none of this. If `nebula add` copied the components into your project, import these two from the copied `primitives/platform`, the one they read. `Tabs`, `DropdownMenu`, `ContextMenu`, `Dialog`, `AlertDialog`, `Sheet`, `Drawer`, `Popover`, `Select`, `Tooltip`, `Accordion`, `Collapsible`, `ToggleGroup`, `Slider`, `NumberField`, `Calendar`, `DatePicker`, `DateRangePicker`, `Combobox`, `Menubar`, `Checkbox`, `Switch`, `Input` and `Textarea` work this way so far; `TimeField`, `HoverCard`, `NavigationMenu`, the other overlays and the rest still read the DOM.
 
 ## Development
 

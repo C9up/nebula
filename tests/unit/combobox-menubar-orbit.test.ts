@@ -133,14 +133,17 @@ describe("Combobox without a DOM", () => {
 		expect(field().value).toBe("Item 149");
 		field().focus();
 		type("ArrowUp");
-		expect([shown().length, lit()]).toEqual([150, "v149"]);
+		// Not in view, so not built: the list is told to scroll there.
+		expect(shown().length).toBeLessThan(80);
+		expect(orbit.revealed.at(-1)).toBe("option:v149");
 		type("Escape");
 		write("item 14");
 		expect(shown()).toHaveLength(11);
 		type("ArrowDown", "Enter");
 		expect(chosen.mock.calls).toEqual([["v14"]]);
 		type("ArrowDown");
-		expect([shown().length, lit()]).toEqual([150, "v14"]);
+		expect(shown().length).toBeLessThan(80);
+		expect(lit()).toBe("v14");
 	});
 
 	it("has its field in the popup, and goes back to its trigger", () => {

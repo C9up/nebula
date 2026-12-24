@@ -120,7 +120,15 @@ export function showBeside(layers: Layers, options: BesideOptions): () => void {
 			at({
 				x: to.x,
 				y: to.y,
-				...(options.scrolls === true ? { maxHeight: to.availableHeight } : {}),
+				...(options.scrolls === true
+					? {
+							maxHeight: to.availableHeight,
+							// What `floatingSurface` writes on the panel.
+							vars: {
+								"--nebula-available-height": `${Math.round(to.availableHeight)}px`,
+							},
+						}
+					: {}),
 				...(options.matchWidth === true ? { width: from.width } : {}),
 			});
 		}),

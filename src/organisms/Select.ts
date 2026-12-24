@@ -334,7 +334,9 @@ export const Select = component<SelectProps>((props) => {
 		if (platform().layers !== null) {
 			// The focus is on the option there, which scrolls the list to it.
 			const id = value === undefined ? undefined : find(value)?.id;
-			if (id !== undefined && open()) platform().focus(id);
+			if (id === undefined || !open()) return;
+			build(value);
+			platform().focus(id);
 			return;
 		}
 		if (value === undefined || !open() || panel?.isConnected !== true) return;
@@ -348,6 +350,14 @@ export const Select = component<SelectProps>((props) => {
 			return;
 		}
 		// Every block that has it: only the one mounted in the panel scrolls.
+		for (const source of sources) {
+			if (source.get(value) !== undefined) source.reveal(value);
+		}
+	}
+
+	/** Where there is no DOM: a source builds the option, and scrolls to it. */
+	function build(value: string | undefined): void {
+		if (value === undefined) return;
 		for (const source of sources) {
 			if (source.get(value) !== undefined) source.reveal(value);
 		}
@@ -553,6 +563,7 @@ export const Select = component<SelectProps>((props) => {
 					? undefined
 					: { id, textId: partId(id, "text") };
 			},
+			build: () => build(active()),
 			...(itemAligned
 				? {}
 				: { beside: { placement, offset: registered.sideOffset } }),
@@ -1019,12 +1030,13 @@ export function SelectItems<T>(props: SelectItemsProps<T>): TemplateResult {
 			// attached — the closed copy — does nothing.
 			const target =
 				index > 0 && rows[index - 1]?.kind === "label" ? index - 1 : index;
+			platform().layers?.reveal(sourceId, rows[target]?.key);
 			for (const block of blocks) block.list.scrollToIndex(target);
 		},
 	});
 
-	/** Every option, where no DOM tells which ones are in view. */
-	const whole = component(() => {
+	/** The options in view, where the platform is what tells them. */
+	const lazily = component(() => {
 		onMount(() => select.attachSource(sourceId));
 		return html`<div id="${sourceId}">${each(
 			() => data().rows,
@@ -1044,18 +1056,30 @@ export function SelectItems<T>(props: SelectItemsProps<T>): TemplateResult {
 					});
 				}
 				let option: ItemsOptionRow<T> = last;
-				return renderItemsOption(
-					select,
-					() => {
-						const given = now();
-						if (given.kind === "option") option = given;
-						return option;
-					},
-					index,
-					() => data(),
-					props.render,
-				);
+				// Scrolled away, the option takes the focus with it: the list
+				// keeps the keyboard.
+				return component(() => {
+					onUnmount(() => {
+						if (
+							untrack(select.open) &&
+							untrack(select.active) === option.item.value
+						)
+							platform().focus(select.listId);
+					});
+					return renderItemsOption(
+						select,
+						() => {
+							const given = now();
+							if (given.kind === "option") option = given;
+							return option;
+						},
+						index,
+						() => data(),
+						props.render,
+					);
+				})();
 			},
+			{ lazy: { estimate: props.itemHeight ?? 28 } },
 		)}</div>`;
 	});
 
@@ -1184,7 +1208,7 @@ export function SelectItems<T>(props: SelectItemsProps<T>): TemplateResult {
 		data-source="${sourceId}"
 		role="presentation"
 		class="${() => cn("scroll-my-1 p-1", read(props.class))}"
-	>${() => (platform().layers === null ? block() : whole())}</div>`;
+	>${() => (platform().layers === null ? block() : lazily())}</div>`;
 }
 
 /**

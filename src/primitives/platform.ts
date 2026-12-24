@@ -36,6 +36,8 @@ export interface LayerPlace {
 	/** As wide as this, instead of as its content. */
 	width?: number;
 	maxHeight?: number;
+	/** Custom properties for what the layer holds. */
+	vars?: { readonly [name: `--${string}`]: string };
 }
 
 export interface Layers {
@@ -53,8 +55,11 @@ export interface Layers {
 	onPressOutside(ids: readonly string[], listener: () => void): () => void;
 	/** The window's size (reactive). */
 	windowSize(): Viewport;
-	/** Scroll the list around an element to it, when it does not show whole. */
-	reveal(id: string): void;
+	/**
+	 * Scroll the list around an element to it, when it does not show whole.
+	 * With `key`, to that row of the lazy `each` the element holds.
+	 */
+	reveal(id: string, key?: string): void;
 	/** Give the keyboard to the first thing in an element that takes it. */
 	focusIn(id: string): void;
 	/** The text an element shows. */

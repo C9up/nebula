@@ -27,6 +27,8 @@ export interface ListLayerOptions {
 	content: () => TemplateResult;
 	/** The option to open on, and its text. */
 	chosen: () => { id: string; textId: string } | undefined;
+	/** Have that option built: a long list holds only those in view. */
+	build: () => void;
 	/** Beside the trigger; without it, over it with the chosen option on it. */
 	beside?: { placement: Placement; offset: number };
 }
@@ -52,13 +54,19 @@ export function listLayer(options: ListLayerOptions): boolean {
 		let left = false;
 		const anchor = signal<Rect | null>(null);
 		const measured = signal<Measured | null>(null);
+		const chosen = options.chosen()?.id;
+		// Once: shown, the list has the size it was given.
+		const look = () => {
+			const list = boxOf(layers, options.listId);
+			if (list === null || untrack(() => measured()) !== null) return;
+			if (chosen !== undefined && boxOf(layers, chosen) === null) return;
+			measured(measure(layers, options, list));
+		};
+		options.build();
 		const stops = [
 			layers.watchBox(options.triggerId, (box) => void anchor(box)),
-			layers.watchBox(options.listId, (box) => {
-				// Once: shown, the list has the size it was given.
-				if (box !== null && untrack(() => measured()) === null)
-					measured(measure(layers, options, box));
-			}),
+			layers.watchBox(options.listId, look),
+			...(chosen === undefined ? [] : [layers.watchBox(chosen, look)]),
 			effect(() => {
 				const [from, list] = [anchor(), measured()];
 				if (from === null || list === null) return;
@@ -74,7 +82,7 @@ export function listLayer(options: ListLayerOptions): boolean {
 				left = false;
 			}),
 		];
-		platform().focus(options.chosen()?.id ?? options.listId);
+		platform().focus(chosen ?? options.listId);
 		return () => {
 			for (const stop of stops) stop();
 			at(null);

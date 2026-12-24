@@ -71,7 +71,7 @@ import { isRightToLeft } from "../primitives/direction.js";
 import type { Align, Placement, Side } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { layerSurface, slidUnderMouse } from "../primitives/layerSurface.js";
-import { platform } from "../primitives/platform.js";
+import { type Layers, platform } from "../primitives/platform.js";
 import {
 	stickyFlowMargin,
 	type VirtualList,
@@ -491,12 +491,23 @@ export const Combobox = component<ComboboxProps>((props) => {
 		return out;
 	}
 
+	/** Where there is no DOM: a source scrolls to an option not built. */
+	function revealItem(layers: Layers, value: string): void {
+		if (sourceOf(value) === undefined) {
+			layers.reveal(itemId(value));
+			return;
+		}
+		for (const source of sources) {
+			if (source.get(value) !== undefined) source.reveal(value);
+		}
+	}
+
 	function highlight(value: string | undefined): void {
 		active(value);
 		if (value === undefined) return;
 		const { layers } = platform();
 		if (layers !== null) {
-			layers.reveal(itemId(value));
+			revealItem(layers, value);
 			return;
 		}
 		if (sourceOf(value) !== undefined) {
@@ -646,7 +657,7 @@ export const Combobox = component<ComboboxProps>((props) => {
 		if (layers === null) {
 			const list = document.getElementById(listId);
 			if (list !== null) list.scrollTop = 0;
-		} else if (first !== undefined) layers.reveal(itemId(first));
+		} else if (first !== undefined) revealItem(layers, first);
 		highlight(props.autoHighlight === true ? first : undefined);
 	}
 
@@ -1570,6 +1581,14 @@ function comboboxItems<T>(
 		matches: () => keptItems(),
 		get: (value) => byValue().get(value),
 		reveal(value) {
+			const { layers } = platform();
+			if (layers !== null) {
+				const all = rows();
+				const at = all.findIndex((row) => row.key === `option:${value}`);
+				// The first option shows its label with it.
+				layers.reveal(containerId, all[at === 1 ? 0 : at]?.key);
+				return;
+			}
 			waiting = container === null ? value : undefined;
 			scrollTo(value);
 		},
@@ -1766,8 +1785,8 @@ function comboboxItems<T>(
 			return last;
 		}, index);
 	};
-	/** Every row, where no DOM says which are in view. */
-	const whole = () =>
+	/** The rows in view, where the platform is what tells them. */
+	const lazily = () =>
 		each(
 			rows,
 			(row) => row.key,
@@ -1777,6 +1796,7 @@ function comboboxItems<T>(
 					const now = row();
 					return now.kind === "label" ? now.text : "";
 				}}</div>`,
+			{ lazy: { estimate: props.itemHeight ?? 28 } },
 		);
 	if (platform().layers !== null)
 		return html`<div
@@ -1784,7 +1804,7 @@ function comboboxItems<T>(
 			id="${containerId}"
 			role="presentation"
 			class="${() => cn(read(props.class))}"
-		>${whole()}</div>`;
+		>${lazily()}</div>`;
 
 	return html`<div
 		data-slot="combobox-items"
