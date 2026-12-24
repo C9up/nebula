@@ -46,7 +46,7 @@ export const Toolbar = component<ToolbarProps>((props) => {
 	let group: RovingFocus | undefined;
 
 	onMount(() => {
-		// Without a DOM its controls cannot be found: each is a Tab stop.
+		// orbit does as much itself for every `role="toolbar"`.
 		if (platform().layers !== null) return;
 		group = rovingFocus({
 			container: () => document.getElementById(barId),
