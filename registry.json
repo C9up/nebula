@@ -678,6 +678,10 @@
         "lib/id.ts",
         "lib/props.ts",
         "organisms/DataTable.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts",
         "primitives/virtualList.ts"
       ],
       "dependencies": [

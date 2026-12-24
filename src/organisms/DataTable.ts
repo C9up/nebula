@@ -72,6 +72,7 @@ import {
 	TableHeader,
 	TableRow,
 } from "../molecules/Table.js";
+import { platform } from "../primitives/platform.js";
 import { type VirtualList, virtualList } from "../primitives/virtualList.js";
 import {
 	DropdownMenu,
@@ -259,21 +260,25 @@ function body<Row>(
 	let tableBody: HTMLElement | null = null;
 	let scrollBox: HTMLElement | null = null;
 	/** The rows in view, when virtual: the window over the sorted rows. */
-	const list: VirtualList | undefined = virtual
-		? virtualList({
-				container: () => tableBody,
-				scrollElement: () => scrollBox,
-				count: () => sorted().length,
-				size: props.rowHeight ?? 37,
-				measure: true,
-				overscan: 5,
-				initialViewport: props.initialViewport ?? 384,
-				getKey: (index) => {
-					const row = sorted()[index];
-					return row === undefined ? index : props.rowKey(row);
-				},
-			})
-		: undefined;
+	const drawn = platform().layers !== null;
+	/** Without a DOM the rows scroll under their header, built as they show. */
+	const lazy = virtual && drawn;
+	const list: VirtualList | undefined =
+		virtual && !drawn
+			? virtualList({
+					container: () => tableBody,
+					scrollElement: () => scrollBox,
+					count: () => sorted().length,
+					size: props.rowHeight ?? 37,
+					measure: true,
+					overscan: 5,
+					initialViewport: props.initialViewport ?? 384,
+					getKey: (index) => {
+						const row = sorted()[index];
+						return row === undefined ? index : props.rowKey(row);
+					},
+				})
+			: undefined;
 	if (list !== undefined) {
 		onMount(() => {
 			const table = document.getElementById(tableId);
@@ -389,9 +394,10 @@ function body<Row>(
 		${toolbar}
 		<div class="overflow-hidden rounded-lg border">${Table({
 			id: tableId,
-			containerClass: virtual
-				? cn("overflow-y-auto", props.scrollClass ?? "max-h-96")
-				: undefined,
+			containerClass:
+				list !== undefined
+					? cn("overflow-y-auto", props.scrollClass ?? "max-h-96")
+					: undefined,
 			"aria-rowcount": virtual
 				? () => (isEmpty() ? undefined : sorted().length + 1)
 				: undefined,
@@ -399,9 +405,10 @@ function body<Row>(
 				TableHeader({
 					// Sticky inside the scroll box. Collapsed borders stay behind
 					// when the cells move, so the line under it is a shadow.
-					class: virtual
-						? "sticky top-0 z-10 bg-background shadow-[inset_0_-1px_0_var(--border)]"
-						: undefined,
+					class:
+						list !== undefined
+							? "sticky top-0 z-10 bg-background shadow-[inset_0_-1px_0_var(--border)]"
+							: undefined,
 					children: TableRow({
 						"aria-rowindex": virtual ? 1 : undefined,
 						children: () => [
@@ -440,6 +447,9 @@ function body<Row>(
 					}),
 				}),
 				TableBody({
+					class: lazy
+						? cn("overflow-y-auto", props.scrollClass ?? "max-h-96")
+						: undefined,
 					// Rows by key: a re-read, a sort or a page change keeps the rows
 					// that stay, with their open menus and focus. The body itself only
 					// switches between the list and the empty row.
@@ -452,9 +462,16 @@ function body<Row>(
 										children: props.emptyMessage ?? "No results.",
 									}),
 								})
-							: list === undefined
-								? each(visible, props.rowKey, (row) => renderRow(row))
-								: renderWindow(list),
+							: lazy
+								? each(
+										visible,
+										props.rowKey,
+										(row, position) => renderRow(row, position),
+										{ lazy: { estimate: props.rowHeight ?? 37 } },
+									)
+								: list === undefined
+									? each(visible, props.rowKey, (row) => renderRow(row))
+									: renderWindow(list),
 				}),
 			],
 		})}</div>

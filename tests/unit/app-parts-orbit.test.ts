@@ -9,6 +9,7 @@ import {
 	ResizablePanel,
 	ResizablePanelGroup,
 } from "../../src/molecules/Resizable.js";
+import { DataTable } from "../../src/organisms/DataTable.js";
 import {
 	Sidebar,
 	SidebarProvider,
@@ -177,5 +178,25 @@ describe("without a DOM", () => {
 		get("[data-slot=sonner]").dispatchEvent(new Event("mouseleave"));
 		vi.advanceTimersByTime(3000);
 		expect(orbit.places().length).toBe(0);
+	});
+
+	it("a data table's rows scroll under a header left in place", () => {
+		const rows = Array.from({ length: 30 }, (_, n) => ({ n }));
+		show(
+			DataTable({
+				rows,
+				rowKey: (row: { n: number }) => String(row.n),
+				columns: [{ key: "n", header: "Number" }],
+				scrollClass: "h-40",
+			}),
+		);
+		expect(get("tbody").className).toContain("overflow-y-auto");
+		expect(get("tbody").className).toContain("h-40");
+		expect(get("thead").className).not.toContain("sticky");
+		const first = () => get("tbody tr").textContent?.trim();
+		expect(first()).toBe("0");
+		get("[data-slot=data-table-sort]").click();
+		get("[data-slot=data-table-sort]").click();
+		expect(first()).toBe("29");
 	});
 });
