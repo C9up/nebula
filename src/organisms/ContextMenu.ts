@@ -33,9 +33,16 @@ import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
+import type { Rect } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { contextMenuClasses, wireMenu } from "../primitives/menu.js";
 import { createMenuParts, type MenuOwner } from "../primitives/menuParts.js";
+import {
+	type MenuRows,
+	MenuRowsContext,
+	menuSurface,
+} from "../primitives/menuRows.js";
+import { platform } from "../primitives/platform.js";
 
 const LONG_PRESS_MS = 500;
 
@@ -66,6 +73,8 @@ export const ContextMenu = component<ContextMenuProps>((props) => {
 	const open = signal(false);
 	let content: RegisteredContent | undefined;
 	let unwire: (() => void) | null = null;
+	/** Where it was asked for, in the window. */
+	let point: Rect = { x: 0, y: 0, width: 0, height: 0 };
 	let pressTimer: ReturnType<typeof setTimeout> | undefined;
 
 	function setOpen(next: boolean): void {
@@ -79,7 +88,9 @@ export const ContextMenu = component<ContextMenuProps>((props) => {
 	}
 
 	function openAt(x: number, y: number): void {
-		const anchor = document.getElementById(anchorId);
+		point = { x, y, width: 0, height: 0 };
+		const anchor =
+			platform().layers === null ? document.getElementById(anchorId) : null;
 		if (anchor !== null) {
 			anchor.style.left = `${x}px`;
 			anchor.style.top = `${y}px`;
@@ -108,17 +119,34 @@ export const ContextMenu = component<ContextMenuProps>((props) => {
 		},
 	});
 
+	const surface = menuSurface({
+		triggerId: null,
+		anchor: () => point,
+		panelId: contentId,
+		open: () => open(),
+		onClose: () => setOpen(false),
+	});
+	provide(MenuRowsContext, surface.rows);
+
 	const parts = props.children?.();
 
 	if (content !== undefined) {
 		const registered = content;
+		const panel = () => renderPanel(registered, contentId, surface.rows);
+		const wired = surface.wire({
+			placement: "bottom-start",
+			offset: 2,
+			content: panel,
+			enter: () => false,
+		});
+		if (wired) return html`${parts}`;
 		floatingSurface({
 			anchor: () => document.getElementById(anchorId),
 			open: () => open(),
 			onClose: () => setOpen(false),
 			placement: "bottom-start",
 			offset: 2,
-			content: () => renderPanel(registered, contentId),
+			content: panel,
 			onOpened: (panel) => {
 				unwire = wireMenu(panel, { onCloseAll: () => setOpen(false) });
 				panel.focus({ preventScroll: true });
@@ -213,6 +241,7 @@ export type {
 function renderPanel(
 	registered: RegisteredContent,
 	contentId: string,
+	rows: MenuRows,
 ): TemplateResult {
 	return html`<div
 		data-slot="context-menu-content"
@@ -220,6 +249,8 @@ function renderPanel(
 		role="menu"
 		aria-orientation="vertical"
 		tabindex="-1"
+		data-state="${rows.live ? "open" : undefined}"
+		@keydown="${rows.onKeyDown}"
 		class="${cn(contextMenuClasses.panel, read(registered.class))}"
 	>${registered.body}</div>`;
 }

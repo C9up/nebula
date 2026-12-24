@@ -16,7 +16,7 @@ import {
 	untrack,
 } from "@c9up/aurora";
 import { uid } from "../lib/id.js";
-import type { Placement } from "./floating.js";
+import type { Placement, Rect } from "./floating.js";
 import {
 	insideOpenLayers,
 	layerSurface,
@@ -206,7 +206,7 @@ function panelRows(
 					isOpen(true);
 					const release = insideOpenLayers(id);
 					const remove = showBeside(shared.layers, {
-						anchorId: triggerId,
+						anchor: triggerId,
 						panelId: id,
 						// Beside its parent, overlapping it slightly: the pointer
 						// crosses no gap on its way in.
@@ -259,7 +259,10 @@ function panelRows(
 }
 
 export interface MenuSurfaceOptions {
-	triggerId: string;
+	/** The button that opens it, if one does. */
+	triggerId: string | null;
+	/** What the panel lies beside, instead of that button. */
+	anchor?: () => string | Rect;
 	panelId: string;
 	open: () => boolean;
 	onClose: () => void;
@@ -281,7 +284,7 @@ export interface MenuSurface {
 	}): boolean;
 }
 
-/** The root panel of a menu opened from a button. */
+/** The root panel of a menu. */
 export function menuSurface(options: MenuSurfaceOptions): MenuSurface {
 	const { layers } = platform();
 	if (layers === null) return { rows: INERT, wire: () => false };
@@ -291,14 +294,14 @@ export function menuSurface(options: MenuSurfaceOptions): MenuSurface {
 		rows,
 		wire: ({ placement, offset, content, enter }) =>
 			layerSurface({
-				anchor: () => triggerId,
+				anchor: options.anchor ?? (() => triggerId ?? panelId),
 				triggerId,
 				panelId,
 				open: options.open,
 				onClose: options.onClose,
 				placement,
 				offset,
-				matchWidth: true,
+				matchWidth: triggerId !== null,
 				scrolls: true,
 				content,
 				onShown() {

@@ -257,6 +257,7 @@ export const Drawer = component<DrawerProps>((props) => {
 			);
 		}
 		modalSurface({
+			layer: { panelId, triggerId },
 			open: () => state.current(),
 			onClose: () => state.set(false),
 			panel: (root) => root.querySelector(`#${CSS.escape(panelId)}`),

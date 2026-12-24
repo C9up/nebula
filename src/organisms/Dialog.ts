@@ -56,6 +56,7 @@ import { uid } from "../lib/id.js";
 import { zoomInOut } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
+import { clippedPanel } from "../primitives/layerSurface.js";
 import { modalSurface } from "../primitives/modalSurface.js";
 import { portalOnMount } from "../primitives/portal.js";
 
@@ -152,6 +153,7 @@ export const Dialog = component<DialogProps>((props) => {
 			);
 		}
 		modalSurface({
+			layer: { panelId, triggerId },
 			open: () => state.current(),
 			onClose: () => state.set(false),
 			panel: (root) => root.querySelector(`#${CSS.escape(panelId)}`),
@@ -379,7 +381,7 @@ function renderSurface(
 			aria-labelledby="${ids.titleId}"
 			aria-describedby="${ids.descriptionId}"
 			tabindex="-1"
-			class="${cn(dialogPanelClasses, zoomInOut, read(registered.class))}"
+			class="${cn(dialogPanelClasses, clippedPanel(), zoomInOut, read(registered.class))}"
 		>${registered.body}${corner}</div>
 	</div>`;
 }

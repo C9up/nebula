@@ -327,10 +327,10 @@ A component that only needs its template runs in an app drawn by orbit as it is.
 import * as orbit from "@c9up/orbit";
 import { orbitPlatform, usePlatform } from "@c9up/nebula/primitives";
 
-usePlatform(orbitPlatform({ ...orbit, focus })); // `focus(id)`: orbit desktop's js/keyboard.ts
+usePlatform(orbitPlatform({ ...orbit, focus, focusIn })); // `focus(id)`: orbit desktop's js/keyboard.ts
 ```
 
-A browser needs none of this. If `nebula add` copied the components into your project, import these two from the copied `primitives/platform`, the one they read. `Tabs`, `DropdownMenu`, `Popover`, `Select`, `Checkbox`, `Switch`, `Input` and `Textarea` work this way so far; the other menus and overlays, and the rest, still read the DOM. `SelectItems` builds every option there, not only those in view.
+A browser needs none of this. If `nebula add` copied the components into your project, import these two from the copied `primitives/platform`, the one they read. `Tabs`, `DropdownMenu`, `ContextMenu`, `Dialog`, `AlertDialog`, `Sheet`, `Drawer`, `Popover`, `Select`, `Checkbox`, `Switch`, `Input` and `Textarea` work this way so far; `Menubar`, `Tooltip`, the other overlays and the rest still read the DOM. `SelectItems` builds every option there, not only those in view.
 
 ## Development
 

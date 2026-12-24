@@ -6,6 +6,7 @@
  */
 import {
 	effect,
+	html,
 	onMount,
 	signal,
 	type TemplateResult,
@@ -14,35 +15,49 @@ import {
 import { type Placement, type Rect, resolvePosition } from "./floating.js";
 import { type LayerPlace, type Layers, platform } from "./platform.js";
 
-/** The `id`s a press is inside of, for each open layer, oldest first. */
-const open: string[][] = [];
+interface OpenLayer {
+	/** The `id`s a press is inside of. */
+	readonly ids: string[];
+	/** It stays on a press outside, and so does what lies below it. */
+	readonly stays: boolean;
+}
+
+/** Oldest first. */
+const open: OpenLayer[] = [];
 
 /**
  * A panel opened from one of the open layers is part of them: a press in it
  * closes none of those below. Returns what ends that.
  */
 export function insideOpenLayers(panelId: string): () => void {
-	const below = [...open];
+	const below = open.map(({ ids }) => ids);
 	for (const ids of below) ids.push(panelId);
 	return () => {
 		for (const ids of below) ids.splice(ids.indexOf(panelId), 1);
 	};
 }
 
-/** Call `onPress` on a press outside of `ids` and of what opens above. */
+/**
+ * Call `onPress` on a press outside of the panel, of its trigger and of what
+ * opens above. Without `onPress` the layer stays, and holds those below.
+ */
 export function closeOutside(
 	layers: Layers,
 	panelId: string,
-	triggerId: string,
-	onPress: () => void,
+	triggerId: string | null,
+	onPress?: () => void,
 ): () => void {
 	const release = insideOpenLayers(panelId);
-	const ids = [triggerId, panelId];
-	open.push(ids);
-	const stop = layers.onPressOutside(ids, onPress);
+	const ids = triggerId === null ? [panelId] : [triggerId, panelId];
+	const layer: OpenLayer = { ids, stays: onPress === undefined };
+	open.push(layer);
+	const stop = layers.onPressOutside(ids, () => {
+		if (!open.slice(open.indexOf(layer)).some(({ stays }) => stays))
+			onPress?.();
+	});
 	return () => {
 		stop();
-		open.splice(open.indexOf(ids), 1);
+		open.splice(open.indexOf(layer), 1);
 		release();
 	};
 }
@@ -61,7 +76,8 @@ export function slidUnderMouse(event: unknown): boolean {
 }
 
 export interface BesideOptions {
-	anchorId: string;
+	/** The `id` of what the panel lies beside, or a place in the window. */
+	anchor: string | Rect;
 	panelId: string;
 	placement: Placement;
 	offset: number;
@@ -78,12 +94,15 @@ export interface BesideOptions {
 /** Show a panel beside an element, and keep it there; returns what hides it. */
 export function showBeside(layers: Layers, options: BesideOptions): () => void {
 	const at = signal<LayerPlace | null>(null);
-	const anchor = signal<Rect | null>(null);
+	const { anchor: given } = options;
+	const anchor = signal<Rect | null>(typeof given === "string" ? null : given);
 	const panel = signal<Rect | null>(null);
 	const hide = layers.open(options.content, { at: () => at() });
 	let shown = false;
 	const stops = [
-		layers.watchBox(options.anchorId, (box) => void anchor(box)),
+		typeof given === "string"
+			? layers.watchBox(given, (box) => void anchor(box))
+			: () => {},
 		layers.watchBox(options.panelId, (box) => {
 			panel(box);
 			if (box === null || shown) return;
@@ -112,11 +131,14 @@ export function showBeside(layers: Layers, options: BesideOptions): () => void {
 	};
 }
 
-export interface LayerSurfaceOptions extends Omit<BesideOptions, "anchorId"> {
-	/** The `id` of what the panel lies beside, read on each open. */
-	anchor: () => string;
-	/** What the focus goes back to, and a press on which is no press outside. */
-	triggerId: string;
+export interface LayerSurfaceOptions extends Omit<BesideOptions, "anchor"> {
+	/** Read on each open. */
+	anchor: () => string | Rect;
+	/**
+	 * What the focus goes back to, and a press on which is no press outside.
+	 * Without one the platform gives it back to what had it.
+	 */
+	triggerId: string | null;
 	open: () => boolean;
 	onClose: () => void;
 	onClosed?: () => void;
@@ -141,16 +163,80 @@ export function layerSurface(options: LayerSurfaceOptions): boolean {
 		);
 		const remove = showBeside(layers, {
 			...options,
-			anchorId: options.anchor(),
+			anchor: options.anchor(),
 		});
 		return () => {
 			options.onClosed?.();
 			release();
 			remove();
-			if (!left) platform().focus(options.triggerId);
+			if (!left && options.triggerId !== null)
+				platform().focus(options.triggerId);
 		};
 	});
 	return true;
+}
+
+export interface ModalLayerOptions {
+	/** What the focus stays in, and a press outside of which closes. */
+	panelId: string;
+	triggerId: string;
+	/** Where the focus goes first, instead of the first thing that takes it. */
+	initialId?: string;
+}
+
+/**
+ * `modalSurface` without a DOM. The panel's `aria-modal` is what keeps the
+ * keyboard and a screen reader in it. Call from a component's setup.
+ */
+export function modalLayer(
+	{ panelId, triggerId, initialId }: ModalLayerOptions,
+	options: {
+		open: () => boolean;
+		onClose: (reason: "escape" | "outside-pointer") => void;
+		content: () => TemplateResult;
+		dismissOnOutside?: boolean;
+		dismissOnEscape?: boolean;
+	},
+): boolean {
+	const { layers } = platform();
+	if (layers === null) return false;
+	const onKeyDown = (event: KeyboardEvent) => {
+		if (event.key !== "Escape" || options.dismissOnEscape === false) return;
+		event.preventDefault();
+		event.stopPropagation();
+		options.onClose("escape");
+	};
+	followOpen(options.open, () => {
+		const release = closeOutside(
+			layers,
+			panelId,
+			null,
+			options.dismissOnOutside === false
+				? undefined
+				: () => options.onClose("outside-pointer"),
+		);
+		const remove = layers.open(
+			() =>
+				html`<div class="fixed inset-0" @keydown="${onKeyDown}">${options.content()}</div>`,
+			{},
+		);
+		if (initialId === undefined) layers.focusIn(panelId);
+		else platform().focus(initialId);
+		return () => {
+			release();
+			remove();
+			platform().focus(triggerId);
+		};
+	});
+	return true;
+}
+
+/**
+ * A panel's own class where there is no DOM: orbit rounds a box's corners all
+ * alike or not at all, so a footer rounded at the bottom is cut by its panel.
+ */
+export function clippedPanel(): string {
+	return platform().layers === null ? "" : "overflow-hidden";
 }
 
 /** Run `show` each time `open` turns true, and what it returned when it ends. */

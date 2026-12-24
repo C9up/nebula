@@ -35,11 +35,14 @@ import {
 	dismissable,
 } from "./dismissable.js";
 import { type FocusTrap, focusTrap } from "./focusTrap.js";
+import { type ModalLayerOptions, modalLayer } from "./layerSurface.js";
 import { type Portal, portal } from "./portal.js";
 import { onExitFinished } from "./presence.js";
 import { lockScroll } from "./scrollLock.js";
 
 export interface ModalSurfaceOptions {
+	/** The same by `id`, for a platform without a DOM. */
+	layer?: ModalLayerOptions;
 	open: () => boolean;
 	onClose: (reason: DismissReason) => void;
 	/** The whole overlay: backdrop and panel. */
@@ -92,6 +95,7 @@ interface Live {
 }
 
 export function modalSurface(options: ModalSurfaceOptions): void {
+	if (options.layer && modalLayer(options.layer, options)) return;
 	let live: Live | null = null;
 
 	function arm(host: HTMLElement, panel: HTMLElement): Armed {

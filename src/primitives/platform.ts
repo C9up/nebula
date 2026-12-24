@@ -8,7 +8,7 @@
  *
  *     import * as orbit from "@c9up/orbit";
  *     import { orbitPlatform, usePlatform } from "@c9up/nebula/primitives";
- *     usePlatform(orbitPlatform({ ...orbit, focus }));
+ *     usePlatform(orbitPlatform({ ...orbit, focus, focusIn }));
  *
  * Elements are named by their `id`, the one thing both sides have.
  */
@@ -39,10 +39,13 @@ export interface LayerPlace {
 }
 
 export interface Layers {
-	/** Show `content` above the app; `at` is null while its place is unknown. */
+	/**
+	 * Show `content` above the app; `at` is null while its place is unknown.
+	 * Without `at` it covers the window.
+	 */
 	open(
 		content: () => TemplateResult,
-		options: { at: () => LayerPlace | null },
+		options: { at?: () => LayerPlace | null },
 	): () => void;
 	/** Tell where an element is, now and each time it moves. */
 	watchBox(id: string, listener: (box: Rect | null) => void): () => void;
@@ -50,6 +53,8 @@ export interface Layers {
 	onPressOutside(ids: readonly string[], listener: () => void): () => void;
 	/** The window's size (reactive). */
 	windowSize(): Viewport;
+	/** Give the keyboard to the first thing in an element that takes it. */
+	focusIn(id: string): void;
 	/** The text an element shows. */
 	textOf(id: string): string;
 }
@@ -114,6 +119,7 @@ export function orbitPlatform(orbit: OrbitParts): Platform {
 			onPressOutside: orbit.onPressOutside,
 			windowSize: orbit.windowSize,
 			textOf: orbit.textOf,
+			focusIn: orbit.focusIn,
 		},
 	};
 }

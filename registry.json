@@ -80,7 +80,9 @@
         "primitives/floating.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
         "primitives/modalSurface.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts",
         "primitives/scrollLock.ts"
@@ -512,7 +514,9 @@
         "primitives/floating.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
         "primitives/modalSurface.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts",
         "primitives/scrollLock.ts"
@@ -760,7 +764,9 @@
         "primitives/floating.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
         "primitives/modalSurface.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts",
         "primitives/scrollLock.ts"
@@ -823,7 +829,9 @@
         "primitives/floating.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
         "primitives/modalSurface.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts",
         "primitives/scrollLock.ts"
@@ -1392,10 +1400,14 @@
       "title": "modalSurface",
       "layer": "primitives",
       "files": [
+        "primitives/direction.ts",
         "primitives/dismissable.ts",
+        "primitives/floating.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
         "primitives/modalSurface.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts",
         "primitives/scrollLock.ts"
@@ -1891,7 +1903,9 @@
         "primitives/floating.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
         "primitives/modalSurface.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts",
         "primitives/scrollLock.ts"

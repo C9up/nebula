@@ -44,6 +44,7 @@ import { uid } from "../lib/id.js";
 import { zoomInOut } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
+import { clippedPanel } from "../primitives/layerSurface.js";
 import { modalSurface } from "../primitives/modalSurface.js";
 import { portalOnMount } from "../primitives/portal.js";
 import { dialogBackdropClasses } from "./Dialog.js";
@@ -140,6 +141,7 @@ export const AlertDialog = component<AlertDialogProps>((props) => {
 			);
 		}
 		modalSurface({
+			layer: { panelId, triggerId, initialId: cancelId },
 			open: () => state.current(),
 			// Escape cancels rather than confirms: the keyboard spelling of the
 			// safe way out.
@@ -366,7 +368,7 @@ function renderSurface(
 			aria-labelledby="${ids.titleId}"
 			aria-describedby="${ids.descriptionId}"
 			tabindex="-1"
-			class="${cn(panelClasses, zoomInOut, read(registered.class))}"
+			class="${cn(panelClasses, clippedPanel(), zoomInOut, read(registered.class))}"
 		>${registered.body}</div>
 	</div>`;
 }

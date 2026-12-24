@@ -146,7 +146,7 @@ export const Popover = component<PopoverProps>((props) => {
 			offset: registered.sideOffset,
 			alignOffset: registered.alignOffset,
 			content: panel,
-			onShown: () => platform().focus(contentId),
+			onShown: () => platform().layers?.focusIn(contentId),
 		});
 		if (wired) return html`${parts}`;
 		floatingSurface({

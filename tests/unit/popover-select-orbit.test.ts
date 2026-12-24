@@ -79,11 +79,11 @@ describe("Popover without a DOM", () => {
 		});
 	const panel = () => document.querySelector("[data-slot=popover-content]");
 
-	it("takes the focus, and gives it back on Escape", () => {
+	it("puts the focus in its first field, and gives it back on Escape", () => {
 		show(popover());
 		const trigger = get("[data-slot=popover-trigger]");
 		trigger.click();
-		expect(focused()).toBe(panel());
+		expect(focused()).toBe(get("[data-slot=popover-content] input"));
 		expect(orbit.places()[0]).toMatchObject({ x: expect.any(Number) });
 		expect(orbit.places()[0]).not.toHaveProperty("maxHeight");
 		type("Escape");

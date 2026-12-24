@@ -16,6 +16,7 @@ export interface PlayedOrbit extends OrbitParts {
 
 export function playOrbit(): PlayedOrbit {
 	const open: Array<() => LayerPlace | null> = [];
+	const byId = (id: string) => document.getElementById(id);
 	const outside = new Set<(target: Element) => void>();
 	const boxOf: OrbitParts["boxOf"] = (id) => {
 		const element = document.getElementById(id);
@@ -25,8 +26,14 @@ export function playOrbit(): PlayedOrbit {
 	};
 	return {
 		boxOf,
-		focus: (id) => document.getElementById(id)?.focus(),
-		overlay(content, { at }) {
+		focus: (id) => byId(id)?.focus(),
+		focusIn(id) {
+			const first = byId(id)?.querySelector<HTMLElement>(
+				"input:not([type=hidden]), button",
+			);
+			(first ?? byId(id))?.focus();
+		},
+		overlay(content, { at = () => null }) {
 			// First, as orbit: what the content opens lies above it.
 			open.push(at);
 			const mounted = portal(content());
