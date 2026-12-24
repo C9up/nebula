@@ -68,8 +68,8 @@ export interface MenuRows {
 		triggerId: string,
 		panel: (rows: MenuRows) => TemplateResult,
 	): Submenu;
-	/** The panel's `@keydown`. */
-	onKeyDown(event: KeyboardEvent): void;
+	/** The panel's `@keydown`; whether a submenu opened or closed on it. */
+	onKeyDown(event: KeyboardEvent): boolean;
 	focusFirst(): void;
 	/** Close the submenu open from this panel. */
 	closeSubmenu(): void;
@@ -94,7 +94,7 @@ const INERT: MenuRows = {
 		open: nothing,
 		close: nothing,
 	}),
-	onKeyDown: nothing,
+	onKeyDown: () => false,
 	focusFirst: nothing,
 	closeSubmenu: nothing,
 };
@@ -240,11 +240,14 @@ function panelRows(
 			} else if (event.key === "ArrowRight" && submenu) {
 				event.preventDefault();
 				openSubmenu(submenu);
+				return true;
 			} else if (event.key === "ArrowLeft" && closeSelf) {
 				event.preventDefault();
 				closeSelf();
+				return true;
 			} else if (seek.handleKey(event)) event.preventDefault();
 			else keys.onKeyDown(event);
+			return false;
 		},
 		focusFirst() {
 			const first = keys.shown()[0];
@@ -266,6 +269,8 @@ export interface MenuSurfaceOptions {
 	panelId: string;
 	open: () => boolean;
 	onClose: () => void;
+	/** Whether the focus goes back to the button (default) as it closes. */
+	returns?: () => boolean;
 }
 
 export interface MenuSurface {
@@ -278,6 +283,9 @@ export interface MenuSurface {
 	wire(options: {
 		placement: Placement;
 		offset: number;
+		alignOffset?: number;
+		/** As wide as the button (default). */
+		matchWidth?: boolean;
 		content: () => TemplateResult;
 		/** Whether this opening lands on the first row. */
 		enter: () => boolean;
@@ -292,16 +300,18 @@ export function menuSurface(options: MenuSurfaceOptions): MenuSurface {
 	const rows = panelRows(panelId, { layers, closeAll: options.onClose });
 	return {
 		rows,
-		wire: ({ placement, offset, content, enter }) =>
+		wire: ({ placement, offset, alignOffset, matchWidth, content, enter }) =>
 			layerSurface({
 				anchor: options.anchor ?? (() => triggerId ?? panelId),
 				triggerId,
 				panelId,
+				returnTo: () => (options.returns?.() === false ? null : triggerId),
 				open: options.open,
 				onClose: options.onClose,
 				placement,
 				offset,
-				matchWidth: triggerId !== null,
+				alignOffset,
+				matchWidth: matchWidth ?? triggerId !== null,
 				scrolls: true,
 				content,
 				onShown() {

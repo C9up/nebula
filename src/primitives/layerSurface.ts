@@ -139,6 +139,8 @@ export interface LayerSurfaceOptions extends Omit<BesideOptions, "anchor"> {
 	 * Without one the platform gives it back to what had it.
 	 */
 	triggerId: string | null;
+	/** What the focus goes back to instead, read on each close; null: nothing. */
+	returnTo?: () => string | null;
 	open: () => boolean;
 	onClose: () => void;
 	onClosed?: () => void;
@@ -169,8 +171,8 @@ export function layerSurface(options: LayerSurfaceOptions): boolean {
 			options.onClosed?.();
 			release();
 			remove();
-			if (!left && options.triggerId !== null)
-				platform().focus(options.triggerId);
+			const to = options.returnTo ? options.returnTo() : options.triggerId;
+			if (!left && to !== null) platform().focus(to);
 		};
 	});
 	return true;

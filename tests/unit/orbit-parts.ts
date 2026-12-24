@@ -10,6 +10,8 @@ import { portal } from "../../src/primitives/portal.js";
 export interface PlayedOrbit extends OrbitParts {
 	/** Where the layers open now are, oldest first. */
 	places(): Array<LayerPlace | null>;
+	/** The rows a list was scrolled to. */
+	readonly revealed: string[];
 	/** A mouse button goes down on this element. */
 	pressOn(target: Element): void;
 }
@@ -17,6 +19,7 @@ export interface PlayedOrbit extends OrbitParts {
 export function playOrbit(): PlayedOrbit {
 	const open: Array<() => LayerPlace | null> = [];
 	const byId = (id: string) => document.getElementById(id);
+	const revealed: string[] = [];
 	const outside = new Set<(target: Element) => void>();
 	const boxOf: OrbitParts["boxOf"] = (id) => {
 		const element = document.getElementById(id);
@@ -58,6 +61,8 @@ export function playOrbit(): PlayedOrbit {
 		},
 		windowSize: () => ({ width: 800, height: 600 }),
 		textOf: (id) => document.getElementById(id)?.textContent ?? "",
+		reveal: (id) => void revealed.push(id),
+		revealed,
 		places: () => open.map((at) => at()),
 		pressOn(target) {
 			for (const on of [...outside]) on(target);

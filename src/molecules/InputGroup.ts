@@ -23,6 +23,7 @@ export const inputGroupControlClasses =
 	"flex-1 rounded-none border-0 bg-transparent shadow-none ring-0 focus-visible:ring-0 disabled:bg-transparent aria-invalid:ring-0 dark:bg-transparent dark:disabled:bg-transparent";
 
 export interface InputGroupProps {
+	id?: string;
 	children?: Slot;
 	invalid?: Reactive<boolean>;
 	disabled?: Reactive<boolean>;
@@ -49,6 +50,7 @@ export interface InputGroupProps {
 export const InputGroup = component<InputGroupProps>(
 	(props) => html`<div
 		data-slot="input-group"
+		id="${props.id}"
 		role="group"
 		data-disabled="${() => (read(props.disabled) === true ? "true" : undefined)}"
 		aria-invalid="${() => (read(props.invalid) === true ? "true" : undefined)}"

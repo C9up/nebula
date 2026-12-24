@@ -37,6 +37,8 @@ import { type Reactive, read } from "../lib/props.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { menubarClasses, wireMenu } from "../primitives/menu.js";
 import { createMenuParts, type MenuOwner } from "../primitives/menuParts.js";
+import { MenuRowsContext, menuSurface } from "../primitives/menuRows.js";
+import { platform } from "../primitives/platform.js";
 
 /**
  * nova's trigger, plus two additions of ours. `focus-visible:bg-muted`: nova
@@ -55,15 +57,21 @@ interface MenuRegistration {
 }
 
 interface MenubarApi extends MenuOwner {
-	readonly contentId: string;
+	/** The `id` of the open panel of the menu with this trigger. */
+	panelId(triggerId: string): string;
 	/** Claim the next index. Registration order is the order arrows walk. */
 	claim(triggerId: string): number;
 	describe(index: number, patch: Partial<MenuRegistration>): void;
+	menuAt(index: number): MenuRegistration | undefined;
 	readonly openIndex: () => number;
 	/** The one trigger Tab lands on: the bar is one stop, as Radix's roving group. */
 	readonly tabStop: () => number;
 	setTabStop(index: number): void;
 	openAt(index: number, withKeyboard: boolean): void;
+	/** Open the menu `delta` further than the open one. */
+	move(delta: number): void;
+	/** Whether this opening lands on the first item; asked once per opening. */
+	entersItems(): boolean;
 	close(): void;
 	focusTrigger(index: number): void;
 }
@@ -101,12 +109,18 @@ export const Menubar = component<MenubarProps>((props) => {
 		openIndex(index);
 	}
 
+	function entersItems(): boolean {
+		const enter = focusFirstOnOpen;
+		focusFirstOnOpen = false;
+		return enter;
+	}
+
 	function focusTrigger(index: number): void {
 		const count = menus.length;
 		if (count === 0) return;
 		const entry = menus[(index + count) % count];
 		if (entry === undefined) return;
-		document.getElementById(entry.triggerId)?.focus({ preventScroll: true });
+		platform().focus(entry.triggerId);
 	}
 
 	function move(delta: number): void {
@@ -132,7 +146,8 @@ export const Menubar = component<MenubarProps>((props) => {
 	}
 
 	provide<MenubarApi>(MenubarContext, {
-		contentId,
+		panelId: (triggerId) =>
+			platform().layers === null ? contentId : `${triggerId}-panel`,
 		claim(triggerId) {
 			menus.push({
 				triggerId,
@@ -147,10 +162,13 @@ export const Menubar = component<MenubarProps>((props) => {
 			if (entry === undefined) return;
 			Object.assign(entry, patch);
 		},
+		menuAt: (index) => menus[index],
 		openIndex: () => openIndex(),
 		tabStop: () => tabStop(),
 		setTabStop: (index) => tabStop(index),
 		openAt,
+		move,
+		entersItems,
 		close,
 		focusTrigger,
 		closeAll: close,
@@ -158,41 +176,42 @@ export const Menubar = component<MenubarProps>((props) => {
 
 	const parts = props.children?.();
 
-	floatingSurface({
-		anchor: () => {
-			const entry = menus[openIndex()];
-			return entry === undefined
-				? null
-				: document.getElementById(entry.triggerId);
-		},
-		open: () => openIndex() !== -1,
-		onClose: close,
-		placement: "bottom-start",
-		offset: 8,
-		// nova's `alignOffset = -4`: the panel starts 4px left of its trigger,
-		// lining its items' text up with the trigger's label.
-		alignOffset: -4,
-		content: () => renderPanel(menus[openIndex()], contentId),
-		onOpened: (panel) => {
-			const enterItems = focusFirstOnOpen;
-			focusFirstOnOpen = false;
-			unwire = wireMenu(panel, {
-				onCloseAll: close,
-				autoFocusFirst: enterItems,
-			});
-			// Only when no item took focus. Focusing the panel unconditionally
-			// steals focus back from the item `autoFocusFirst` just landed on, and
-			// opening a menu with the keyboard would never reach its first entry.
-			if (!enterItems) panel.focus({ preventScroll: true });
-			// Left/right walk the bar from inside the open panel. Added after
-			// `wireMenu`, so it runs second and skips a key `wireMenu` used.
-			panel.addEventListener("keydown", onPanelKeyDown);
-		},
-		onClosed: () => {
-			unwire?.();
-			unwire = null;
-		},
-	});
+	// Without a DOM each menu shows its own panel (`MenubarMenu`).
+	if (platform().layers === null)
+		floatingSurface({
+			anchor: () => {
+				const entry = menus[openIndex()];
+				return entry === undefined
+					? null
+					: document.getElementById(entry.triggerId);
+			},
+			open: () => openIndex() !== -1,
+			onClose: close,
+			placement: "bottom-start",
+			offset: 8,
+			// nova's `alignOffset = -4`: the panel starts 4px left of its trigger,
+			// lining its items' text up with the trigger's label.
+			alignOffset: -4,
+			content: () => renderPanel(menus[openIndex()], contentId),
+			onOpened: (panel) => {
+				const enterItems = entersItems();
+				unwire = wireMenu(panel, {
+					onCloseAll: close,
+					autoFocusFirst: enterItems,
+				});
+				// Only when no item took focus. Focusing the panel unconditionally
+				// steals focus back from the item `autoFocusFirst` just landed on, and
+				// opening a menu with the keyboard would never reach its first entry.
+				if (!enterItems) panel.focus({ preventScroll: true });
+				// Left/right walk the bar from inside the open panel. Added after
+				// `wireMenu`, so it runs second and skips a key `wireMenu` used.
+				panel.addEventListener("keydown", onPanelKeyDown);
+			},
+			onClosed: () => {
+				unwire?.();
+				unwire = null;
+			},
+		});
 
 	return html`<div
 		data-slot="menubar"
@@ -223,7 +242,35 @@ export const MenubarMenu = component<MenubarMenuProps>((props) => {
 
 	provide<MenubarMenuApi>(MenubarMenuContext, { index, triggerId });
 
-	return html`${props.children?.()}`;
+	const panelId = bar.panelId(triggerId);
+	const surface = menuSurface({
+		triggerId,
+		panelId,
+		open: () => bar.openIndex() === index,
+		onClose: bar.close,
+		// Not when the bar moved on to another menu.
+		returns: () => bar.openIndex() === -1,
+	});
+	const { rows } = surface;
+	provide(MenuRowsContext, rows);
+	const parts = props.children?.();
+	// Left and right walk the bar with the keys the rows have no use for.
+	const onKeyDown = (event: KeyboardEvent) => {
+		if (rows.onKeyDown(event)) return;
+		if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+		event.preventDefault();
+		bar.move(event.key === "ArrowRight" ? 1 : -1);
+	};
+	surface.wire({
+		placement: "bottom-start",
+		offset: 8,
+		alignOffset: -4,
+		matchWidth: false,
+		content: () => renderPanel(bar.menuAt(index), panelId, onKeyDown),
+		enter: bar.entersItems,
+	});
+
+	return html`${parts}`;
 });
 
 export interface MenubarTriggerProps {
@@ -264,7 +311,7 @@ export const MenubarTrigger = component<MenubarTriggerProps>((props) => {
 		role="menuitem"
 		aria-haspopup="menu"
 		aria-expanded="${() => (open() ? "true" : "false")}"
-		aria-controls="${() => (open() ? bar.contentId : undefined)}"
+		aria-controls="${() => (open() ? bar.panelId(menu.triggerId) : undefined)}"
 		data-state="${() => (open() ? "open" : "closed")}"
 		tabindex="${() => (bar.tabStop() === menu.index ? "0" : "-1")}"
 		?disabled="${props.disabled === true}"
@@ -328,6 +375,7 @@ export type {
 function renderPanel(
 	entry: MenuRegistration | undefined,
 	contentId: string,
+	onKeyDown?: (event: KeyboardEvent) => void,
 ): TemplateResult {
 	return html`<div
 		data-slot="menubar-content"
@@ -336,6 +384,8 @@ function renderPanel(
 		aria-labelledby="${entry?.triggerId}"
 		aria-orientation="vertical"
 		tabindex="-1"
+		data-state="${onKeyDown === undefined ? undefined : "open"}"
+		@keydown="${onKeyDown}"
 		class="${cn(menubarClasses.panel, read(entry?.panelClass))}"
 	>${entry?.body}</div>`;
 }

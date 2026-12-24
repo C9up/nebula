@@ -23,6 +23,7 @@ import { component, html, signal } from "@c9up/aurora";
 import { buttonVariants } from "../atoms/Button.js";
 import type { Child } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
+import { fieldValue } from "../lib/events.js";
 import {
 	ChevronDownIcon,
 	ChevronLeftIcon,
@@ -521,15 +522,14 @@ export const Calendar = component<CalendarProps>((props) => {
 				class="absolute inset-0 bg-popover opacity-0"
 				.value="${() => String(current())}"
 				@change="${(event: Event) => {
-					const target = event.target;
-					if (target instanceof HTMLSelectElement) onPick(Number(target.value));
+					onPick(Number(fieldValue(event)));
 				}}"
 			>${options.map(
 				(option) =>
 					html`<option value="${String(option.value)}" ?disabled="${option.disabled}">${option.text}</option>`,
 			)}</select><span
 				aria-hidden="true"
-				class="flex h-6 items-center gap-1 rounded-(--cell-radius) pr-1 pl-1.5 text-sm font-medium select-none [&>svg]:size-3.5 [&>svg]:text-muted-foreground"
+				class="pointer-events-none flex h-6 items-center gap-1 rounded-(--cell-radius) pr-1 pl-1.5 text-sm font-medium select-none [&>svg]:size-3.5 [&>svg]:text-muted-foreground"
 			>${() => options.find((option) => option.value === current())?.text}${ChevronDownIcon({ class: "size-4" })}</span></span>`;
 	}
 

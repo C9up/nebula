@@ -53,6 +53,8 @@ export interface Layers {
 	onPressOutside(ids: readonly string[], listener: () => void): () => void;
 	/** The window's size (reactive). */
 	windowSize(): Viewport;
+	/** Scroll the list around an element to it, when it does not show whole. */
+	reveal(id: string): void;
 	/** Give the keyboard to the first thing in an element that takes it. */
 	focusIn(id: string): void;
 	/** The text an element shows. */
@@ -119,6 +121,7 @@ export function orbitPlatform(orbit: OrbitParts): Platform {
 			onPressOutside: orbit.onPressOutside,
 			windowSize: orbit.windowSize,
 			textOf: orbit.textOf,
+			reveal: orbit.reveal,
 			focusIn: orbit.focusIn,
 		},
 	};

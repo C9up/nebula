@@ -234,6 +234,27 @@ describe("nebula > ComboboxItems", () => {
 		).toBe(0);
 	});
 
+	it("still filters once it was closed", async () => {
+		const options = countries(150).map(({ code, name }) => ({
+			value: code,
+			label: name,
+		}));
+		view = mount(Combobox({ options }));
+		const field = view.host.querySelector("input");
+		if (field === null) throw new Error("no field");
+		const shown = () =>
+			document.querySelectorAll("[data-slot=combobox-content] [role=option]")
+				.length;
+		for (const expected of [11, 11]) {
+			field.value = "country 14";
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+			await tick();
+			expect(shown()).toBe(expected);
+			field.dispatchEvent(press("Escape"));
+			await tick();
+		}
+	});
+
 	it("builds the shorthand's list this way past 100 options", async () => {
 		const many: ComboboxOption[] = countries(500).map((country) => ({
 			value: country.code,

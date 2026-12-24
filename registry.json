@@ -266,6 +266,7 @@
       "files": [
         "lib/children.ts",
         "lib/cn.ts",
+        "lib/events.ts",
         "lib/icons.ts",
         "lib/id.ts",
         "lib/props.ts",
@@ -470,6 +471,7 @@
       "files": [
         "lib/children.ts",
         "lib/cn.ts",
+        "lib/events.ts",
         "lib/icons.ts",
         "lib/id.ts",
         "lib/motion.ts",
@@ -482,6 +484,8 @@
         "primitives/floatingSurface.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts",
         "primitives/virtualList.ts"

@@ -55,6 +55,7 @@ import { buttonVariants } from "../atoms/Button.js";
 import { inputClasses } from "../atoms/Input.js";
 import { type Child, type Parts, type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
+import { fieldValue } from "../lib/events.js";
 import { CheckIcon, ChevronDownIcon, XIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { slideInFromSide, zoomInOut } from "../lib/motion.js";
@@ -69,7 +70,8 @@ import { controllable } from "../primitives/controllable.js";
 import { isRightToLeft } from "../primitives/direction.js";
 import type { Align, Placement, Side } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
-import { focusSilently } from "../primitives/focusable.js";
+import { layerSurface, slidUnderMouse } from "../primitives/layerSurface.js";
+import { platform } from "../primitives/platform.js";
 import {
 	stickyFlowMargin,
 	type VirtualList,
@@ -185,6 +187,9 @@ interface ComboboxApi {
 	readonly inputInsidePopup: () => boolean;
 	/** The chips container takes the anchor; returns its id. */
 	claimChipsAnchor(): string;
+	/** The id of the group around the input, which the popup lies beside. */
+	readonly groupId: string;
+	chipId(value: string): string;
 	readonly open: () => boolean;
 	readonly disabled: () => boolean;
 	readonly invalid: () => boolean;
@@ -205,6 +210,8 @@ interface ComboboxApi {
 	registerItem(item: RegisteredItem): void;
 	attachItem(value: string): () => void;
 	registerSource(source: ComboboxSource): () => void;
+	/** The labels of options no source holds yet. */
+	registerLabels(labelOf: (value: string) => string | undefined): void;
 	registerContent(content: RegisteredContent): void;
 	toggle(reason: OpenReason): void;
 	openWith(reason: OpenReason): void;
@@ -334,6 +341,7 @@ export const Combobox = component<ComboboxProps>((props) => {
 	const ownTriggerId = uid("combobox-trigger");
 	const listId = uid("combobox-list");
 	const popupId = uid("combobox-popup");
+	const groupId = uid("combobox-group");
 	let inputId = props.id ?? ownInputId;
 	let triggerIdProp: string | undefined;
 	let insidePopup = false;
@@ -342,6 +350,8 @@ export const Combobox = component<ComboboxProps>((props) => {
 	const registry = new Map<string, RegisteredItem>();
 	const attached = new Map<string, number>();
 	const sources = new Set<ComboboxSource>();
+	/** The latest first. */
+	const labels: Array<(value: string) => string | undefined> = [];
 	const revision = signal(0);
 	const bump = (): void => {
 		revision(untrack(() => revision()) + 1);
@@ -351,6 +361,8 @@ export const Combobox = component<ComboboxProps>((props) => {
 	/** The open popup, once it has rendered. */
 	let panel: HTMLElement | null = null;
 	let pendingOpen: OpenReason = "pointer";
+	/** Tab is closing the popup. */
+	let tabbing = false;
 
 	const open = signal(false);
 	const selection = selectionOf(props);
@@ -402,7 +414,13 @@ export const Combobox = component<ComboboxProps>((props) => {
 	}
 
 	function labelOf(value: string): string {
-		return find(value)?.label ?? value;
+		const found = find(value)?.label;
+		if (found !== undefined) return found;
+		for (const labelOf of labels) {
+			const label = labelOf(value);
+			if (label !== undefined) return label;
+		}
+		return value;
 	}
 
 	function inputValue(): string {
@@ -413,8 +431,38 @@ export const Combobox = component<ComboboxProps>((props) => {
 		return chosen === undefined ? "" : labelOf(chosen);
 	}
 
+	function itemId(value: string): string {
+		let id = itemIds.get(value);
+		if (id === undefined) {
+			id = uid("combobox-item");
+			itemIds.set(value, id);
+		}
+		return id;
+	}
+
+	/** `reachable` where there is no DOM, by where the items are laid out. */
+	function laidOut(): string[] {
+		const byId = new Map<string, readonly RegisteredItem[]>();
+		for (const value of attached.keys()) {
+			const item = registry.get(value);
+			if (item !== undefined && matches(item)) byId.set(itemId(value), [item]);
+		}
+		for (const source of sources) {
+			const kept = source.matches();
+			if (kept.length > 0) byId.set(source.id, kept);
+		}
+		const ids = [...byId.keys()];
+		const shown = platform().inOrder(ids);
+		// What the last key let back in is not laid out yet.
+		return (shown.length === ids.length ? shown : ids)
+			.flatMap((id) => byId.get(id) ?? [])
+			.filter((item) => !item.disabled)
+			.map((item) => item.value);
+	}
+
 	/** The items the highlight can land on, in the order the list shows them. */
 	function reachable(): string[] {
+		if (platform().layers !== null) return laidOut();
 		const root = panel;
 		if (root === null || !root.isConnected) return [];
 		const out: string[] = [];
@@ -446,6 +494,11 @@ export const Combobox = component<ComboboxProps>((props) => {
 	function highlight(value: string | undefined): void {
 		active(value);
 		if (value === undefined) return;
+		const { layers } = platform();
+		if (layers !== null) {
+			layers.reveal(itemId(value));
+			return;
+		}
 		if (sourceOf(value) !== undefined) {
 			// Every source that holds it: as the popup opens, the list built
 			// closed, outside the document, is still registered beside the one
@@ -466,7 +519,7 @@ export const Combobox = component<ComboboxProps>((props) => {
 	}
 
 	function focusInput(): void {
-		focusSilently(input());
+		platform().focus(inputId);
 	}
 
 	function triggerId(): string {
@@ -548,6 +601,8 @@ export const Combobox = component<ComboboxProps>((props) => {
 					? current.filter((entry) => entry !== value)
 					: [...current, value],
 			);
+			// Without a DOM, the press on the item took the focus.
+			if (platform().layers !== null) focusInput();
 			// Picking from a typed query starts the next search afresh; picking
 			// from the whole list leaves it open for the next pick.
 			if ((draft() ?? "").trim() === "") return;
@@ -558,7 +613,8 @@ export const Combobox = component<ComboboxProps>((props) => {
 		selection.set([value]);
 		draft(null);
 		close();
-		if (!insidePopup) focusInput();
+		// Without a DOM, `layerSurface` hands the focus back.
+		if (!insidePopup && platform().layers === null) focusInput();
 	}
 
 	function clear(): void {
@@ -575,9 +631,8 @@ export const Combobox = component<ComboboxProps>((props) => {
 	}
 
 	function onInput(event: Event): void {
-		const target = event.target;
-		if (!(target instanceof HTMLInputElement) || disabled()) return;
-		const text = target.value;
+		if (disabled()) return;
+		const text = fieldValue(event);
 		draft(text);
 		// Emptying the field drops a single choice, as Base UI's input does.
 		if (text === "" && !multiple && !insidePopup) selection.set(NONE);
@@ -586,9 +641,13 @@ export const Combobox = component<ComboboxProps>((props) => {
 			return;
 		}
 		// A new query starts the list from its top, where its first match is.
-		const list = document.getElementById(listId);
-		if (list !== null) list.scrollTop = 0;
-		highlight(props.autoHighlight === true ? reachable()[0] : undefined);
+		const { layers } = platform();
+		const [first] = props.autoHighlight || layers ? reachable() : [];
+		if (layers === null) {
+			const list = document.getElementById(listId);
+			if (list !== null) list.scrollTop = 0;
+		} else if (first !== undefined) layers.reveal(itemId(first));
+		highlight(props.autoHighlight === true ? first : undefined);
 	}
 
 	function onInputKeyDown(event: KeyboardEvent): void {
@@ -613,6 +672,20 @@ export const Combobox = component<ComboboxProps>((props) => {
 			}
 			event.preventDefault();
 			choose(current);
+			return;
+		}
+		if (platform().layers !== null && open()) {
+			if (event.key === "Escape") {
+				event.preventDefault();
+				event.stopPropagation();
+				close();
+			} else if (event.key === "Tab") {
+				// On to the next field, which the focus must not come back from.
+				tabbing = !insidePopup;
+				close();
+				tabbing = false;
+				if (insidePopup) event.preventDefault();
+			}
 			return;
 		}
 		// Open, Escape belongs to the popup's dismiss layer. Closed, it clears.
@@ -643,6 +716,8 @@ export const Combobox = component<ComboboxProps>((props) => {
 			chipsId ??= uid("combobox-chips");
 			return chipsId;
 		},
+		groupId,
+		chipId: (value) => `${itemId(value)}-chip`,
 		open: () => open(),
 		disabled,
 		invalid: () => read(props.invalid) === true,
@@ -669,14 +744,7 @@ export const Combobox = component<ComboboxProps>((props) => {
 			}
 			return false;
 		},
-		itemId(value) {
-			let id = itemIds.get(value);
-			if (id === undefined) {
-				id = uid("combobox-item");
-				itemIds.set(value, id);
-			}
-			return id;
-		},
+		itemId,
 		setActive: (value) => active(value),
 		registerItem(item) {
 			registry.set(item.value, item);
@@ -700,6 +768,9 @@ export const Combobox = component<ComboboxProps>((props) => {
 				bump();
 			};
 		},
+		registerLabels(labelOf) {
+			labels.unshift(labelOf);
+		},
 		registerContent(registered) {
 			content = registered;
 		},
@@ -720,58 +791,81 @@ export const Combobox = component<ComboboxProps>((props) => {
 
 	if (content !== undefined) {
 		const registered = content;
+		const panelTemplate = () => html`<div
+			data-slot="combobox-content"
+			id="${popupId}"
+			role="${insidePopup ? "dialog" : "presentation"}"
+			data-chips="${chipsId === undefined ? "false" : "true"}"
+			data-empty="${() => (emptyNow() ? "" : undefined)}"
+			class="${() => cn(contentClasses, read(registered.class))}"
+		>${registered.body}</div>`;
 		const placement: Placement =
 			registered.align === "center"
 				? registered.side
 				: `${registered.side}-${registered.align}`;
-		floatingSurface({
-			anchor,
+		const wired = layerSurface({
+			anchor: () => (insidePopup ? triggerId() : (chipsId ?? groupId)),
+			triggerId: insidePopup ? triggerId() : (chipsId ?? groupId),
+			returnTo: () => {
+				if (tabbing) return null;
+				return insidePopup ? triggerId() : inputId;
+			},
+			panelId: popupId,
 			open: () => open(),
 			onClose: close,
 			placement,
 			offset: registered.sideOffset,
 			matchWidth: true,
-			// Focus stays in the field, outside the popup, unless the field is
-			// inside the popup: then it moves there and comes back to the
-			// trigger on close.
-			autoFocus: insidePopup,
-			initialFocus: (element) => element.querySelector("input"),
-			// Tabbing away closes it, as Base UI's focus manager does.
-			outsideFocus: true,
-			content: () => html`<div
-				data-slot="combobox-content"
-				id="${popupId}"
-				role="${insidePopup ? "dialog" : "presentation"}"
-				data-chips="${chipsId === undefined ? "false" : "true"}"
-				data-empty="${() => (emptyNow() ? "" : undefined)}"
-				class="${() => cn(contentClasses, read(registered.class))}"
-			>${registered.body}</div>`,
-			onOpened: (element) => {
-				panel = element;
+			scrolls: true,
+			content: panelTemplate,
+			onShown() {
+				if (insidePopup) platform().focus(inputId);
 				highlightOnOpen(pendingOpen);
 			},
 		});
+		if (!wired)
+			floatingSurface({
+				anchor,
+				open: () => open(),
+				onClose: close,
+				placement,
+				offset: registered.sideOffset,
+				matchWidth: true,
+				// Focus stays in the field, outside the popup, unless the field is
+				// inside the popup: then it moves there and comes back to the
+				// trigger on close.
+				autoFocus: insidePopup,
+				initialFocus: (element) => element.querySelector("input"),
+				// Tabbing away closes it, as Base UI's focus manager does.
+				outsideFocus: true,
+				content: panelTemplate,
+				onOpened: (element) => {
+					panel = element;
+					highlightOnOpen(pendingOpen);
+				},
+			});
 
 		// Closed, the list is still built, outside the document, as Select's:
 		// items written in an accessor register, so the field can show the
 		// chosen one's label before the popup ever opened.
-		onMount(() => {
-			let unmountClosed: (() => void) | null = null;
-			const stop = effect(() => {
-				if (open()) {
+		if (!wired)
+			onMount(() => {
+				let unmountClosed: (() => void) | null = null;
+				const stop = effect(() => {
+					if (open()) {
+						unmountClosed?.();
+						unmountClosed = null;
+						return;
+					}
+					if (unmountClosed !== null) return;
+					const host = document.createElement("div");
+					unmountClosed = untrack(() => render(html`${registered.body}`, host));
+				});
+				return () => {
+					stop();
 					unmountClosed?.();
-					unmountClosed = null;
-					return;
-				}
-				if (unmountClosed !== null) return;
-				const host = document.createElement("div");
-				unmountClosed = untrack(() => render(html`${registered.body}`, host));
+				};
 			});
-			return () => {
-				stop();
-				unmountClosed?.();
-			};
-		});
 	}
 
 	function emptyNow(): boolean {
@@ -931,6 +1025,7 @@ export const ComboboxInput = component<ComboboxInputProps>((props) => {
 				})
 			: null;
 	return InputGroup({
+		id: platform().layers === null ? undefined : combobox.groupId,
 		class: () => cn("w-auto", read(props.class)),
 		children: html`${comboboxInputElement(combobox, {
 			id,
@@ -1265,11 +1360,25 @@ export const ComboboxItem = component<ComboboxItemProps>((props) => {
 				combobox.setActive(props.value);
 			}
 		}}"
-		@pointerleave="${() => {
+		@pointerleave="${(event: Event) => {
+			if (slidUnderMouse(event)) return;
 			if (combobox.active() === props.value) combobox.setActive(undefined);
 		}}"
+		@mouseenter="${underMouse(combobox, () => (disabled ? undefined : props.value))}"
 	>${slot(children)}${() => (chosen() ? checkIndicator() : null)}</div>`;
 });
+
+/** `pointermove` where there is none: undefined in a browser. */
+function underMouse(
+	combobox: ComboboxApi,
+	value: () => string | undefined,
+): ((event: Event) => void) | undefined {
+	if (platform().layers === null) return undefined;
+	return (event) => {
+		const over = value();
+		if (over !== undefined && !slidUnderMouse(event)) combobox.setActive(over);
+	};
+}
 
 export interface ComboboxGroupProps {
 	children?: Parts;
@@ -1413,11 +1522,32 @@ interface BuiltRow<T> {
  * caller's own type.
  */
 export function ComboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
-	return component(() => comboboxItems(props))();
+	const combobox = inject(ComboboxContext);
+	if (platform().layers !== null) {
+		// Nothing is mounted there before the popup opens.
+		let cache: { items: readonly T[]; labels: Map<string, T> } | undefined;
+		combobox.registerLabels((value) => {
+			const items = read(props.items);
+			if (cache?.items !== items) {
+				const labels = new Map(items.map((item) => [props.value(item), item]));
+				cache = { items, labels };
+			}
+			const item = cache.labels.get(value);
+			return item === undefined
+				? undefined
+				: (props.textValue?.(item) ?? value);
+		});
+	}
+	// Set up again on each mount: what a mount owns ends with it, and the
+	// popup mounts the same list each time it opens and closes.
+	const mounted = component(() => comboboxItems(props, combobox));
+	return html`${() => mounted()}`;
 }
 
-function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
-	const combobox = inject(ComboboxContext);
+function comboboxItems<T>(
+	props: ComboboxItemsProps<T>,
+	combobox: ComboboxApi,
+): TemplateResult {
 	const containerId = uid("combobox-items");
 	let container: HTMLElement | null = null;
 
@@ -1516,6 +1646,7 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 	const unregister = combobox.registerSource(source);
 
 	onMount(() => {
+		if (platform().layers !== null) return;
 		// The popup is portalled: the container may join the document a frame
 		// after it is built. Closed, it never does, and the list stays unattached.
 		const attach = (): boolean => {
@@ -1590,9 +1721,11 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 					combobox.setActive(value);
 				}
 			}}"
-			@pointerleave="${() => {
+			@pointerleave="${(event: Event) => {
+				if (slidUnderMouse(event)) return;
 				if (combobox.active() === item().value) combobox.setActive(undefined);
 			}}"
+			@mouseenter="${underMouse(combobox, () => (item().disabled ? undefined : item().value))}"
 		>${() => (props.render === undefined ? item().label : slot(props.render(option().data))())}${() =>
 			chosen() ? checkIndicator() : null}</div>`;
 	}
@@ -1623,6 +1756,36 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 	const spacer = (height: () => number) =>
 		html`<div aria-hidden="true" .style="${() => `height:${height()}px`}"></div>`;
 
+	const option = (row: () => ItemsRow<T>, index: () => number) => {
+		const initial = row();
+		if (initial.kind === "label") return null;
+		let last: ItemsOptionRow<T> = initial;
+		return renderOption(() => {
+			const now = row();
+			if (now.kind === "option") last = now;
+			return last;
+		}, index);
+	};
+	/** Every row, where no DOM says which are in view. */
+	const whole = () =>
+		each(
+			rows,
+			(row) => row.key,
+			(row) =>
+				option(row, () => rows().indexOf(row())) ??
+				html`<div data-slot="combobox-items-label" role="presentation" class="${labelClasses}">${() => {
+					const now = row();
+					return now.kind === "label" ? now.text : "";
+				}}</div>`,
+		);
+	if (platform().layers !== null)
+		return html`<div
+			data-slot="combobox-items"
+			id="${containerId}"
+			role="presentation"
+			class="${() => cn(read(props.class))}"
+		>${whole()}</div>`;
+
 	return html`<div
 		data-slot="combobox-items"
 		id="${containerId}"
@@ -1649,12 +1812,7 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 					() => entry().group,
 				);
 			}
-			let last: ItemsOptionRow<T> = initial;
-			return renderOption(() => {
-				const now = row();
-				if (now.kind === "option") last = now;
-				return last;
-			}, index);
+			return option(row, index);
 		},
 	)}${() => (below() > 0 ? spacer(below) : null)}</div>`;
 }
@@ -1715,7 +1873,35 @@ function chipsOf(from: Element): HTMLElement[] {
 export const ComboboxChip = component<ComboboxChipProps>((props) => {
 	const combobox = inject(ComboboxContext);
 
+	/** The same without a DOM: the chips are the values chosen, in order. */
+	function onKeyDownByIds(event: KeyboardEvent): void {
+		if (combobox.disabled()) return;
+		const values = combobox.selected();
+		const index = values.indexOf(props.value);
+		const go = (to: string | undefined) => {
+			if (to === undefined) combobox.focusInput();
+			else platform().focus(combobox.chipId(to));
+		};
+		event.preventDefault();
+		event.stopPropagation();
+		if (event.key === "ArrowLeft") go(values[index - 1]);
+		else if (event.key === "ArrowRight") go(values[index + 1]);
+		else if (event.key === "Backspace" || event.key === "Delete") {
+			const to = values[index >= values.length - 1 ? index - 1 : index + 1];
+			combobox.remove(props.value);
+			go(to);
+		} else {
+			if (event.key === "ArrowDown") combobox.openWith("first");
+			if (event.key === "ArrowUp") combobox.openWith("last");
+			go(undefined);
+		}
+	}
+
 	function onKeyDown(event: KeyboardEvent): void {
+		if (platform().layers !== null) {
+			onKeyDownByIds(event);
+			return;
+		}
 		const chip = event.currentTarget;
 		if (!(chip instanceof HTMLElement) || combobox.disabled()) return;
 		const chips = chipsOf(chip);
@@ -1752,6 +1938,7 @@ export const ComboboxChip = component<ComboboxChipProps>((props) => {
 
 	return html`<div
 		data-slot="combobox-chip"
+		id="${platform().layers === null ? undefined : combobox.chipId(props.value)}"
 		data-value="${props.value}"
 		tabindex="-1"
 		aria-disabled="${() => (combobox.disabled() ? "true" : undefined)}"
@@ -1814,6 +2001,16 @@ export const ComboboxChipsInput = component<ComboboxChipsInputProps>(
 		function onKeyDown(event: KeyboardEvent): void {
 			props.onKeyDown?.(event);
 			if (event.defaultPrevented) return;
+			if (platform().layers !== null) {
+				const value = combobox.selected().at(-1);
+				if (value === undefined || combobox.disabled()) return;
+				// Where the caret is in a text is not known there: its start,
+				// surely, when there is none.
+				if (fieldValue(event) !== "") return;
+				if (event.key === "ArrowLeft") platform().focus(combobox.chipId(value));
+				else if (event.key === "Backspace") combobox.remove(value);
+				return;
+			}
 			const field = event.currentTarget;
 			if (!(field instanceof HTMLInputElement) || combobox.disabled()) return;
 			const chips = chipsOf(field);
