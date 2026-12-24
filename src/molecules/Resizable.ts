@@ -33,6 +33,7 @@ import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
+import { platform } from "../primitives/platform.js";
 
 const KEYBOARD_STEP = 5;
 
@@ -181,6 +182,23 @@ export const ResizableHandle = component<ResizableHandleProps>((props) => {
 		return (offset / span) * 100;
 	}
 
+	const { layers } = platform();
+	/** Without a DOM: the share as the drag starts, and what it is of. */
+	let start = 0;
+	let span = 0;
+	function onPan(event: Event): void {
+		const read = (key: string): unknown => Reflect.get(event, key);
+		if (read("phase") === "start") {
+			start = group.size();
+			layers?.watchBox(group.rootId, (box) => {
+				if (box !== null) span = group.horizontal ? box.width : box.height;
+			})();
+		}
+		const moved = Number(read(group.horizontal ? "dx" : "dy"));
+		if (span > 0 && Number.isFinite(moved))
+			group.setSize(start + (moved / span) * 100);
+	}
+
 	function onPointerDown(event: PointerEvent): void {
 		const target = event.currentTarget;
 		if (!(target instanceof HTMLElement)) return;
@@ -239,11 +257,21 @@ export const ResizableHandle = component<ResizableHandleProps>((props) => {
 				group.horizontal
 					? "shrink-0 cursor-col-resize"
 					: "shrink-0 cursor-row-resize",
+				// The room to take hold of it, which `after:` gives in a browser.
+				layers !== null &&
+					(group.horizontal
+						? "z-10 -mx-1 w-[9px] bg-transparent"
+						: "z-10 -my-1 h-[9px] bg-transparent aria-[orientation=horizontal]:h-[9px]"),
 				read(props.class),
 			)}"
-		@pointerdown="${onPointerDown}"
+		@pointerdown="${layers === null ? onPointerDown : undefined}"
+		@pan="${layers === null ? undefined : onPan}"
 		@keydown="${onKeyDown}"
 	>${
+		layers === null
+			? null
+			: html`<div class="${group.horizontal ? "absolute inset-y-0 left-1 w-px bg-border" : "absolute inset-x-0 top-1 h-px bg-border"}"></div>`
+	}${
 		props.withHandle === true
 			? html`<div class="z-10 flex h-6 w-1 shrink-0 rounded-lg bg-border"></div>`
 			: null

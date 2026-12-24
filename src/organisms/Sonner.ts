@@ -77,17 +77,14 @@ import {
 } from "../lib/icons.js";
 import { type Reactive, read } from "../lib/props.js";
 import { styleDeclaration } from "../lib/style.js";
+import { platform } from "../primitives/platform.js";
+import { toastLayer } from "../primitives/toastLayer.js";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
 /** `undefined` is a plain `toast()`: no icon, no rich colour. */
 export type ToastType =
-	| "default"
-	| "success"
-	| "info"
-	| "warning"
-	| "error"
-	| "loading";
+	"default" | "success" | "info" | "warning" | "error" | "loading";
 
 export type Position =
 	| "top-left"
@@ -193,8 +190,7 @@ type StageValue = Child | PromiseExtendedResult;
 
 /** A stage of `toast.promise`: its message, or a function of the outcome. */
 export type PromiseResult<Value> =
-	| StageValue
-	| ((value: Value) => StageValue | Promise<StageValue>);
+	StageValue | ((value: Value) => StageValue | Promise<StageValue>);
 
 export interface PromiseData<Value> extends Omit<ExternalToast, "description"> {
 	loading?: Child;
@@ -245,7 +241,7 @@ function idFor(data: { id?: ToastId }): ToastId {
  * user's markup and never leave, its timer belonging to a mounted row.
  */
 function onServer(): boolean {
-	return typeof document === "undefined";
+	return typeof document === "undefined" && platform().layers === null;
 }
 
 function create(data: ToastInput): ToastId {
@@ -573,6 +569,15 @@ function sidesOf(offset: Offset | undefined, fallback: string): Sides {
 	};
 }
 
+const POSITIONS: readonly Position[] = [
+	"top-left",
+	"top-center",
+	"top-right",
+	"bottom-left",
+	"bottom-center",
+	"bottom-right",
+];
+
 function axesOf(position: Position): {
 	y: "top" | "bottom";
 	x: "left" | "right" | "center";
@@ -662,6 +667,10 @@ const CLOSE_HOVER: Themed = {
 
 const TOAST_LAYOUT =
 	"absolute box-border outline-none touch-none [overflow-wrap:anywhere] transition-[transform,opacity,height,box-shadow] duration-400 motion-reduce:transition-none";
+
+/** The same in a column that lays the toasts out itself. */
+const DRAWN_LAYOUT =
+	"relative w-full animate-in fade-in-0 slide-in-from-bottom-4 duration-200";
 
 /**
  * sonner's styled toast, with shadcn's colours in place of its own. nova
@@ -816,8 +825,10 @@ export const Toaster = component<ToasterProps>((props) => {
 		},
 	};
 
+	const { layers } = platform();
 	onMount(() => {
 		adopted(true);
+		if (layers !== null) return;
 		// A stack of one has nothing to fan out.
 		const stopCollapse = effect(() => {
 			if (mine().length <= 1) expanded(false);
@@ -909,16 +920,55 @@ export const Toaster = component<ToasterProps>((props) => {
 		return rules.filter((rule) => rule !== "").join(";");
 	}
 
+	/** The toasts of a corner; the region's own has those that name none. */
+	const at = (corner: Position, own: boolean): readonly ToastRecord[] =>
+		mine().filter((entry) =>
+			entry.position === undefined ? own : entry.position === corner,
+		);
+
+	if (layers !== null) {
+		// Each corner is a column in a layer, shown whole: no stack, no swipe.
+		for (const corner of POSITIONS) {
+			const id = `${sectionId}-${corner}`;
+			const { x, y } = axesOf(corner);
+			const toasts = () => at(corner, corner === position);
+			toastLayer({
+				id,
+				x,
+				y,
+				width: TOAST_WIDTH,
+				margin: Number.parseFloat(offset[y]) || 0,
+				shown: () => toasts().some((entry) => !entry.removing),
+				onClosed: () => expanded(false),
+				content: () => html`<div
+					id="${id}"
+					data-slot="sonner"
+					role="region"
+					aria-live="polite"
+					aria-label="${label}"
+					class="${() =>
+						cn(
+							"flex w-full gap-3.5",
+							y === "top" ? "flex-col" : "flex-col-reverse",
+							read(props.class),
+						)}"
+					@mouseenter="${() => expanded(true)}"
+					@mouseleave="${() => expanded(false)}"
+				>${each(
+					toasts,
+					(entry) => entry.serial,
+					(entry, index) => ToastRow({ entry, index, toasts, corner, state }),
+				)}</div>`,
+			});
+		}
+		return html``;
+	}
+
 	function renderList(
 		corner: ReadSignal<Position>,
 		index: ReadSignal<number>,
 	): Child {
-		const toasts = (): readonly ToastRecord[] =>
-			mine().filter((entry) =>
-				entry.position === undefined
-					? index() === 0
-					: entry.position === corner(),
-			);
+		const toasts = (): readonly ToastRecord[] => at(corner(), index() === 0);
 		return html`<ol
 			data-sonner-toaster
 			data-sonner-theme="${resolvedTheme}"
@@ -986,6 +1036,7 @@ interface ToastRowProps {
  * in the document, owns its timer, and announces what it says.
  */
 const ToastRow = component<ToastRowProps>((props) => {
+	const drawn = platform().layers !== null;
 	const { state } = props;
 	const rowId = uid("sonner-toast");
 	const mounted = signal(false);
@@ -999,7 +1050,7 @@ const ToastRow = component<ToastRowProps>((props) => {
 	const isFront = (): boolean => props.index() === 0;
 	const isVisible = (): boolean => props.index() + 1 <= state.visibleToasts;
 	const isExpanded = (): boolean =>
-		state.expanded() || (state.expandByDefault && mounted());
+		drawn || state.expanded() || (state.expandByDefault && mounted());
 	const styled = (): boolean =>
 		!(
 			record().custom !== undefined ||
@@ -1084,6 +1135,7 @@ const ToastRow = component<ToastRowProps>((props) => {
 	}
 
 	function element(): HTMLElement | null {
+		if (drawn) return null;
 		return document.getElementById(rowId);
 	}
 
@@ -1208,7 +1260,8 @@ const ToastRow = component<ToastRowProps>((props) => {
 					? RICH[type][state.theme]
 					: NORMAL;
 		return cn(
-			TOAST_LAYOUT,
+			drawn ? DRAWN_LAYOUT : TOAST_LAYOUT,
+			drawn && (current.removing || !isVisible()) ? "hidden" : undefined,
 			styled() ? TOAST_STYLED : undefined,
 			colours,
 			state.options.class,
@@ -1354,7 +1407,7 @@ const ToastRow = component<ToastRowProps>((props) => {
 		data-expanded="${() => String(isExpanded())}"
 		data-testid="${() => record().testId}"
 		class="${surfaceClasses}"
-		.style="${style}"
+		.style="${drawn ? undefined : style}"
 	>${renderClose}${renderIcon}<div
 			data-content
 			class="${() =>
@@ -1372,7 +1425,7 @@ const ToastRow = component<ToastRowProps>((props) => {
 						record().classNames?.title,
 					)}"
 			>${() => record().custom ?? read(record().title)}</div>${renderDescription}</div>${() => renderButton("cancel")}${() => renderButton("action")}${() =>
-				isExpanded() && !record().removing
+				!drawn && isExpanded() && !record().removing
 					? html`<span
 						aria-hidden="true"
 						class="absolute left-0 bottom-full w-full"

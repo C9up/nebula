@@ -41,6 +41,7 @@ import type { IconProps } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { accessor, type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
+import { platform } from "../primitives/platform.js";
 
 /** Lucide's star, inlined here: the shared icon set has none. */
 function StarIcon(props: IconProps = {}): TemplateResult {
@@ -223,7 +224,12 @@ export const Rating = component<RatingProps>((props) => {
 		untrack(() => sync());
 	}
 
+	const drawn = platform().layers !== null;
+	/** Without a DOM, `change` comes before the `click` that made it. */
+	let changed = false;
+
 	onMount(() => {
+		if (drawn) return;
 		const root = byId(rootId);
 		radios =
 			root === null
@@ -244,7 +250,7 @@ export const Rating = component<RatingProps>((props) => {
 		name="${name}"
 		value="${String(value)}"
 		aria-label="${itemLabel(value, max)}"
-		?checked="${initial === value}"
+		?checked="${drawn ? () => current() === value : initial === value}"
 		?required="${props.required === true}"
 		?disabled="${disabled}"
 		class="${cn(
@@ -258,12 +264,21 @@ export const Rating = component<RatingProps>((props) => {
 		}}"
 		@click="${(event: Event) => {
 			// Before `change`: the radio was already the chosen one.
-			if (props.clearable !== true || current() !== value) return;
+			const chosen = changed;
+			changed = false;
+			if (props.clearable !== true || current() !== value || chosen) return;
+			if (drawn) {
+				choose(0);
+				return;
+			}
 			const target = event.target;
 			if (target instanceof HTMLInputElement) target.checked = false;
 			choose(0);
 		}}"
-		@change="${() => choose(value)}"
+		@change="${() => {
+			changed = drawn;
+			choose(value);
+		}}"
 	/>`;
 
 	return html`<div

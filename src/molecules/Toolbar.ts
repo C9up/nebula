@@ -26,6 +26,7 @@ import { type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { type Reactive, read } from "../lib/props.js";
 import { FOCUSABLE_SELECTOR } from "../primitives/focusable.js";
+import { platform } from "../primitives/platform.js";
 import { type RovingFocus, rovingFocus } from "../primitives/rovingFocus.js";
 
 export interface ToolbarProps {
@@ -45,6 +46,8 @@ export const Toolbar = component<ToolbarProps>((props) => {
 	let group: RovingFocus | undefined;
 
 	onMount(() => {
+		// Without a DOM its controls cannot be found: each is a Tab stop.
+		if (platform().layers !== null) return;
 		group = rovingFocus({
 			container: () => document.getElementById(barId),
 			itemSelector: FOCUSABLE_SELECTOR,

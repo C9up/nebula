@@ -97,9 +97,9 @@ import {
 } from "../lib/icons.js";
 import { byId, uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
-import { followOpen, insideOpenLayers } from "../primitives/layerSurface.js";
-import { type Layers, platform } from "../primitives/platform.js";
+import { platform } from "../primitives/platform.js";
 import { portalOnMount } from "../primitives/portal.js";
+import { toastLayer } from "../primitives/toastLayer.js";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -856,10 +856,6 @@ export interface ToastViewportProps {
 	class?: Reactive<string>;
 }
 
-/** `max-w-sm`, and what is left between the region and the window's edges. */
-const DRAWN_WIDTH = 384;
-const DRAWN_MARGIN = 16;
-
 /**
  * The region where there is no DOM (an app drawn by orbit): the toasts are a
  * column at the bottom right, the newest last, shown whole. There is no
@@ -867,65 +863,31 @@ const DRAWN_MARGIN = 16;
  */
 function drawnViewport(
 	store: ToastStore,
-	layers: Layers,
 	props: ToastViewportProps,
 ): TemplateResult {
 	const viewportId = uid("toast-viewport");
-	const height = signal<number | null>(null);
-	const hold = () => {
-		store.pauseTimers();
-		store.hovering(true);
-	};
 	const release = () => {
 		store.hovering(false);
 		store.resumeTimers();
 	};
-	followOpen(
-		() => store.toasts().length > 0,
-		() => {
-			// A press on a toast closes nothing of what is open.
-			const leave = insideOpenLayers(viewportId);
-			const hide = layers.open(
-				() =>
-					html`<div
-						id="${viewportId}"
-						data-slot="toast-viewport"
-						role="region"
-						aria-live="polite"
-						aria-label="${props.label ?? "Notifications"}"
-						class="${() => cn("flex w-full flex-col-reverse gap-3", read(props.class))}"
-						@mouseenter="${hold}"
-						@mouseleave="${release}"
-					>${slot(props.children)}</div>`,
-				{
-					at() {
-						const tall = height();
-						if (tall === null) return null;
-						const window = layers.windowSize();
-						const width = Math.min(
-							DRAWN_WIDTH,
-							window.width - 2 * DRAWN_MARGIN,
-						);
-						return {
-							x: window.width - width - DRAWN_MARGIN,
-							y: window.height - tall - DRAWN_MARGIN,
-							width,
-						};
-					},
-				},
-			);
-			const stop = layers.watchBox(viewportId, (box) => {
-				if (box !== null) height(box.height);
-			});
-			return () => {
-				stop();
-				hide();
-				leave();
-				height(null);
-				release();
-			};
-		},
-	);
+	toastLayer({
+		id: viewportId,
+		shown: () => store.toasts().length > 0,
+		onClosed: release,
+		content: () => html`<div
+			id="${viewportId}"
+			data-slot="toast-viewport"
+			role="region"
+			aria-live="polite"
+			aria-label="${props.label ?? "Notifications"}"
+			class="${() => cn("flex w-full flex-col-reverse gap-3", read(props.class))}"
+			@mouseenter="${() => {
+				store.pauseTimers();
+				store.hovering(true);
+			}}"
+			@mouseleave="${release}"
+		>${slot(props.children)}</div>`,
+	});
 	return html``;
 }
 
@@ -937,8 +899,7 @@ function drawnViewport(
  */
 export const ToastViewport = component<ToastViewportProps>((props) => {
 	const store = inject(ToastContext);
-	const { layers } = platform();
-	if (layers !== null) return drawnViewport(store, layers, props);
+	if (platform().layers !== null) return drawnViewport(store, props);
 	const viewportId = uid("toast-viewport");
 	const isEmpty = memo(() => store.toasts().length === 0);
 	const transitioning = memo(() =>

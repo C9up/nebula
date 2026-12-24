@@ -60,6 +60,7 @@ import { CheckIcon, XIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
+import { platform } from "../primitives/platform.js";
 
 /** Where a step stands: to come, current, done, or in error. */
 export type StepState = "upcoming" | "active" | "completed" | "error";
@@ -210,6 +211,22 @@ export const Stepper = component<StepperProps>((props) => {
 	/** Focus the new step's title and say where the person now is. */
 	function arrive(step: number): void {
 		const stepIds = ids(step);
+		const { layers } = platform();
+		const all = steps();
+		const tell = (title: string) =>
+			announced(
+				(props.announcement ?? stepOf)(
+					all.indexOf(step) + 1,
+					all.length,
+					title,
+				),
+			);
+		if (layers !== null) {
+			// Its first field, for want of a title that takes the focus.
+			layers.focusIn(stepIds.content);
+			tell(layers.textOf(stepIds.title).trim());
+			return;
+		}
 		const panel = byId(stepIds.content);
 		const heading = panel?.querySelector<HTMLElement>("h1, h2, h3, h4, h5, h6");
 		if (heading !== null && heading !== undefined) {
@@ -218,11 +235,7 @@ export const Stepper = component<StepperProps>((props) => {
 		} else {
 			(panel ?? byId(stepIds.trigger))?.focus();
 		}
-		const all = steps();
-		const title = byId(stepIds.title)?.textContent?.trim() ?? "";
-		announced(
-			(props.announcement ?? stepOf)(all.indexOf(step) + 1, all.length, title),
-		);
+		tell(byId(stepIds.title)?.textContent?.trim() ?? "");
 	}
 
 	onMount(() => {

@@ -1138,7 +1138,11 @@
         "lib/cn.ts",
         "lib/cva.ts",
         "lib/props.ts",
-        "molecules/InputGroup.ts"
+        "molecules/InputGroup.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": [
         "button",
@@ -1603,7 +1607,11 @@
         "lib/id.ts",
         "lib/props.ts",
         "molecules/PasswordInput.ts",
-        "primitives/controllable.ts"
+        "primitives/controllable.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": [
         "button",
@@ -1813,7 +1821,11 @@
         "lib/id.ts",
         "lib/props.ts",
         "molecules/Rating.ts",
-        "primitives/controllable.ts"
+        "primitives/controllable.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": []
     },
@@ -1855,7 +1867,11 @@
         "lib/cn.ts",
         "lib/id.ts",
         "lib/props.ts",
-        "molecules/Resizable.ts"
+        "molecules/Resizable.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": []
     },
@@ -1994,7 +2010,11 @@
         "lib/icons.ts",
         "lib/props.ts",
         "lib/styled.ts",
-        "organisms/Sidebar.ts"
+        "organisms/Sidebar.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": [
         "button",
@@ -2039,7 +2059,13 @@
         "lib/icons.ts",
         "lib/props.ts",
         "lib/style.ts",
-        "organisms/Sonner.ts"
+        "organisms/Sonner.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
+        "primitives/platform.ts",
+        "primitives/toastLayer.ts"
       ],
       "dependencies": []
     },
@@ -2099,7 +2125,11 @@
         "lib/id.ts",
         "lib/props.ts",
         "molecules/Stepper.ts",
-        "primitives/controllable.ts"
+        "primitives/controllable.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": [
         "button"
@@ -2298,11 +2328,26 @@
         "primitives/focusable.ts",
         "primitives/layerSurface.ts",
         "primitives/platform.ts",
-        "primitives/portal.ts"
+        "primitives/portal.ts",
+        "primitives/toastLayer.ts"
       ],
       "dependencies": [
         "button"
       ]
+    },
+    {
+      "name": "toast-layer",
+      "title": "toastLayer",
+      "layer": "primitives",
+      "files": [
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
+        "primitives/platform.ts",
+        "primitives/toastLayer.ts"
+      ],
+      "dependencies": []
     },
     {
       "name": "toggle",
@@ -2429,6 +2474,9 @@
         "organisms/Tree.ts",
         "primitives/controllable.ts",
         "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts",
         "primitives/virtualList.ts"
       ],
       "dependencies": []

@@ -38,6 +38,7 @@ import {
 	component,
 	cookieState,
 	createContext,
+	effect,
 	html,
 	inject,
 	onMount,
@@ -57,6 +58,7 @@ import { cva, type VariantProps } from "../lib/cva.js";
 import { PanelLeftIcon } from "../lib/icons.js";
 import { type Reactive, read } from "../lib/props.js";
 import { styledDiv } from "../lib/styled.js";
+import { platform } from "../primitives/platform.js";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "./Sheet.js";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./Tooltip.js";
 
@@ -96,7 +98,8 @@ export function sidebarState(
 	defaultOpen = true,
 	name = COOKIE_NAME,
 ): Signal<boolean> {
-	if (typeof document === "undefined") return openFromCookie(defaultOpen, name);
+	if (typeof document === "undefined" && platform().layers === null)
+		return openFromCookie(defaultOpen, name);
 	let open = sharedOpen.get(name);
 	if (open === undefined) {
 		open = openFromCookie(defaultOpen, name);
@@ -206,6 +209,18 @@ export const SidebarProvider = component<SidebarProviderProps>((props) => {
 	}
 
 	onMount(() => {
+		const { layers } = platform();
+		if (layers !== null) {
+			const stop = effect(() => mobile(layers.windowSize().width < breakpoint));
+			const off =
+				props.shortcut === false
+					? undefined
+					: layers.shortcut?.("Mod+B", toggleSidebar);
+			return () => {
+				stop();
+				off?.();
+			};
+		}
 		media = window.matchMedia(`(max-width: ${breakpoint - 1}px)`);
 		syncMobile();
 		media.addEventListener("change", syncMobile);
@@ -214,6 +229,7 @@ export const SidebarProvider = component<SidebarProviderProps>((props) => {
 	});
 
 	onUnmount(() => {
+		if (platform().layers !== null) return;
 		media?.removeEventListener("change", syncMobile);
 		document.removeEventListener("keydown", onKeyDown);
 	});

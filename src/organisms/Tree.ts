@@ -58,14 +58,12 @@ import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import { isRightToLeft } from "../primitives/direction.js";
+import { platform } from "../primitives/platform.js";
 import { type VirtualItem, virtualList } from "../primitives/virtualList.js";
 
 /** What `childrenOf` returns: the children, a promise of them, or none. */
 export type TreeChildren<T> =
-	| readonly T[]
-	| PromiseLike<readonly T[]>
-	| null
-	| undefined;
+	readonly T[] | PromiseLike<readonly T[]> | null | undefined;
 
 /** Where a branch's children stand. */
 export type TreeLoadStatus = "idle" | "loading" | "error" | "loaded";
@@ -240,6 +238,7 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 	const treeId = uid("tree");
 	const rowId = (index: number): string => `${treeId}-${index}`;
 	let tree: HTMLElement | null = null;
+	const { layers } = platform();
 	/** False on the server and through hydration: the rows sit in the flow. */
 	const mounted = signal(false);
 	const announcement = signal("");
@@ -360,7 +359,7 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 	const activeDescendant = memo((): string | undefined => {
 		const at = activeIndex();
 		if (at === -1) return undefined;
-		return list.items().some((item) => item.index === at)
+		return layers !== null || list.items().some((item) => item.index === at)
 			? rowId(at)
 			: undefined;
 	});
@@ -369,7 +368,8 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 		const node = untrack(nodes)[index];
 		if (node === undefined) return;
 		activeId(node.id);
-		list.scrollToIndex(index, { align: "auto" });
+		if (layers === null) list.scrollToIndex(index, { align: "auto" });
+		else layers.reveal(`${treeId}-rows`, node.id);
 	}
 
 	function toggle(node: TreeNode<T>, open = !node.expanded): void {
@@ -453,7 +453,11 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 
 	/** The index one viewport away. */
 	function pageFrom(current: number, direction: 1 | -1): number {
-		const rows = Math.max(1, Math.floor(list.viewportSize() / rowHeight) - 1);
+		let tall = list.viewportSize();
+		layers?.watchBox(treeId, (box) => {
+			if (box !== null) tall = box.height;
+		})();
+		const rows = Math.max(1, Math.floor(tall / rowHeight) - 1);
 		return Math.min(Math.max(current + direction * rows, 0), count() - 1);
 	}
 
@@ -538,6 +542,7 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 	}
 
 	onMount(() => {
+		if (layers !== null) return;
 		tree = document.getElementById(treeId);
 		mounted(true);
 		list.attach();
@@ -567,10 +572,33 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 			@focus="${onFocus}"
 		>
 			<div
+				id="${layers === null ? undefined : `${treeId}-rows`}"
 				class="${() => cn("relative", !mounted() && "py-1")}"
-				.style="${() => `height:${list.totalSize()}px`}"
+				.style="${() => (layers === null ? `height:${list.totalSize()}px` : "")}"
 			>
-				${each(list.items, (item) => item.key, renderRow)}
+				${
+					layers === null
+						? each(list.items, (item) => item.key, renderRow)
+						: each(
+								nodes,
+								(node) => node.id,
+								// The platform builds the rows in view.
+								(node) => {
+									const at = (): number =>
+										indexById().get(node().id) ?? untrack(count);
+									const item = memo(
+										(): VirtualItem => ({
+											index: at(),
+											key: node().id,
+											start: 0,
+											size: rowHeight,
+										}),
+									);
+									return renderRow(item);
+								},
+								{ lazy: { estimate: rowHeight } },
+							)
+				}
 			</div>
 		</div>
 		${() =>
@@ -637,6 +665,8 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 				const found = node();
 				if (found === undefined) return;
 				activeId(found.id);
+				// The press gives the tree the focus in a browser.
+				if (layers !== null) platform().focus(treeId);
 				// A click in a multiple selection adds the row or takes it out.
 				if (mode === "multiple") select(found, true);
 				act(item().index);

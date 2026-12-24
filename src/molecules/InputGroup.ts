@@ -18,6 +18,7 @@ import { type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { cva, type VariantProps } from "../lib/cva.js";
 import { type Reactive, read } from "../lib/props.js";
+import { platform } from "../primitives/platform.js";
 
 export const inputGroupControlClasses =
 	"flex-1 rounded-none border-0 bg-transparent shadow-none ring-0 focus-visible:ring-0 disabled:bg-transparent aria-invalid:ring-0 dark:bg-transparent dark:disabled:bg-transparent";
@@ -122,6 +123,8 @@ export interface InputGroupAddonProps {
  * its slot instead, which covers the input and the textarea alike.
  */
 function focusGroupInput(event: MouseEvent): void {
+	// A press there has no element to look around from.
+	if (platform().layers !== null) return;
 	const target = event.target;
 	if (target instanceof Element && target.closest("button") !== null) return;
 	const addon = event.currentTarget;

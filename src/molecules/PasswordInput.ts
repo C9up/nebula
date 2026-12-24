@@ -25,6 +25,7 @@ import { EyeIcon, EyeOffIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { accessor, type Reactive, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
+import { platform } from "../primitives/platform.js";
 import {
 	InputGroup,
 	InputGroupAddon,
@@ -84,8 +85,13 @@ export const PasswordInput = component<PasswordInputProps>((props) => {
 	onUnmount(() => form?.removeEventListener("submit", hideOnSubmit, true));
 
 	const toggle = (event: MouseEvent): void => {
-		const button = event.currentTarget;
-		if (form === null && button instanceof HTMLButtonElement && button.form) {
+		const button = platform().layers === null ? event.currentTarget : null;
+		if (
+			form === null &&
+			button !== null &&
+			button instanceof HTMLButtonElement &&
+			button.form
+		) {
 			form = button.form;
 			form.addEventListener("submit", hideOnSubmit, true);
 		}
