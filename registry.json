@@ -263,6 +263,7 @@
         "lib/icons.ts",
         "lib/id.ts",
         "lib/props.ts",
+        "lib/week.ts",
         "organisms/Calendar.ts",
         "primitives/controllable.ts"
       ],
@@ -1356,6 +1357,25 @@
         "button",
         "dropdown-menu",
         "input-group"
+      ]
+    },
+    {
+      "name": "month-view",
+      "title": "MonthView",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "lib/week.ts",
+        "organisms/MonthView.ts",
+        "primitives/controllable.ts",
+        "primitives/direction.ts"
+      ],
+      "dependencies": [
+        "button"
       ]
     },
     {

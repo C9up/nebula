@@ -577,6 +577,15 @@ export {
 	type ModelSelectorTriggerProps,
 } from "./ModelSelector.js";
 export {
+	MonthView,
+	type MonthViewChange,
+	type MonthViewEntry,
+	type MonthViewLabels,
+	type MonthViewProps,
+	type MonthViewRange,
+	type MonthViewTone,
+} from "./MonthView.js";
+export {
 	NavigationMenu,
 	NavigationMenuContent,
 	type NavigationMenuContentProps,

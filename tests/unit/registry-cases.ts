@@ -498,6 +498,20 @@ export const cases: readonly Case[] = [
 	},
 	{ name: "calendar", slot: "calendar", build: () => organisms.Calendar({}) },
 	{
+		name: "month-view",
+		slot: "month-view",
+		build: () =>
+			organisms.MonthView({
+				label: "Tasks",
+				today: "2026-03-14",
+				entries: [
+					{ key: "a", date: "2026-03-14", title: "Write", time: "09:00" },
+					{ key: "b", date: "2026-03-20", title: "Read", tone: "primary" },
+				],
+				onMove: () => {},
+			}),
+	},
+	{
 		name: "carousel",
 		slot: "carousel",
 		build: () =>

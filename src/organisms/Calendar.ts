@@ -30,6 +30,7 @@ import {
 } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
+import { weekStart } from "../lib/week.js";
 import { controllable } from "../primitives/controllable.js";
 
 /**
@@ -176,27 +177,6 @@ function twoLetters(short: string): string {
 	return [...short.replace(/\.$/u, "")].slice(0, 2).join("");
 }
 
-/**
- * `Intl.Locale.getWeekInfo` — present at runtime in current engines, absent
- * from the TypeScript DOM lib. Declared here and reached through a guard, so
- * the call is checked rather than asserted.
- */
-interface WithWeekInfo {
-	getWeekInfo(): { firstDay: number };
-}
-
-function hasWeekInfo(value: object): value is WithWeekInfo {
-	return "getWeekInfo" in value && typeof value.getWeekInfo === "function";
-}
-
-/** The locale's first day of the week, or Monday where it cannot be read. */
-function localeWeekStart(locale: string | undefined): number {
-	const resolved = new Intl.Locale(locale ?? navigator.language);
-	if (!hasWeekInfo(resolved)) return 1;
-	// `firstDay` is 1–7 with 7 for Sunday; the Date API uses 0–6 with 0 Sunday.
-	return resolved.getWeekInfo().firstDay % 7;
-}
-
 // ─── range logic (pure) ──────────────────────────────────────────────
 
 /** Where a day sits within a span. `"single"` is a span of one day. */
@@ -259,7 +239,7 @@ export const Calendar = component<CalendarProps>((props) => {
 	const gridId = uid("calendar-grid");
 	const labelId = uid("calendar-label");
 	const locale = props.locale;
-	const weekStartsOn = props.weekStartsOn ?? safeWeekStart(locale);
+	const weekStartsOn = props.weekStartsOn ?? weekStart(locale);
 
 	const isRange = props.mode === "range";
 	const today = startOfDay(new Date());
@@ -752,18 +732,4 @@ function weeksOf(days: Date[]): Date[][] {
 	return Array.from({ length: days.length / 7 }, (_unused, week) =>
 		days.slice(week * 7, week * 7 + 7),
 	);
-}
-
-/**
- * `Intl.Locale.getWeekInfo` is not available everywhere yet, and neither is
- * `navigator` on the server. Monday is the fallback — the ISO week start, and
- * the right answer for most of the world.
- */
-function safeWeekStart(locale: string | undefined): number {
-	try {
-		if (typeof navigator === "undefined" && locale === undefined) return 1;
-		return localeWeekStart(locale);
-	} catch {
-		return 1;
-	}
 }
