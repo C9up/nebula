@@ -28,7 +28,8 @@ import { slideInFromSide, zoomInOut } from "../lib/motion.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
-import { focusSilently } from "../primitives/focusable.js";
+import { layerSurface } from "../primitives/layerSurface.js";
+import { platform } from "../primitives/platform.js";
 import {
 	Calendar,
 	type CalendarLabels,
@@ -84,6 +85,7 @@ export function toISODate(date: Date): string {
 export const DatePicker = component<DatePickerProps>((props) => {
 	const triggerId = uid("date-picker-trigger");
 	const contentId = uid("date-picker-content");
+	const gridId = uid("date-picker-grid");
 	const open = signal(false);
 
 	const selection = controllable<Date | undefined>({
@@ -100,43 +102,68 @@ export const DatePicker = component<DatePickerProps>((props) => {
 	function choose(date: Date): void {
 		selection.set(startOfDay(date));
 		open(false);
-		focusSilently(document.getElementById(triggerId));
+		platform().focus(triggerId);
 	}
 
-	floatingSurface({
-		anchor: () => document.getElementById(triggerId),
+	/** Escape, where no `dismissable` listens to the document. */
+	function onKeyDown(event: KeyboardEvent): void {
+		if (platform().layers === null || event.key !== "Escape") return;
+		event.preventDefault();
+		event.stopPropagation();
+		open(false);
+	}
+	const panel = () =>
+		html`<div
+			data-slot="date-picker-content"
+			id="${contentId}"
+			role="dialog"
+			aria-label="${props.labels?.dialog ?? "Choose a date"}"
+			@keydown="${onKeyDown}"
+			class="${datePickerSurface}"
+		>
+			${Calendar({
+				gridId,
+				value: () => selection.current(),
+				defaultMonth: selection.current(),
+				min: props.min,
+				max: props.max,
+				locale: props.locale,
+				captionLayout: props.captionLayout,
+				labels: props.labels,
+				onValueChange: choose,
+			})}
+		</div>`;
+
+	const placement = "bottom-start";
+	const offset = 4;
+	const wired = layerSurface({
+		anchor: () => triggerId,
+		triggerId,
+		panelId: contentId,
 		open: () => open(),
 		onClose: () => open(false),
-		placement: "bottom-start",
-		offset: 4,
-		// Radix's popover is not modal: focus goes in, and focus leaving it
-		// closes it rather than being held.
-		autoFocus: true,
-		outsideFocus: true,
-		// The cursor cell, not the first focusable — landing on the previous-month
-		// arrow means the first arrow key pages the calendar instead of moving a
-		// day, which is not what a keyboard user reaching a date grid expects.
-		initialFocus: (content) => content.querySelector("[data-cursor]"),
-		content: () =>
-			html`<div
-				data-slot="date-picker-content"
-				id="${contentId}"
-				role="dialog"
-				aria-label="${props.labels?.dialog ?? "Choose a date"}"
-				class="${datePickerSurface}"
-			>
-				${Calendar({
-					value: () => selection.current(),
-					defaultMonth: selection.current(),
-					min: props.min,
-					max: props.max,
-					locale: props.locale,
-					captionLayout: props.captionLayout,
-					labels: props.labels,
-					onValueChange: choose,
-				})}
-			</div>`,
+		placement,
+		offset,
+		content: panel,
+		onShown: () => platform().layers?.focusIn(gridId),
 	});
+	if (!wired)
+		floatingSurface({
+			anchor: () => document.getElementById(triggerId),
+			open: () => open(),
+			onClose: () => open(false),
+			placement,
+			offset,
+			// Radix's popover is not modal: focus goes in, and focus leaving it
+			// closes it rather than being held.
+			autoFocus: true,
+			outsideFocus: true,
+			// The cursor cell, not the first focusable — landing on the previous-month
+			// arrow means the first arrow key pages the calendar instead of moving a
+			// day, which is not what a keyboard user reaching a date grid expects.
+			initialFocus: (content) => content.querySelector("[data-cursor]"),
+			content: panel,
+		});
 
 	return html`<div data-slot="date-picker" class="${() => cn("inline-flex", read(props.class))}">
 		<button

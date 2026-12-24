@@ -31,6 +31,10 @@
         "molecules/Accordion.ts",
         "primitives/controllable.ts",
         "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusRow.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts",
         "primitives/presence.ts"
       ],
       "dependencies": []
@@ -266,7 +270,11 @@
         "lib/id.ts",
         "lib/props.ts",
         "organisms/Calendar.ts",
-        "primitives/controllable.ts"
+        "primitives/controllable.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": [
         "button"
@@ -421,6 +429,10 @@
         "lib/props.ts",
         "molecules/Collapsible.ts",
         "primitives/controllable.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts",
         "primitives/presence.ts"
       ],
       "dependencies": []
@@ -685,6 +697,8 @@
         "primitives/floatingSurface.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts"
       ],
@@ -710,6 +724,8 @@
         "primitives/floatingSurface.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts"
       ],
@@ -961,6 +977,20 @@
         "primitives/focusable.ts",
         "primitives/portal.ts",
         "primitives/presence.ts"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "focus-row",
+      "title": "focusRow",
+      "layer": "primitives",
+      "files": [
+        "lib/id.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusRow.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": []
     },
@@ -1483,11 +1513,16 @@
       "layer": "molecules",
       "files": [
         "lib/cn.ts",
+        "lib/events.ts",
         "lib/icons.ts",
         "lib/id.ts",
         "lib/props.ts",
         "molecules/NumberField.ts",
-        "primitives/controllable.ts"
+        "primitives/controllable.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": [
         "button"
@@ -1966,6 +2001,7 @@
       "files": [
         "atoms/Slider.ts",
         "lib/cn.ts",
+        "lib/events.ts",
         "lib/props.ts",
         "primitives/controllable.ts"
       ],
@@ -2254,10 +2290,15 @@
       "files": [
         "lib/children.ts",
         "lib/cn.ts",
+        "lib/id.ts",
         "lib/props.ts",
         "molecules/ToggleGroup.ts",
         "primitives/controllable.ts",
-        "primitives/direction.ts"
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusRow.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": [
         "toggle"
@@ -2317,6 +2358,8 @@
         "primitives/floatingSurface.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts"
       ],

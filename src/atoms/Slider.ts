@@ -30,6 +30,7 @@
 
 import { component, html } from "@c9up/aurora";
 import { cn } from "../lib/cn.js";
+import { fieldValue } from "../lib/events.js";
 import { accessor, type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 
@@ -92,11 +93,6 @@ export interface SliderProps {
 	onValueCommit?: (value: number, event: Event) => void;
 }
 
-function inputValue(event: Event): number {
-	const target = event.target;
-	return target instanceof HTMLInputElement ? Number(target.value) : 0;
-}
-
 export const Slider = component<SliderProps>((props) => {
 	const min = accessor(props.min, 0);
 	const max = accessor(props.max, 100);
@@ -121,12 +117,12 @@ export const Slider = component<SliderProps>((props) => {
 	};
 
 	function change(event: Event): void {
-		const next = inputValue(event);
+		const next = Number(fieldValue(event));
 		state.set(next);
 		props.onValueChange?.(next, event);
 		// A controlled value the caller left put: the thumb goes back to it.
 		const target = event.target;
-		if (target instanceof HTMLInputElement) target.value = String(current());
+		if (target !== null && "value" in target) target.value = String(current());
 	}
 
 	return html`<span
@@ -177,6 +173,6 @@ export const Slider = component<SliderProps>((props) => {
 			.value="${() => String(current())}"
 			class="${vertical ? VERTICAL_INPUT_CLASSES : sliderClasses}"
 			@input="${change}"
-			@change="${(event: Event) => props.onValueCommit?.(inputValue(event), event)}"
+			@change="${(event: Event) => props.onValueCommit?.(Number(fieldValue(event)), event)}"
 		/></span>`;
 });

@@ -43,6 +43,12 @@ import { uid } from "../lib/id.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import { forward } from "../primitives/direction.js";
+import {
+	type FocusRow,
+	focusRow,
+	type RowPart,
+} from "../primitives/focusRow.js";
+import { platform } from "../primitives/platform.js";
 import { presence } from "../primitives/presence.js";
 
 type Orientation = "vertical" | "horizontal";
@@ -52,6 +58,8 @@ interface AccordionApi {
 	/** Whether the open section of a single accordion may close. */
 	readonly collapsible: boolean;
 	readonly disabled: () => boolean;
+	/** The arrows, where there is no DOM. */
+	readonly row: FocusRow;
 	isOpen(value: string): boolean;
 	toggle(value: string): void;
 }
@@ -59,6 +67,8 @@ interface AccordionApi {
 const AccordionContext = createContext<AccordionApi>("Accordion");
 
 interface AccordionItemApi {
+	/** What the header binds for the arrows, where there is no DOM. */
+	readonly part: RowPart;
 	readonly value: string;
 	readonly triggerId: string;
 	readonly panelId: string;
@@ -112,8 +122,10 @@ export const Accordion = component<AccordionProps>((props) => {
 		onChange: props.onValueChange,
 	});
 	const disabled = (): boolean => readOr(props.disabled, false);
+	const row = focusRow();
 
 	provide<AccordionApi>(AccordionContext, {
+		row,
 		orientation,
 		collapsible,
 		disabled,
@@ -127,6 +139,7 @@ export const Accordion = component<AccordionProps>((props) => {
 
 	function onKeyDown(event: KeyboardEvent): void {
 		if (disabled() || !KEYS.includes(event.key)) return;
+		if (row.answers(event, orientation)) return;
 		const root = event.currentTarget;
 		if (!(root instanceof HTMLElement)) return;
 		// Only this accordion's headers: a nested one handles its own.
@@ -192,6 +205,7 @@ export const AccordionItem = component<AccordionItemProps>((props) => {
 
 	provide<AccordionItemApi>(AccordionItemContext, {
 		value: props.value,
+		part: accordion.row.part(disabled, triggerId),
 		triggerId,
 		panelId,
 		disabled,
@@ -243,6 +257,8 @@ export const AccordionTrigger = component<AccordionTriggerProps>((props) => {
 					read(props.class),
 				)}"
 			@click="${() => item.toggle()}"
+			@focus="${item.part.focus}"
+			@blur="${item.part.blur}"
 		>${slot(props.children)}${ChevronDownIcon({
 			slot: "accordion-trigger-icon",
 			class:
@@ -271,7 +287,10 @@ export const AccordionContent = component<AccordionContentProps>((props) => {
 	const moved = signal(false);
 	let stop: (() => void) | undefined;
 
+	// Without a DOM the section opens and closes at once.
+	const animated = platform().layers === null;
 	onMount(() => {
+		if (!animated) return;
 		const panel = document.getElementById(item.panelId);
 		if (panel === null) return;
 		motion.attach(panel);
@@ -313,7 +332,7 @@ export const AccordionContent = component<AccordionContentProps>((props) => {
 		data-state="${() => (item.open() ? "open" : "closed")}"
 		data-orientation="${accordion.orientation}"
 		data-disabled="${() => (item.disabled() ? "" : undefined)}"
-		?hidden="${() => !motion.mounted()}"
+		?hidden="${() => !(animated ? motion.mounted() : item.open())}"
 		class="${() =>
 			moved()
 				? "overflow-hidden text-sm data-open:animate-accordion-down data-closed:animate-accordion-up motion-reduce:animate-none"

@@ -23,7 +23,8 @@ import { uid } from "../lib/id.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
-import { focusSilently } from "../primitives/focusable.js";
+import { layerSurface } from "../primitives/layerSurface.js";
+import { platform } from "../primitives/platform.js";
 import {
 	Calendar,
 	type CalendarProps,
@@ -61,6 +62,7 @@ export interface DateRangePickerProps {
 export const DateRangePicker = component<DateRangePickerProps>((props) => {
 	const triggerId = uid("date-range-trigger");
 	const contentId = uid("date-range-content");
+	const gridId = uid("date-range-picker-grid");
 	const open = signal(false);
 
 	const selection = controllable<DateRange | undefined>({
@@ -81,7 +83,7 @@ export const DateRangePicker = component<DateRangePickerProps>((props) => {
 		// Only a completed span closes the popover.
 		if (range.to === undefined) return;
 		open(false);
-		focusSilently(document.getElementById(triggerId));
+		platform().focus(triggerId);
 	}
 
 	function label(): string {
@@ -91,37 +93,62 @@ export const DateRangePicker = component<DateRangePickerProps>((props) => {
 		return `${format.format(current.from)} — ${format.format(current.to)}`;
 	}
 
-	floatingSurface({
-		anchor: () => document.getElementById(triggerId),
+	/** Escape, where no `dismissable` listens to the document. */
+	function onKeyDown(event: KeyboardEvent): void {
+		if (platform().layers === null || event.key !== "Escape") return;
+		event.preventDefault();
+		event.stopPropagation();
+		open(false);
+	}
+	const panel = () =>
+		html`<div
+			data-slot="date-range-picker-content"
+			id="${contentId}"
+			role="dialog"
+			aria-label="${props.labels?.dialog ?? "Choose a date range"}"
+			@keydown="${onKeyDown}"
+			class="${datePickerSurface}"
+		>
+			${Calendar({
+				gridId,
+				mode: "range",
+				range: () => selection.current(),
+				defaultMonth: selection.current()?.from,
+				min: props.min,
+				max: props.max,
+				locale: props.locale,
+				captionLayout: props.captionLayout,
+				labels: props.labels,
+				onRangeChange: pick,
+			})}
+		</div>`;
+
+	const placement = "bottom-start";
+	const offset = 4;
+	const wired = layerSurface({
+		anchor: () => triggerId,
+		triggerId,
+		panelId: contentId,
 		open: () => open(),
 		onClose: () => open(false),
-		placement: "bottom-start",
-		offset: 4,
-		// Not modal, as Radix's popover and the DatePicker beside it.
-		autoFocus: true,
-		outsideFocus: true,
-		initialFocus: (content) => content.querySelector("[data-cursor]"),
-		content: () =>
-			html`<div
-				data-slot="date-range-picker-content"
-				id="${contentId}"
-				role="dialog"
-				aria-label="${props.labels?.dialog ?? "Choose a date range"}"
-				class="${datePickerSurface}"
-			>
-				${Calendar({
-					mode: "range",
-					range: () => selection.current(),
-					defaultMonth: selection.current()?.from,
-					min: props.min,
-					max: props.max,
-					locale: props.locale,
-					captionLayout: props.captionLayout,
-					labels: props.labels,
-					onRangeChange: pick,
-				})}
-			</div>`,
+		placement,
+		offset,
+		content: panel,
+		onShown: () => platform().layers?.focusIn(gridId),
 	});
+	if (!wired)
+		floatingSurface({
+			anchor: () => document.getElementById(triggerId),
+			open: () => open(),
+			onClose: () => open(false),
+			placement,
+			offset,
+			// Not modal, as Radix's popover and the DatePicker beside it.
+			autoFocus: true,
+			outsideFocus: true,
+			initialFocus: (content) => content.querySelector("[data-cursor]"),
+			content: panel,
+		});
 
 	const isoOf = (date: Date | undefined): string =>
 		date === undefined ? "" : toISODate(date);

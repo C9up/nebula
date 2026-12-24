@@ -40,6 +40,7 @@ import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
+import { platform } from "../primitives/platform.js";
 import { onExitFinished } from "../primitives/presence.js";
 
 interface CollapsibleApi {
@@ -188,7 +189,10 @@ export const CollapsibleContent = component<CollapsibleContentProps>(
 			});
 		}
 
+		// Without a DOM the panel opens and closes at once.
+		const animated = platform().layers === null;
 		onMount(() => {
+			if (!animated) return;
 			panel = document.getElementById(collapsible.contentId);
 			if (panel === null) return;
 			const element = panel;
@@ -226,7 +230,7 @@ export const CollapsibleContent = component<CollapsibleContentProps>(
 			id="${collapsible.contentId}"
 			data-state="${() => (collapsible.open() ? "open" : "closed")}"
 			data-disabled="${() => (collapsible.disabled() ? "" : undefined)}"
-			?hidden="${() => !shown()}"
+			?hidden="${() => !(animated ? shown() : collapsible.open())}"
 			class="${() => cn(read(props.class))}"
 		>${slot(props.children)}</div>`;
 	},

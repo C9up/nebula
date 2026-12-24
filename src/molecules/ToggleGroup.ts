@@ -39,6 +39,7 @@ import { cn } from "../lib/cn.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import { forward } from "../primitives/direction.js";
+import { type FocusRow, focusRow } from "../primitives/focusRow.js";
 
 /** Gap between the items, in spacing units. `0` joins them into one bar. */
 export type ToggleGroupSpacing = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
@@ -78,6 +79,8 @@ interface ToggleGroupApi {
 	/** Whether this item is the group's one tab stop. */
 	isTabStop(value: string): boolean;
 	focused(value: string): void;
+	/** The arrows, where there is no DOM. */
+	readonly row: FocusRow;
 }
 
 const ToggleGroupContext = createContext<ToggleGroupApi>("ToggleGroup");
@@ -126,6 +129,7 @@ export const ToggleGroup = component<ToggleGroupProps>((props) => {
 		onChange: props.onValueChange,
 	});
 	const selected = (): readonly string[] => state.current();
+	const row = focusRow();
 	const items: { value: string; disabled: boolean }[] = [];
 	const tabStop = signal<string | undefined>(undefined);
 	// Bumped on each registration, so an item's tab stop is recomputed once
@@ -157,6 +161,7 @@ export const ToggleGroup = component<ToggleGroupProps>((props) => {
 	}
 
 	function onKeyDown(event: KeyboardEvent): void {
+		if (row.answers(event, orientation)) return;
 		const root = event.currentTarget;
 		if (!(root instanceof HTMLElement)) return;
 		const vertical = orientation === "vertical";
@@ -201,6 +206,7 @@ export const ToggleGroup = component<ToggleGroupProps>((props) => {
 		},
 		isTabStop,
 		focused: (value) => tabStop(value),
+		row,
 	});
 
 	return html`<div
@@ -245,10 +251,13 @@ export const ToggleGroupItem = component<ToggleGroupItemProps>((props) => {
 	const on = (): boolean => group.isOn(props.value);
 	const single = group.type === "single";
 	group.register(props.value, props.disabled === true);
+	const disabled = () => props.disabled === true || group.disabled();
+	const part = group.row.part(disabled);
 
 	return html`<button
 		type="button"
 		data-slot="toggle-group-item"
+		id="${part.id}"
 		data-state="${() => (on() ? "on" : "off")}"
 		data-value="${props.value}"
 		data-variant="${() => group.variant() ?? props.variant ?? "default"}"
@@ -259,7 +268,7 @@ export const ToggleGroupItem = component<ToggleGroupItemProps>((props) => {
 		aria-pressed="${() => (single ? undefined : on() ? "true" : "false")}"
 		aria-label="${props.ariaLabel}"
 		tabindex="${() => (group.isTabStop(props.value) ? "0" : "-1")}"
-		?disabled="${() => props.disabled === true || group.disabled()}"
+		?disabled="${disabled}"
 		class="${() =>
 			cn(
 				"shrink-0 group-data-[spacing=0]/toggle-group:rounded-none group-data-[spacing=0]/toggle-group:px-2 focus:z-10 focus-visible:z-10 group-data-[spacing=0]/toggle-group:has-data-[icon=inline-end]:pr-1.5 group-data-[spacing=0]/toggle-group:has-data-[icon=inline-start]:pl-1.5 group-data-horizontal/toggle-group:data-[spacing=0]:first:rounded-l-lg group-data-vertical/toggle-group:data-[spacing=0]:first:rounded-t-lg group-data-horizontal/toggle-group:data-[spacing=0]:last:rounded-r-lg group-data-vertical/toggle-group:data-[spacing=0]:last:rounded-b-lg group-data-horizontal/toggle-group:data-[spacing=0]:data-[variant=outline]:border-l-0 group-data-vertical/toggle-group:data-[spacing=0]:data-[variant=outline]:border-t-0 group-data-horizontal/toggle-group:data-[spacing=0]:data-[variant=outline]:first:border-l group-data-vertical/toggle-group:data-[spacing=0]:data-[variant=outline]:first:border-t",
@@ -270,6 +279,10 @@ export const ToggleGroupItem = component<ToggleGroupItemProps>((props) => {
 				read(props.class),
 			)}"
 		@click="${() => group.toggle(props.value)}"
-		@focus="${() => group.focused(props.value)}"
+		@focus="${() => {
+			group.focused(props.value);
+			part.focus();
+		}}"
+		@blur="${part.blur}"
 	>${slot(props.children)}</button>`;
 });

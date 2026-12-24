@@ -31,6 +31,7 @@ import {
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
+import { platform } from "../primitives/platform.js";
 
 /**
  * A span of days. `to` is absent while the second end is still being picked —
@@ -70,6 +71,8 @@ export interface CalendarProps {
 	 * which end moved.
 	 */
 	mode?: "single" | "range";
+	/** The `id` of the grid of days, for what gives it the focus. */
+	gridId?: string;
 	/** Selected day, in `"single"` mode. Local midnight. */
 	value?: Reactive<Date | undefined>;
 	defaultValue?: Date;
@@ -256,7 +259,7 @@ export function nextRange(
 // ─── component ───────────────────────────────────────────────────────
 
 export const Calendar = component<CalendarProps>((props) => {
-	const gridId = uid("calendar-grid");
+	const gridId = props.gridId ?? uid("calendar-grid");
 	const labelId = uid("calendar-label");
 	const locale = props.locale;
 	const weekStartsOn = props.weekStartsOn ?? safeWeekStart(locale);
@@ -402,6 +405,9 @@ export const Calendar = component<CalendarProps>((props) => {
 	function focusCursor(): void {
 		// After the signal write, so the new cell exists and carries tabindex 0.
 		queueMicrotask(() => {
+			const { layers } = platform();
+			// Its one Tab stop is the cursor.
+			if (layers !== null) return layers.focusIn(gridId);
 			const grid = document.getElementById(gridId);
 			grid
 				?.querySelector<HTMLElement>("[data-cursor]")

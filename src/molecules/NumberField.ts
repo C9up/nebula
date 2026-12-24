@@ -44,10 +44,12 @@ import {
 } from "@c9up/aurora";
 import { buttonVariants } from "../atoms/Button.js";
 import { cn } from "../lib/cn.js";
+import { fieldValue } from "../lib/events.js";
 import { MinusIcon, PlusIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { accessor, type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
+import { platform } from "../primitives/platform.js";
 
 /** The group draws the border and the ring; the field inside is bare. */
 const rootClasses =
@@ -144,12 +146,25 @@ export const NumberField = component<NumberFieldProps>((props) => {
 	// False on the server and during hydration, where onMount has not run.
 	const mounted = signal(false);
 
-	const field = (): HTMLInputElement | null => {
+	// Without a DOM the field's text is a signal it is bound to.
+	const draft =
+		platform().layers === null ? null : signal(display(state.current()));
+	const drawn: { value: string } | null = draft && {
+		get value() {
+			return draft();
+		},
+		set value(text) {
+			draft(text);
+		},
+	};
+	const field = (): { value: string } | null => {
+		if (drawn !== null) return drawn;
 		const found = document.getElementById(id);
 		return found instanceof HTMLInputElement ? found : null;
 	};
-	const display = (value: number | null): string =>
-		value === null ? "" : formatter().format(value);
+	function display(value: number | null): string {
+		return value === null ? "" : formatter().format(value);
+	}
 	/** Show the committed number, formatted. */
 	function reflect(): void {
 		const input = field();
@@ -266,8 +281,7 @@ export const NumberField = component<NumberFieldProps>((props) => {
 	function onWheel(event: WheelEvent): void {
 		// Only the focused field: scrolling the page over one must not change it.
 		if (!steppable() || event.ctrlKey || event.deltaY === 0) return;
-		const input = field();
-		if (input === null || document.activeElement !== input) return;
+		if (document.activeElement?.id !== id) return;
 		event.preventDefault();
 		stepBy(event.deltaY < 0 ? 1 : -1);
 	}
@@ -315,7 +329,7 @@ export const NumberField = component<NumberFieldProps>((props) => {
 	onMount(() => {
 		// A number typed before the script, written as the server showed it
 		// (`1234.5`) or in the page's format, becomes the value.
-		const input = field();
+		const input = drawn === null ? field() : null;
 		if (input !== null && input.value !== initialRaw) {
 			const typed =
 				parseRaw(input.value) ?? parseNumber(input.value, symbols());
@@ -375,7 +389,7 @@ export const NumberField = component<NumberFieldProps>((props) => {
 			autocomplete="off"
 			autocorrect="off"
 			spellcheck="false"
-			value="${initialRaw}"
+			value="${draft ?? initialRaw}"
 			role="${() => (mounted() ? "spinbutton" : undefined)}"
 			aria-valuenow="${valueNow}"
 			aria-valuemin="${() => (mounted() ? min() : undefined)}"
@@ -392,6 +406,7 @@ export const NumberField = component<NumberFieldProps>((props) => {
 			?readonly="${readonly}"
 			?required="${accessor(props.required, false)}"
 			class="${() => cn(inputClasses, read(props.inputClass))}"
+			@input="${draft === null ? undefined : (event: Event) => void draft(fieldValue(event))}"
 			@keydown="${onKeyDown}"
 			@wheel="${onWheel}"
 			@blur="${(event: FocusEvent) => {

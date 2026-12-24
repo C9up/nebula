@@ -61,6 +61,8 @@ import { type Reactive, read } from "../lib/props.js";
 import type { Align, Placement, Side } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { FOCUSABLE_SELECTOR } from "../primitives/focusable.js";
+import { followOpen, showBeside } from "../primitives/layerSurface.js";
+import { platform } from "../primitives/platform.js";
 
 /** Upstream's default once shadcn has overridden Radix's 700ms. */
 const DEFAULT_DELAY_MS = 0;
@@ -294,7 +296,8 @@ export const Tooltip = component<TooltipProps>((props) => {
 		if (shown === self) shown = undefined;
 		// Unmounted while open: the group must not count it as open forever.
 		if (counted) group.onDrop();
-		document.removeEventListener("pointerup", release);
+		if (platform().layers === null)
+			document.removeEventListener("pointerup", release);
 	});
 
 	provide<TooltipApi>(TooltipContext, {
@@ -332,6 +335,39 @@ export const Tooltip = component<TooltipProps>((props) => {
 			registered.align === "center"
 				? registered.side
 				: `${registered.side}-${registered.align}`;
+		const panel = () =>
+			renderContent(registered, contentId, {
+				hoverable: !(
+					props.disableHoverableContent ?? group.disableHoverableContent
+				),
+				cancelPending,
+				requestClose,
+			});
+		const { layers } = platform();
+		if (layers !== null) {
+			const dismiss = () => {
+				cancelPending();
+				if (isOpen()) setOpen(false);
+			};
+			followOpen(isOpen, () => {
+				// A press on the trigger closes it too.
+				const stop = layers.onPressOutside([contentId], dismiss);
+				const hide = showBeside(layers, {
+					anchor: triggerId,
+					panelId: contentId,
+					placement,
+					// No arrow is drawn: the gap stands where it would.
+					offset: registered.sideOffset + ARROW_SIZE_PX / 2,
+					content: panel,
+					onShown: () => {},
+				});
+				return () => {
+					stop();
+					hide();
+				};
+			});
+			return html`${parts}`;
+		}
 		floatingSurface({
 			anchor: () => document.getElementById(triggerId),
 			open: isOpen,
@@ -346,14 +382,7 @@ export const Tooltip = component<TooltipProps>((props) => {
 			// A tooltip is not a layer the pointer dismisses: it closes because
 			// the pointer left, which the trigger's own handlers already say.
 			outsidePointer: false,
-			content: () =>
-				renderContent(registered, contentId, {
-					hoverable: !(
-						props.disableHoverableContent ?? group.disableHoverableContent
-					),
-					cancelPending,
-					requestClose,
-				}),
+			content: panel,
 		});
 	}
 
@@ -383,14 +412,16 @@ export interface TooltipTriggerProps {
  */
 export const TooltipTrigger = component<TooltipTriggerProps>((props) => {
 	const tooltip = inject(TooltipContext);
-	onMount(() =>
-		effect(() => {
+	onMount(() => {
+		// Without a DOM the wrapper itself says what describes it.
+		if (platform().layers !== null) return;
+		return effect(() => {
 			const open = tooltip.open();
 			const wrapper = document.getElementById(tooltip.triggerId);
 			if (wrapper === null) return;
 			describe(describedControl(wrapper), tooltip.contentId, open);
-		}),
-	);
+		});
+	});
 	return html`<span
 		data-slot="tooltip-trigger"
 		id="${tooltip.triggerId}"
@@ -399,7 +430,7 @@ export const TooltipTrigger = component<TooltipTriggerProps>((props) => {
 		@pointerenter="${() => tooltip.requestOpen(false)}"
 		@pointerleave="${() => tooltip.requestClose()}"
 		@pointerdown="${() => tooltip.press()}"
-		@click="${() => tooltip.dismiss()}"
+		@click="${platform().layers === null ? () => tooltip.dismiss() : undefined}"
 		@focusin="${() => tooltip.focus()}"
 		@focusout="${() => tooltip.requestClose()}"
 	>${slot(props.children)}</span>`;
@@ -511,8 +542,12 @@ function renderContent(
 		)}"
 		@pointerenter="${enter}"
 		@pointerleave="${leave}"
-	>${registered.render()}<span
+	>${registered.render()}${
+		platform().layers === null
+			? html`<span
 			data-slot="tooltip-arrow"
 			class="${ARROW_CLASSES}"
-		></span></div>`;
+		></span>`
+			: null
+	}</div>`;
 }
