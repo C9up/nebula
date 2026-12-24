@@ -49,6 +49,12 @@ import {
 	focusSilently,
 	isFocusable,
 } from "../primitives/focusable.js";
+import {
+	closeOutside,
+	followOpen,
+	showBeside,
+} from "../primitives/layerSurface.js";
+import { platform } from "../primitives/platform.js";
 
 const OPEN_DELAY_MS = 700;
 const CLOSE_DELAY_MS = 300;
@@ -108,6 +114,10 @@ export const HoverCard = component<HoverCardProps>((props) => {
 
 	onUnmount(cancelPending);
 
+	const { layers } = platform();
+	/** Without a DOM: the focus comes back from a card Escape closed. */
+	let returning = false;
+
 	const scheduleOpen = (): void =>
 		schedule(true, props.openDelay ?? OPEN_DELAY_MS);
 	const scheduleClose = (): void =>
@@ -144,6 +154,12 @@ export const HoverCard = component<HoverCardProps>((props) => {
 	 * is: open stays open, and a card Escape just closed does not reopen.
 	 */
 	function triggerFocusIn(event: FocusEvent): void {
+		if (layers !== null) {
+			if (returning) cancelPending();
+			else scheduleOpen();
+			returning = false;
+			return;
+		}
 		if (within(event.relatedTarget, contentId)) {
 			cancelPending();
 			return;
@@ -153,6 +169,12 @@ export const HoverCard = component<HoverCardProps>((props) => {
 
 	/** Focus moving between the trigger and the card is not leaving. */
 	function focusOut(event: FocusEvent): void {
+		if (layers !== null) {
+			// What takes the focus says so next, and undoes this.
+			returning = false;
+			scheduleClose();
+			return;
+		}
 		const next = event.relatedTarget;
 		if (within(next, triggerId) || within(next, contentId)) {
 			cancelPending();
@@ -163,6 +185,18 @@ export const HoverCard = component<HoverCardProps>((props) => {
 
 	/** Tab from the trigger enters the open card. */
 	function triggerKeyDown(event: KeyboardEvent): void {
+		if (layers !== null) {
+			if (!state.current()) return;
+			if (event.key === "Escape") {
+				event.preventDefault();
+				event.stopPropagation();
+				close("escape");
+			} else if (isPlainTab(event) && !event.shiftKey) {
+				event.preventDefault();
+				layers.focusIn(contentId);
+			}
+			return;
+		}
 		if (!isPlainTab(event) || event.shiftKey) return;
 		const card = openContent();
 		const first = card === null ? null : firstFocusable(card);
@@ -176,6 +210,16 @@ export const HoverCard = component<HoverCardProps>((props) => {
 	 * before it is the trigger, after it what follows the trigger.
 	 */
 	function contentKeyDown(event: KeyboardEvent): void {
+		if (layers !== null) {
+			const back = isPlainTab(event) && event.shiftKey;
+			if (event.key !== "Escape" && !back) return;
+			event.preventDefault();
+			event.stopPropagation();
+			returning = true;
+			layers.focusIn(triggerId);
+			if (!back) close("escape");
+			return;
+		}
 		if (!isPlainTab(event)) return;
 		const card = openContent();
 		if (card === null) return;
@@ -204,7 +248,11 @@ export const HoverCard = component<HoverCardProps>((props) => {
 	 */
 	function close(reason: DismissReason): void {
 		cancelPending();
-		if (reason === "escape" && within(document.activeElement, contentId)) {
+		if (
+			layers === null &&
+			reason === "escape" &&
+			within(document.activeElement, contentId)
+		) {
 			focusSilently(triggerFocusTarget());
 		}
 		state.set(false);
@@ -232,21 +280,46 @@ export const HoverCard = component<HoverCardProps>((props) => {
 			registered.align === "center"
 				? registered.side
 				: `${registered.side}-${registered.align}`;
+		const offset = registered.sideOffset;
+		const panel = () =>
+			renderContent(registered, {
+				contentId,
+				triggerId,
+				enter: cancelPending,
+				leave: scheduleClose,
+				focusOut,
+				keyDown: contentKeyDown,
+			});
+		if (layers !== null) {
+			followOpen(
+				() => state.current(),
+				() => {
+					const release = closeOutside(layers, contentId, triggerId, () =>
+						close("outside-pointer"),
+					);
+					const hide = showBeside(layers, {
+						anchor: triggerId,
+						panelId: contentId,
+						placement,
+						offset,
+						content: panel,
+						onShown: () => {},
+					});
+					return () => {
+						release();
+						hide();
+					};
+				},
+			);
+			return html`${parts}`;
+		}
 		floatingSurface({
 			anchor: () => document.getElementById(triggerId),
 			open: () => state.current(),
 			onClose: close,
 			placement,
-			offset: registered.sideOffset,
-			content: () =>
-				renderContent(registered, {
-					contentId,
-					triggerId,
-					enter: cancelPending,
-					leave: scheduleClose,
-					focusOut,
-					keyDown: contentKeyDown,
-				}),
+			offset,
+			content: panel,
 		});
 	}
 

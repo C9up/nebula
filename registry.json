@@ -503,10 +503,16 @@
       "files": [
         "lib/children.ts",
         "lib/cn.ts",
+        "lib/events.ts",
         "lib/icons.ts",
         "lib/id.ts",
         "lib/props.ts",
         "organisms/Command.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
+        "primitives/platform.ts",
         "primitives/virtualList.ts"
       ],
       "dependencies": [
@@ -755,6 +761,8 @@
         "primitives/floatingSurface.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts"
       ],
@@ -1071,6 +1079,8 @@
         "primitives/floatingSurface.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts"
       ],
@@ -1143,10 +1153,15 @@
       "files": [
         "lib/children.ts",
         "lib/cn.ts",
+        "lib/events.ts",
         "lib/icons.ts",
         "lib/id.ts",
         "lib/props.ts",
-        "molecules/InputOTP.ts"
+        "molecules/InputOTP.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": []
     },
@@ -1491,8 +1506,11 @@
         "primitives/dismissable.ts",
         "primitives/floating.ts",
         "primitives/floatingSurface.ts",
+        "primitives/focusRow.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts"
       ],
@@ -2168,11 +2186,15 @@
       "title": "TagsInput",
       "layer": "organisms",
       "files": [
+        "lib/events.ts",
         "lib/id.ts",
         "lib/props.ts",
         "organisms/TagsInput.ts",
         "primitives/controllable.ts",
-        "primitives/direction.ts"
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": [
         "combobox"
@@ -2250,7 +2272,11 @@
         "lib/cn.ts",
         "lib/id.ts",
         "lib/props.ts",
-        "molecules/TimeField.ts"
+        "molecules/TimeField.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": [
         "input"
@@ -2267,6 +2293,11 @@
         "lib/id.ts",
         "lib/props.ts",
         "organisms/Toast.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts"
       ],
       "dependencies": [

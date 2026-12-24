@@ -29,22 +29,27 @@ import {
 	each,
 	effect,
 	html,
+	inject,
 	memo,
 	onMount,
+	onUnmount,
 	signal,
 	type TemplateResult,
 	untrack,
 } from "@c9up/aurora";
+import { fieldValue } from "../lib/events.js";
 import { uid } from "../lib/id.js";
 import { accessor, type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import { isRightToLeft } from "../primitives/direction.js";
+import { platform } from "../primitives/platform.js";
 import {
 	Combobox,
 	ComboboxChip,
 	ComboboxChips,
 	ComboboxChipsInput,
 	ComboboxContent,
+	ComboboxContext,
 	ComboboxEmpty,
 	ComboboxItems,
 	ComboboxList,
@@ -169,6 +174,16 @@ const fieldClasses =
 const chipFocusClasses =
 	"outline-none focus-visible:ring-3 focus-visible:ring-ring/50";
 
+const useCombobox = () => inject(ComboboxContext);
+
+/** Hands the combobox around it to what is outside. */
+const reach = component<{
+	to: (combobox: ReturnType<typeof useCombobox>) => void;
+}>((props) => {
+	props.to(useCombobox());
+	return html``;
+});
+
 export const TagsInput = component<TagsInputProps>((props) => {
 	const inputId = props.id ?? uid("tags-input");
 	const labels: TagsInputLabels = { ...DEFAULT_LABELS, ...props.labels };
@@ -179,6 +194,9 @@ export const TagsInput = component<TagsInputProps>((props) => {
 	const hasSuggestions =
 		props.suggestions !== undefined || props.loadSuggestions !== undefined;
 	const disabled = (): boolean => readOr(props.disabled, false);
+	/** There is no DOM: the field's text is `query`, and the events tell it. */
+	const drawn = platform().layers !== null;
+	let combobox: ReturnType<typeof useCombobox> | undefined;
 
 	// What was typed before the script, read before hydration writes the
 	// combobox field's value over it.
@@ -309,7 +327,9 @@ export const TagsInput = component<TagsInputProps>((props) => {
 			);
 		}
 		const picked = next.filter((value) => !known.has(value));
-		if (picked.length > 0) add(picked);
+		if (picked.length === 0) return;
+		add(picked);
+		if (drawn) query("");
 	}
 
 	function field(): HTMLInputElement | null {
@@ -317,8 +337,19 @@ export const TagsInput = component<TagsInputProps>((props) => {
 		return found instanceof HTMLInputElement ? found : null;
 	}
 
+	/** Write the field's text, without a DOM. */
+	function writeText(text: string): void {
+		query(text);
+		if (hasSuggestions) combobox?.setText(text);
+	}
+
 	/** Set while the field's text is written here, so it is not read as typing. */
 	let syncing = false;
+
+	const into =
+		(input: HTMLInputElement) =>
+		(text: string): void =>
+			writeField(input, text);
 
 	function writeField(input: HTMLInputElement, text: string): void {
 		query(text);
@@ -345,13 +376,17 @@ export const TagsInput = component<TagsInputProps>((props) => {
 	 * Turns the text into tags. Unless `final`, the last part is still being
 	 * typed and stays in the field; refused tags stay there too.
 	 */
-	function absorb(input: HTMLInputElement, text: string, final: boolean): void {
+	function absorb(
+		write: (text: string) => void,
+		text: string,
+		final: boolean,
+	): void {
 		const parts = split(text, final);
 		const rest = final ? "" : (parts.pop() ?? "");
 		const refused = add(parts);
 		const left = [...refused, ...(rest.trim() === "" ? [] : [rest])];
 		const separator = delimiters[0] ?? ",";
-		writeField(input, left.length > 0 ? left.join(`${separator} `) : rest);
+		write(left.length > 0 ? left.join(`${separator} `) : rest);
 	}
 
 	function separated(text: string): boolean {
@@ -368,7 +403,64 @@ export const TagsInput = component<TagsInputProps>((props) => {
 			: (chips[chips.length - 1] ?? null);
 	}
 
+	/** `onFieldKeyDown` without a DOM. */
+	function onDrawnKeyDown(event: KeyboardEvent): void {
+		if (disabled() || event.ctrlKey || event.altKey || event.metaKey) return;
+		const text = fieldValue(event);
+		if (event.key === "Enter") {
+			if (combobox?.open() && combobox.active() !== undefined) return;
+			if (text.trim() === "") return;
+			event.preventDefault();
+			absorb(writeText, text, true);
+			return;
+		}
+		// With suggestions, the combobox's own field takes these two.
+		if (
+			!hasSuggestions &&
+			text === "" &&
+			(event.key === "Backspace" || event.key === "ArrowLeft")
+		) {
+			const last = untrack(() => keys()).at(-1);
+			if (last === undefined || combobox === undefined) return;
+			event.preventDefault();
+			platform().focus(combobox.chipId(last));
+			return;
+		}
+		if (event.key === "Escape" && text !== "" && !combobox?.open()) {
+			event.preventDefault();
+			event.stopPropagation();
+			writeText("");
+		}
+	}
+
+	/** `onInput` without a DOM. */
+	function onDrawnInput(event: Event): void {
+		if (disabled()) return;
+		const text = fieldValue(event);
+		wanted(true);
+		query(text);
+		setError(undefined);
+		if (separated(text)) absorb(writeText, text, /[\r\n\t]/.test(text));
+	}
+
+	/** From the field to a chip or a suggestion, the focus stays inside. */
+	let leaving: ReturnType<typeof setTimeout> | undefined;
+	function onDrawnFocusOut(event: FocusEvent): void {
+		clearTimeout(leaving);
+		leaving = setTimeout(() => {
+			if (combobox?.open()) return;
+			const text = untrack(() => query());
+			if (props.addOnBlur !== false && text.trim() !== "" && !disabled())
+				absorb(writeText, text, true);
+			props.onBlur?.(event);
+		});
+	}
+
 	function onFieldKeyDown(event: KeyboardEvent): void {
+		if (drawn) {
+			onDrawnKeyDown(event);
+			return;
+		}
 		const input = event.currentTarget;
 		if (!(input instanceof HTMLInputElement) || disabled()) return;
 		if (event.ctrlKey || event.altKey || event.metaKey) return;
@@ -381,7 +473,7 @@ export const TagsInput = component<TagsInputProps>((props) => {
 			if (input.hasAttribute("aria-activedescendant")) return;
 			if (input.value.trim() === "") return;
 			event.preventDefault();
-			absorb(input, input.value, true);
+			absorb(into(input), input.value, true);
 			return;
 		}
 		if (event.key === "Backspace" && input.value === "") {
@@ -430,7 +522,7 @@ export const TagsInput = component<TagsInputProps>((props) => {
 		query(input.value);
 		setError(undefined);
 		if (delimiters.some((d) => input.value.includes(d))) {
-			absorb(input, input.value, false);
+			absorb(into(input), input.value, false);
 		}
 	}
 
@@ -443,7 +535,7 @@ export const TagsInput = component<TagsInputProps>((props) => {
 		const start = input.selectionStart ?? input.value.length;
 		const end = input.selectionEnd ?? start;
 		const text = input.value.slice(0, start) + pasted + input.value.slice(end);
-		absorb(input, text, true);
+		absorb(into(input), text, true);
 	}
 
 	function onFocusIn(event: FocusEvent): void {
@@ -467,16 +559,16 @@ export const TagsInput = component<TagsInputProps>((props) => {
 			input.value.trim() !== "" &&
 			!disabled()
 		) {
-			absorb(input, input.value, true);
+			absorb(into(input), input.value, true);
 		}
 		props.onBlur?.(event);
 	}
 
 	onMount(() => {
 		mounted(true);
-		const input = field();
+		const input = drawn ? null : field();
 		if (input !== null && typedBefore.trim() !== "") {
-			absorb(input, typedBefore, true);
+			absorb(into(input), typedBefore, true);
 		}
 		const load = props.loadSuggestions;
 		if (load === undefined) return;
@@ -505,6 +597,7 @@ export const TagsInput = component<TagsInputProps>((props) => {
 			stop();
 		};
 	});
+	onUnmount(() => clearTimeout(leaving));
 
 	// Before the script, the field posts its own text; after, the tags do.
 	const fieldName = (): string | undefined =>
@@ -523,7 +616,9 @@ export const TagsInput = component<TagsInputProps>((props) => {
 			aria-describedby="${accessor(props.describedBy, undefined)}"
 			aria-invalid="${() => (isInvalid() ? "true" : undefined)}"
 			?disabled="${disabled}"
+			value="${drawn ? query : undefined}"
 			class="${fieldClasses}"
+			@input="${drawn ? onDrawnInput : undefined}"
 			@keydown="${onFieldKeyDown}"
 		/>`;
 	}
@@ -534,6 +629,7 @@ export const TagsInput = component<TagsInputProps>((props) => {
 			name: fieldName,
 			invalid: isInvalid,
 			onKeyDown: onFieldKeyDown,
+			onInput: drawn ? onDrawnInput : undefined,
 			class: "bg-transparent placeholder:text-muted-foreground",
 		})}${ComboboxContent({
 			children: () =>
@@ -561,11 +657,18 @@ export const TagsInput = component<TagsInputProps>((props) => {
 
 	return html`<div
 		data-slot="tags-input"
-		class="contents"
-		@input="${onInput}"
-		@paste="${onPaste}"
-		@focusin="${onFocusIn}"
-		@focusout="${onFocusOut}"
+		class="${drawn ? "w-full" : "contents"}"
+		@input="${drawn ? undefined : onInput}"
+		@paste="${drawn ? undefined : onPaste}"
+		@focusin="${
+			drawn
+				? () => {
+						clearTimeout(leaving);
+						wanted(true);
+					}
+				: onFocusIn
+		}"
+		@focusout="${drawn ? onDrawnFocusOut : onFocusOut}"
 	>${Combobox({
 		multiple: true,
 		id: inputId,
@@ -577,14 +680,16 @@ export const TagsInput = component<TagsInputProps>((props) => {
 		disabled: props.disabled,
 		invalid: isInvalid,
 		children: () =>
-			html`${ComboboxChips({
-				class: props.class,
-				children: html`${each(
-					entries,
-					(entry) => entry.key,
-					(entry) => chip(entry),
-				)}${hasSuggestions ? suggestionField() : plainField()}`,
-			})}`,
+			html`${drawn ? reach({ to: (api) => (combobox = api) }) : null}${ComboboxChips(
+				{
+					class: props.class,
+					children: html`${each(
+						entries,
+						(entry) => entry.key,
+						(entry) => chip(entry),
+					)}${hasSuggestions ? suggestionField() : plainField()}`,
+				},
+			)}`,
 	})}${
 		props.name === undefined
 			? null

@@ -221,9 +221,12 @@ interface ComboboxApi {
 	focusInput(): void;
 	onInput(event: Event): void;
 	onInputKeyDown(event: KeyboardEvent): void;
+	/** Write the text typed in the field. */
+	setText(text: string): void;
 }
 
-const ComboboxContext = createContext<ComboboxApi>("Combobox");
+/** @internal Shared with TagsInput. */
+export const ComboboxContext = createContext<ComboboxApi>("Combobox");
 /** True for what `ComboboxContent` builds: an input there is inside the popup. */
 const InsidePopupContext = createContext<boolean>("ComboboxContent", false);
 const GroupContext = createContext<
@@ -728,6 +731,7 @@ export const Combobox = component<ComboboxProps>((props) => {
 			return chipsId;
 		},
 		groupId,
+		setText: (text) => void draft(text),
 		chipId: (value) => `${itemId(value)}-chip`,
 		open: () => open(),
 		disabled,
@@ -1066,6 +1070,7 @@ interface InputElementOptions {
 	readonly invalid: () => boolean;
 	readonly disabled: () => boolean;
 	readonly onKeyDown?: (event: KeyboardEvent) => void;
+	readonly onInput?: (event: Event) => void;
 	/** Posts the field's own text with the form. */
 	readonly name?: Reactive<string | undefined>;
 }
@@ -1110,7 +1115,10 @@ function comboboxInputElement(
 		?disabled="${options.disabled}"
 		.value="${() => combobox.inputValue()}"
 		class="${options.classes}"
-		@input="${(event: Event) => combobox.onInput(event)}"
+		@input="${(event: Event) => {
+			combobox.onInput(event);
+			options.onInput?.(event);
+		}}"
 		@keydown="${(event: KeyboardEvent) => {
 			options.onKeyDown?.(event);
 			if (!event.defaultPrevented) combobox.onInputKeyDown(event);
@@ -2001,6 +2009,8 @@ export interface ComboboxChipsInputProps {
 	 * something before a script takes it in (TagsInput's).
 	 */
 	name?: Reactive<string | undefined>;
+	/** Runs after the field took in what was typed in it. */
+	onInput?: (event: Event) => void;
 	/**
 	 * Runs before the field's own keys. Calling `preventDefault()` skips them:
 	 * the chips' Backspace and ArrowLeft, and the combobox's.
@@ -2058,6 +2068,7 @@ export const ComboboxChipsInput = component<ComboboxChipsInputProps>(
 			invalid: () => read(props.invalid) === true || combobox.invalid(),
 			disabled: () => combobox.disabled(),
 			onKeyDown,
+			onInput: props.onInput,
 			name: props.name,
 		});
 	},

@@ -41,14 +41,18 @@ import {
 	provide,
 	signal,
 	type TemplateResult,
+	untrack,
 } from "@c9up/aurora";
 import type { Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
+import { fieldValue } from "../lib/events.js";
 import { CheckIcon, SearchIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { InputGroup, InputGroupAddon } from "../molecules/InputGroup.js";
+import { slidUnderMouse } from "../primitives/layerSurface.js";
+import { platform } from "../primitives/platform.js";
 import {
 	stickyFlowMargin,
 	type VirtualList,
@@ -101,8 +105,7 @@ interface CommandSource {
 }
 
 type Entry =
-	| { readonly item: RegisteredItem }
-	| { readonly source: CommandSource };
+	{ readonly item: RegisteredItem } | { readonly source: CommandSource };
 
 /** One mounted item's registration. */
 interface Registration {
@@ -169,12 +172,14 @@ export interface CommandProps {
 	 */
 	label?: Reactive<string | undefined>;
 	onSelect?: (value: string) => void;
+	/** The search field's `id`, for what gives it the focus. */
+	inputId?: string;
 	class?: Reactive<string>;
 	children?: Parts;
 }
 
 export const Command = component<CommandProps>((props) => {
-	const inputId = uid("command-input");
+	const inputId = props.inputId ?? uid("command-input");
 	const labelId = uid("command-label");
 	const listId = uid("command-list");
 	/** The items written as parts. */
@@ -312,7 +317,9 @@ export const Command = component<CommandProps>((props) => {
 		explicitActive(target.value);
 		// An option of a long list is likely not built: its list scrolls to it,
 		// and builds it, before the input names it.
+		const { layers } = platform();
 		if (target.source !== undefined) target.source.reveal(target.value);
+		else if (layers !== null) layers.reveal(target.id);
 		else
 			document.getElementById(target.id)?.scrollIntoView({ block: "nearest" });
 	}
@@ -393,9 +400,7 @@ export const Command = component<CommandProps>((props) => {
 		hasMatches: () => firstMatch() !== undefined,
 		run,
 		onInput(event) {
-			const target = event.target;
-			if (!(target instanceof HTMLInputElement)) return;
-			query(target.value);
+			query(fieldValue(event));
 			// Back to "the first match": leaving the highlight on an item the new
 			// query filtered out means Enter runs something invisible.
 			explicitActive(undefined);
@@ -553,6 +558,7 @@ export const CommandGroup = component<CommandGroupProps>((props) => {
 			: html`<div
 					role="presentation"
 					cmdk-group-heading=""
+					class="${platform().layers === null ? undefined : headingClasses}"
 				>${slot(props.heading)}</div>`
 	}${rows}</div>`;
 });
@@ -612,8 +618,20 @@ export const CommandItem = component<CommandItemProps>((props) => {
 		@pointermove="${() => {
 			if (command.active() !== props.value) command.setActive(props.value);
 		}}"
+		@mouseenter="${underMouse(command, () => props.value)}"
 	>${slot(children)}${checkMark()}</div>`;
 });
+
+/** `pointermove` where there is none: undefined in a browser. */
+function underMouse(
+	command: CommandApi,
+	value: () => string,
+): ((event: MouseEvent) => void) | undefined {
+	if (platform().layers === null) return undefined;
+	return (event) => {
+		if (!slidUnderMouse(event)) command.setActive(value());
+	};
+}
 
 /**
  * An option is highlighted on `pointermove`, as in Radix, never on
@@ -744,6 +762,13 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 	const source: CommandSource = {
 		matches: () => keptItems(),
 		reveal(value) {
+			const { layers } = platform();
+			if (layers !== null) {
+				const all = rows();
+				const at = all.findIndex((row) => row.key === `option:${value}`);
+				layers.reveal(containerId, all[at === 1 ? 0 : at]?.key);
+				return;
+			}
 			const index = rows().findIndex(
 				(row) => row.kind === "option" && row.item.value === value,
 			);
@@ -822,6 +847,7 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 	const unregister = command.registerSource(source);
 
 	onMount(() => {
+		if (platform().layers !== null) return;
 		container = document.getElementById(containerId);
 		windowed.attach();
 	});
@@ -877,6 +903,7 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 			@pointermove="${() => {
 				if (command.active() !== item().value) command.setActive(item().value);
 			}}"
+			@mouseenter="${underMouse(command, () => item().value)}"
 		>${() => (props.render === undefined ? item().textValue : slot(props.render(option().data))())}${checkMark()}</div>`;
 	}
 
@@ -905,6 +932,38 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 
 	const spacer = (height: () => number) =>
 		html`<div aria-hidden="true" .style="${() => `height:${height()}px`}"></div>`;
+
+	if (platform().layers !== null) {
+		// The platform builds the rows in view, and tells which they are.
+		return html`<div
+			data-slot="command-items"
+			id="${containerId}"
+			role="presentation"
+			class="${() => cn("px-1", read(props.class))}"
+		>${each(
+			rows,
+			(row) => row.key,
+			(row) => {
+				// The key holds the kind, as below.
+				const initial = untrack(row);
+				if (initial.kind === "heading")
+					return html`<div data-slot="command-items-heading" role="presentation" class="${headingClasses}">${() => {
+						const now = row();
+						return now.kind === "heading" ? now.text : "";
+					}}</div>`;
+				let last: OptionRow<T> = initial;
+				return renderOption(
+					() => {
+						const now = row();
+						if (now.kind === "option") last = now;
+						return last;
+					},
+					() => rows().indexOf(row()),
+				);
+			},
+			{ lazy: { estimate: props.itemHeight ?? 32 } },
+		)}</div>`;
+	}
 
 	return html`<div
 		data-slot="command-items"

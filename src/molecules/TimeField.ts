@@ -40,6 +40,7 @@ import { inputClasses } from "../atoms/Input.js";
 import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
 import { accessor, type Reactive, read, readOr } from "../lib/props.js";
+import { platform } from "../primitives/platform.js";
 
 /** The words the field says itself: each segment's name, and an empty one. */
 export interface TimeFieldLabels {
@@ -283,7 +284,7 @@ export const TimeField = component<TimeFieldProps>((props) => {
 		initialTime === undefined ? "" : formatTime(initialTime, withSeconds);
 
 	/** False on the server and through hydration: the native input shows. */
-	const mounted = signal(false);
+	const mounted = signal(platform().layers !== null);
 	const segments = signal<Segments>(toSegments(initialTime, cycle));
 	const labelledBy = signal<string | undefined>(props.labelledBy);
 	let emitted = initialText;
@@ -336,9 +337,26 @@ export const TimeField = component<TimeFieldProps>((props) => {
 		return found;
 	}
 
+	/** The first one has the field's `id`: a label's `for` leads to it. */
+	const segmentId = (index: number): string =>
+		index === 0 ? id : `${id}-${segmentTypes[index]}`;
+
+	/**
+	 * Without a DOM, the segment asked to take the focus and that has not said
+	 * so yet: a key typed meanwhile, still sent to the last one, is for it.
+	 */
+	let ahead: SegmentType | undefined;
+
 	/** Focus the segment `offset` away from `type`, if there is one. */
 	function focusSibling(type: SegmentType, offset: number): void {
 		const index = segmentTypes.indexOf(type) + offset;
+		if (platform().layers !== null) {
+			const to = segmentTypes[index];
+			if (to === undefined) return;
+			ahead = to;
+			platform().focus(segmentId(index));
+			return;
+		}
 		segmentInputs()[index]?.focus();
 	}
 
@@ -398,8 +416,9 @@ export const TimeField = component<TimeFieldProps>((props) => {
 		return true;
 	}
 
-	function onKeyDown(type: SegmentType, event: KeyboardEvent): void {
+	function onKeyDown(on: SegmentType, event: KeyboardEvent): void {
 		if (untrack(() => disabled())) return;
+		const type = ahead ?? on;
 		const key = event.key;
 		if (key === "ArrowLeft" || key === "ArrowRight") {
 			event.preventDefault();
@@ -485,7 +504,24 @@ export const TimeField = component<TimeFieldProps>((props) => {
 	let stop: (() => void) | undefined;
 	let unlisten: (() => void) | undefined;
 
+	/** Write a controlled value into the segments, each time it changes. */
+	function follow(): void {
+		const controlled = props.value;
+		if (controlled === undefined) return;
+		stop = effect(() => {
+			const next = read(controlled);
+			if (next === undefined || next === emitted) return;
+			const time = parseTime(next);
+			emitted = time === undefined ? "" : formatTime(time, withSeconds);
+			segments(toSegments(time, cycle));
+		});
+	}
+
 	onMount(() => {
+		if (platform().layers !== null) {
+			follow();
+			return;
+		}
 		// What was typed into the native input before the script ran.
 		const native = document.getElementById(id);
 		const hadFocus = native !== null && native === document.activeElement;
@@ -506,16 +542,7 @@ export const TimeField = component<TimeFieldProps>((props) => {
 		mounted(true);
 		if (hadFocus) segmentInputs()[0]?.focus();
 
-		const controlled = props.value;
-		if (controlled !== undefined) {
-			stop = effect(() => {
-				const next = read(controlled);
-				if (next === undefined || next === emitted) return;
-				const time = parseTime(next);
-				emitted = time === undefined ? "" : formatTime(time, withSeconds);
-				segments(toSegments(time, cycle));
-			});
-		}
+		follow();
 
 		const group = (): HTMLElement | null => document.getElementById(groupId);
 		const onFocusOut = (event: FocusEvent): void => {
@@ -531,9 +558,59 @@ export const TimeField = component<TimeFieldProps>((props) => {
 	onUnmount(() => {
 		stop?.();
 		unlisten?.();
+		clearTimeout(leaving);
 	});
 
+	/**
+	 * A segment where there is no DOM: a box with the keyboard rather than a
+	 * field, whose letters would show before anything could refuse them.
+	 */
+	function drawnSegment(type: SegmentType, index: number): TemplateResult {
+		const [low, high] = range(type);
+		return html`<div
+			id="${segmentId(index)}"
+			role="spinbutton"
+			data-slot="time-field-segment"
+			data-segment="${type}"
+			tabindex="${() => (disabled() ? undefined : "0")}"
+			aria-label="${labels[type]}"
+			aria-valuemin="${low}"
+			aria-valuemax="${high}"
+			aria-valuenow="${() => segments()[type]}"
+			aria-valuetext="${() => display(type) || labels.empty}"
+			aria-invalid="${invalid}"
+			aria-describedby="${describedBy}"
+			aria-required="${props.required === true ? "true" : undefined}"
+			aria-readonly="${() => (readonly() ? "true" : undefined)}"
+			aria-disabled="${() => (disabled() ? "true" : undefined)}"
+			class="${() =>
+				cn(
+					"mx-1 flex h-6 min-w-6 cursor-default items-center justify-center rounded-sm px-0.5 outline-none focus:bg-accent focus:text-accent-foreground",
+					display(type) === "" && "text-muted-foreground",
+				)}"
+			@focus="${() => {
+				if (ahead !== type) typed = "";
+				ahead = undefined;
+			}}"
+			@click="${() => {
+				if (!disabled()) platform().focus(segmentId(index));
+			}}"
+			@keydown="${(event: KeyboardEvent) => onKeyDown(type, event)}"
+		>${() => display(type) || "--"}</div>`;
+	}
+
+	/** Without a DOM: from one segment to another, the focus stays inside. */
+	let leaving: ReturnType<typeof setTimeout> | undefined;
+	const onLeave = (event: FocusEvent): void => {
+		clearTimeout(leaving);
+		leaving = setTimeout(() => {
+			typed = "";
+			props.onBlur?.(event);
+		});
+	};
+
 	function segment(type: SegmentType, index: number): TemplateResult {
+		if (platform().layers !== null) return drawnSegment(type, index);
 		const [low, high] = range(type);
 		const width =
 			type === "dayPeriod"
@@ -541,7 +618,7 @@ export const TimeField = component<TimeFieldProps>((props) => {
 				: 2;
 		return html`<input
 			type="text"
-			id="${index === 0 ? id : `${id}-${type}`}"
+			id="${segmentId(index)}"
 			role="spinbutton"
 			data-slot="time-field-segment"
 			data-segment="${type}"
@@ -582,6 +659,8 @@ export const TimeField = component<TimeFieldProps>((props) => {
 			aria-invalid="${invalid}"
 			data-disabled="${() => (disabled() ? "true" : undefined)}"
 			class="${groupClasses}"
+			@focusin="${platform().layers === null ? undefined : () => clearTimeout(leaving)}"
+			@focusout="${platform().layers === null ? undefined : onLeave}"
 			@mousedown="${(event: MouseEvent) => {
 				// A press on the box, between segments: the first empty one, or the first.
 				if (event.target !== event.currentTarget || untrack(() => disabled()))

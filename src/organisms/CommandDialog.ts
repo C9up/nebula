@@ -21,7 +21,7 @@
  * own search field is the visible affordance.
  */
 
-import { component, html, onMount, onUnmount } from "@c9up/aurora";
+import { component, html, onMount } from "@c9up/aurora";
 import type { Child } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
@@ -29,6 +29,7 @@ import { zoomInOut } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import { modalSurface } from "../primitives/modalSurface.js";
+import { platform } from "../primitives/platform.js";
 import { Command, type CommandProps } from "./Command.js";
 import { dialogBackdropClasses, dialogPanelClasses } from "./Dialog.js";
 
@@ -53,6 +54,7 @@ export const CommandDialog = component<CommandDialogProps>((props) => {
 	const panelId = uid("command-dialog-panel");
 	const titleId = uid("command-dialog-title");
 	const descriptionId = uid("command-dialog-description");
+	const inputId = uid("command-dialog-input");
 
 	const state = controllable<boolean>({
 		value: props.open,
@@ -77,9 +79,14 @@ export const CommandDialog = component<CommandDialogProps>((props) => {
 
 	onMount(() => {
 		if (props.shortcut === undefined) return;
+		const { layers } = platform();
+		if (layers !== null)
+			return layers.shortcut?.(`Mod+${props.shortcut}`, () =>
+				state.set(!state.current()),
+			);
 		document.addEventListener("keydown", onKeyDown, true);
+		return () => document.removeEventListener("keydown", onKeyDown, true);
 	});
-	onUnmount(() => document.removeEventListener("keydown", onKeyDown, true));
 
 	function close(): void {
 		state.set(false);
@@ -93,6 +100,7 @@ export const CommandDialog = component<CommandDialogProps>((props) => {
 	}
 
 	modalSurface({
+		layer: { panelId, triggerId: null, initialId: inputId },
 		open: () => state.current(),
 		onClose: close,
 		panel: (root) => root.querySelector(`#${CSS.escape(panelId)}`),
@@ -129,6 +137,7 @@ export const CommandDialog = component<CommandDialogProps>((props) => {
 					>${props.title ?? "Command Palette"}</h2>
 					<p id="${descriptionId}" class="sr-only">${props.description ?? "Search for a command to run..."}</p>
 					${Command({
+						inputId,
 						filter: props.filter,
 						loop: props.loop,
 						label: props.label,

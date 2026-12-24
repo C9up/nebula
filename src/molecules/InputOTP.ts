@@ -28,13 +28,16 @@ import {
 	onUnmount,
 	provide,
 	signal,
+	untrack,
 } from "@c9up/aurora";
 import type { Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
+import { fieldValue } from "../lib/events.js";
 import { MinusIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
+import { platform } from "../primitives/platform.js";
 
 /**
  * Each box is a real `<input>`, so `text-center` stands in for the centring a
@@ -50,7 +53,9 @@ interface InputOTPApi {
 	readonly disabled: () => boolean;
 	readonly invalid: () => boolean;
 	/** The character a box shows at first render, which the server writes. */
-	initial(index: number): string;
+	initial(index: number): Reactive<string>;
+	/** The box's `id`, where there is no DOM to find it by. */
+	boxId(index: number): string | undefined;
 	/** The index of the focused box, or `-1`. */
 	readonly active: () => number;
 	setActive(index: number): void;
@@ -110,6 +115,53 @@ export const InputOTP = component<InputOTPProps>((props) => {
 	const active = signal(-1);
 	let claimed = 0;
 
+	/**
+	 * Without a DOM: what each box shows, which it is bound to, and the box
+	 * asked to take the focus until it says it has it.
+	 */
+	const drawn =
+		platform().layers === null
+			? null
+			: initial.map((character) => signal(character));
+	const boxId = (index: number): string => `${groupId}-${index}`;
+	let ahead = -1;
+
+	/** Show `character` in a box that holds `was`, even if it is what it had. */
+	function redraw(index: number, was: string, character: string): void {
+		const text = drawn?.[index];
+		text?.(was);
+		text?.(character);
+	}
+
+	/** `onInput` without a DOM, where an event has the box's text and no more. */
+	function onText(index: number, text: string): void {
+		const had = untrack(() => characters())[index] ?? "";
+		const one = [...text];
+		const typed =
+			had !== "" && one.length === 2
+				? one[0] === had
+					? one[1]
+					: one[0]
+				: undefined;
+		if (one.length > 1 && typed === undefined) {
+			redraw(index, text, had);
+			spread(index, text);
+			return;
+		}
+		// Typed before the next box had the focus: it is for that one.
+		const at = ahead === -1 || typed === undefined ? index : ahead;
+		const character = typed ?? text;
+		const next = [...untrack(() => characters())];
+		next[at] = character;
+		const accepted = accepts(next);
+		if (at !== index || !accepted) redraw(index, text, had);
+		else redraw(index, text, character);
+		if (!accepted) return;
+		if (at !== index) redraw(at, "", character);
+		commit(next);
+		if (character !== "" && at < length - 1) focusBox(at + 1);
+	}
+
 	function boxes(): HTMLInputElement[] {
 		const root = document.getElementById(groupId);
 		if (root === null) return [];
@@ -121,6 +173,11 @@ export const InputOTP = component<InputOTPProps>((props) => {
 	}
 
 	function focusBox(index: number): void {
+		if (drawn !== null) {
+			ahead = Math.min(Math.max(index, 0), length - 1);
+			platform().focus(boxId(ahead));
+			return;
+		}
 		const target = boxes()[Math.min(Math.max(index, 0), length - 1)];
 		target?.focus();
 		target?.select();
@@ -152,6 +209,12 @@ export const InputOTP = component<InputOTPProps>((props) => {
 
 	/** Put the boxes back to what the code holds. */
 	function reflect(): void {
+		if (drawn !== null) {
+			characters().forEach((character, position) => {
+				drawn[position]?.(character);
+			});
+			return;
+		}
 		const inputs = boxes();
 		characters().forEach((character, position) => {
 			const input = inputs[position];
@@ -197,13 +260,15 @@ export const InputOTP = component<InputOTPProps>((props) => {
 
 	provide<InputOTPApi>(InputOTPContext, {
 		length,
-		initial: (index) => initial[index] ?? "",
+		initial: (index) => drawn?.[index] ?? initial[index] ?? "",
+		boxId: (index) => (drawn === null ? undefined : boxId(index)),
 		inputMode: props.inputMode ?? "numeric",
 		disabled: () => readOr(props.disabled, false),
 		invalid: () => readOr(props.invalid, false),
 		active: () => active(),
 		setActive(index) {
 			active(index);
+			if (index !== -1) ahead = -1;
 		},
 		slotLabel:
 			props.slotLabel ??
@@ -214,6 +279,10 @@ export const InputOTP = component<InputOTPProps>((props) => {
 			return index;
 		},
 		onInput(index, event) {
+			if (drawn !== null) {
+				onText(index, fieldValue(event));
+				return;
+			}
 			const target = event.target;
 			if (!(target instanceof HTMLInputElement)) return;
 
@@ -248,6 +317,7 @@ export const InputOTP = component<InputOTPProps>((props) => {
 				if (characters()[index] === "" && index > 0) {
 					event.preventDefault();
 					write(index - 1, "");
+					drawn?.[index - 1]?.("");
 					focusBox(index - 1);
 				}
 				return;
@@ -324,6 +394,7 @@ export const InputOTPSlot = component<InputOTPSlotProps>((props) => {
 	return html`<input
 		data-slot="input-otp-slot"
 		data-otp-index="${index}"
+		id="${otp.boxId(index)}"
 		data-active="${() => (otp.active() === index ? "true" : undefined)}"
 		type="text"
 		inputmode="${otp.inputMode}"

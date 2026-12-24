@@ -189,7 +189,8 @@ export function layerSurface(options: LayerSurfaceOptions): boolean {
 export interface ModalLayerOptions {
 	/** What the focus stays in, and a press outside of which closes. */
 	panelId: string;
-	triggerId: string;
+	/** Null when nothing opens it: the platform gives the focus back itself. */
+	triggerId: string | null;
 	/** Where the focus goes first, instead of the first thing that takes it. */
 	initialId?: string;
 }
@@ -235,7 +236,7 @@ export function modalLayer(
 		return () => {
 			release();
 			remove();
-			platform().focus(triggerId);
+			if (triggerId !== null) platform().focus(triggerId);
 		};
 	});
 	return true;

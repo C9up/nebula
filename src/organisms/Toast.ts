@@ -81,6 +81,7 @@ import {
 	type ReadSignal,
 	type Signal,
 	signal,
+	type TemplateResult,
 	untrack,
 } from "@c9up/aurora";
 import { buttonVariants } from "../atoms/Button.js";
@@ -96,6 +97,8 @@ import {
 } from "../lib/icons.js";
 import { byId, uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
+import { followOpen, insideOpenLayers } from "../primitives/layerSurface.js";
+import { type Layers, platform } from "../primitives/platform.js";
 import { portalOnMount } from "../primitives/portal.js";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -725,7 +728,7 @@ export function createToastManager(): ToastManager {
 		}
 		// No document: the server, rendering every user's pages in one process.
 		// Held there, one user's toast would reach the next user's page.
-		if (typeof document === "undefined") return;
+		if (typeof document === "undefined" && platform().layers === null) return;
 		channel.pending.push(event);
 		if (channel.pending.length > PENDING_LIMIT) channel.pending.shift();
 	}
@@ -853,6 +856,79 @@ export interface ToastViewportProps {
 	class?: Reactive<string>;
 }
 
+/** `max-w-sm`, and what is left between the region and the window's edges. */
+const DRAWN_WIDTH = 384;
+const DRAWN_MARGIN = 16;
+
+/**
+ * The region where there is no DOM (an app drawn by orbit): the toasts are a
+ * column at the bottom right, the newest last, shown whole. There is no
+ * stack to unfold, no swipe and no F6: Tab reaches their buttons.
+ */
+function drawnViewport(
+	store: ToastStore,
+	layers: Layers,
+	props: ToastViewportProps,
+): TemplateResult {
+	const viewportId = uid("toast-viewport");
+	const height = signal<number | null>(null);
+	const hold = () => {
+		store.pauseTimers();
+		store.hovering(true);
+	};
+	const release = () => {
+		store.hovering(false);
+		store.resumeTimers();
+	};
+	followOpen(
+		() => store.toasts().length > 0,
+		() => {
+			// A press on a toast closes nothing of what is open.
+			const leave = insideOpenLayers(viewportId);
+			const hide = layers.open(
+				() =>
+					html`<div
+						id="${viewportId}"
+						data-slot="toast-viewport"
+						role="region"
+						aria-live="polite"
+						aria-label="${props.label ?? "Notifications"}"
+						class="${() => cn("flex w-full flex-col-reverse gap-3", read(props.class))}"
+						@mouseenter="${hold}"
+						@mouseleave="${release}"
+					>${slot(props.children)}</div>`,
+				{
+					at() {
+						const tall = height();
+						if (tall === null) return null;
+						const window = layers.windowSize();
+						const width = Math.min(
+							DRAWN_WIDTH,
+							window.width - 2 * DRAWN_MARGIN,
+						);
+						return {
+							x: window.width - width - DRAWN_MARGIN,
+							y: window.height - tall - DRAWN_MARGIN,
+							width,
+						};
+					},
+				},
+			);
+			const stop = layers.watchBox(viewportId, (box) => {
+				if (box !== null) height(box.height);
+			});
+			return () => {
+				stop();
+				hide();
+				leave();
+				height(null);
+				release();
+			};
+		},
+	);
+	return html``;
+}
+
 /**
  * The region the toasts stack in: a polite live region, mounted empty.
  *
@@ -861,6 +937,8 @@ export interface ToastViewportProps {
  */
 export const ToastViewport = component<ToastViewportProps>((props) => {
 	const store = inject(ToastContext);
+	const { layers } = platform();
+	if (layers !== null) return drawnViewport(store, layers, props);
 	const viewportId = uid("toast-viewport");
 	const isEmpty = memo(() => store.toasts().length === 0);
 	const transitioning = memo(() =>
@@ -1216,6 +1294,50 @@ export interface ToastProps {
 	children?: Parts;
 }
 
+/** `Toast` where there is no DOM: a card in the region's column. */
+function drawnToast(store: ToastStore, props: ToastProps): TemplateResult {
+	const record = (): ToastObject => read(props.toast);
+	const titleId = signal<string | undefined>(undefined);
+	const descriptionId = signal<string | undefined>(undefined);
+	provide<ToastRootApi>(ToastRootContext, {
+		store,
+		record,
+		titleId,
+		descriptionId,
+		recalculateHeight: () => {},
+		visibleIndex: () => 0,
+		// Each is shown whole, as in an unfolded stack.
+		expanded: () => true,
+	});
+	const ending = memo(() => record().transitionStatus === "ending");
+	onMount(() =>
+		effect(() => {
+			if (!ending()) return;
+			const { id } = untrack(record);
+			// Not while the list that ends it is being written.
+			queueMicrotask(() => store.removeToast(id));
+		}),
+	);
+	return html`<div
+		data-slot="toast"
+		role="${() => (record().priority === "high" ? "alertdialog" : "dialog")}"
+		aria-labelledby="${titleId}"
+		aria-describedby="${descriptionId}"
+		data-type="${() => record().type}"
+		class="${() =>
+			cn(
+				"w-full rounded-2xl border bg-popover text-popover-foreground shadow-lg animate-in fade-in-0 slide-in-from-bottom-4 duration-200",
+				record().limited === true && "hidden",
+				read(props.class),
+			)}"
+		@keydown="${(event: KeyboardEvent) => {
+			if (event.key !== "Escape") return;
+			event.stopPropagation();
+			store.closeToast(untrack(record).id);
+		}}"
+	>${props.children?.()}</div>`;
+}
+
 /**
  * One toast. Its parts read it from here, so `children` is a function.
  *
@@ -1226,6 +1348,7 @@ export interface ToastProps {
  */
 export const Toast = component<ToastProps>((props) => {
 	const store = inject(ToastContext);
+	if (platform().layers !== null) return drawnToast(store, props);
 	const record = (): ToastObject => read(props.toast);
 	const rootId = uid("toast");
 	const directions: readonly ToastSwipeDirection[] =
@@ -1602,6 +1725,7 @@ export const ToastContent = component<ToastContentProps>((props) => {
 	const root = inject(ToastRootContext);
 	const contentId = uid("toast-content");
 	onMount(() => {
+		if (platform().layers !== null) return;
 		root.recalculateHeight();
 		const node = byId(contentId);
 		if (

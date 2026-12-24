@@ -50,6 +50,8 @@ import {
 } from "../molecules/TimeField.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { focusSilently } from "../primitives/focusable.js";
+import { layerSurface } from "../primitives/layerSurface.js";
+import { platform } from "../primitives/platform.js";
 import { Calendar, type CalendarProps } from "./Calendar.js";
 import {
 	type DatePickerLabels,
@@ -256,6 +258,9 @@ export const DateTimePicker = component<DateTimePickerProps>((props) => {
 	const valueId = `${triggerId}-value`;
 	const contentId = uid("date-time-picker-content");
 	const timeLabelId = `${contentId}-time`;
+	const gridId = `${contentId}-grid`;
+	/** Its first segment has it. */
+	const clockId = `${contentId}-clock`;
 	const timeZone = props.timeZone ?? localTimeZone();
 	const withSeconds = props.granularity === "second";
 	const labels = props.labels ?? {};
@@ -269,7 +274,7 @@ export const DateTimePicker = component<DateTimePickerProps>((props) => {
 			: wallParts(initial, timeZone, withSeconds);
 
 	/** False on the server and through hydration: the native input shows. */
-	const mounted = signal(false);
+	const mounted = signal(platform().layers !== null);
 	const open = signal(false);
 	const day = signal(start.date);
 	const time = signal(start.time);
@@ -364,13 +369,11 @@ export const DateTimePicker = component<DateTimePickerProps>((props) => {
 		report();
 		if (untrack(() => time()) === "") {
 			// The other half: straight to the hours.
-			const content = document.getElementById(contentId);
-			const first = content?.querySelector("[data-slot=time-field-segment]");
-			if (first instanceof HTMLElement) focusSilently(first);
+			platform().focus(clockId);
 			return;
 		}
 		setOpen(false);
-		focusSilently(trigger());
+		platform().focus(triggerId);
 	}
 
 	function chooseTime(next: string): void {
@@ -378,24 +381,24 @@ export const DateTimePicker = component<DateTimePickerProps>((props) => {
 		report();
 	}
 
-	floatingSurface({
-		anchor: trigger,
-		open: () => open(),
-		onClose: () => setOpen(false),
-		placement: "bottom-start",
-		offset: 4,
-		autoFocus: true,
-		outsideFocus: true,
-		initialFocus: (content) => content.querySelector("[data-cursor]"),
-		content: () =>
-			html`<div
+	/** Escape, where no `dismissable` listens to the document. */
+	function onKeyDown(event: KeyboardEvent): void {
+		if (platform().layers === null || event.key !== "Escape") return;
+		event.preventDefault();
+		event.stopPropagation();
+		setOpen(false);
+	}
+	const panel = () =>
+		html`<div
 				data-slot="date-time-picker-content"
 				id="${contentId}"
 				role="dialog"
 				aria-label="${labels.dialog ?? "Choose a date and time"}"
+				@keydown="${onKeyDown}"
 				class="${datePickerSurface}"
 			>
 				${Calendar({
+					gridId,
 					value: () => localDay(day()),
 					defaultMonth: localDay(untrack(() => day())),
 					min: boundDay(props.min),
@@ -411,6 +414,7 @@ export const DateTimePicker = component<DateTimePickerProps>((props) => {
 				>
 					<span id="${timeLabelId}" class="text-sm font-medium">${labels.time ?? "Time"}</span>
 					${TimeField({
+						id: clockId,
 						value: () => time(),
 						granularity: props.granularity,
 						hourCycle: props.hourCycle,
@@ -422,11 +426,54 @@ export const DateTimePicker = component<DateTimePickerProps>((props) => {
 						onValueChange: chooseTime,
 					})}
 				</div>
-			</div>`,
+			</div>`;
+
+	const surface = {
+		open: () => open(),
+		onClose: () => setOpen(false),
+		placement: "bottom-start",
+		offset: 4,
+		content: panel,
+	} as const;
+	const wired = layerSurface({
+		...surface,
+		anchor: () => triggerId,
+		triggerId,
+		panelId: contentId,
+		onShown: () => platform().layers?.focusIn(gridId),
 	});
+	if (!wired)
+		floatingSurface({
+			...surface,
+			anchor: trigger,
+			autoFocus: true,
+			outsideFocus: true,
+			initialFocus: (content) => content.querySelector("[data-cursor]"),
+		});
 
 	let stop: (() => void) | undefined;
+	/** Take in a controlled value, each time it changes. */
+	function follow(): void {
+		const controlled = props.value;
+		if (controlled === undefined) return;
+		stop = effect(() => {
+			const next = read(controlled);
+			if (next === undefined || next === emitted) return;
+			const at = parseInstant(next);
+			const parts =
+				at === undefined
+					? { date: "", time: "" }
+					: wallParts(at, timeZone, withSeconds);
+			day(parts.date);
+			time(parts.time);
+			emitted = untrack(() => value());
+		});
+	}
 	onMount(() => {
+		if (platform().layers !== null) {
+			follow();
+			return;
+		}
 		// What was typed into the native input before the script ran.
 		const native = document.getElementById(triggerId);
 		const hadFocus = native !== null && native === document.activeElement;
@@ -453,20 +500,7 @@ export const DateTimePicker = component<DateTimePickerProps>((props) => {
 		mounted(true);
 		if (hadFocus) focusSilently(trigger());
 
-		const controlled = props.value;
-		if (controlled === undefined) return;
-		stop = effect(() => {
-			const next = read(controlled);
-			if (next === undefined || next === emitted) return;
-			const at = parseInstant(next);
-			const parts =
-				at === undefined
-					? { date: "", time: "" }
-					: wallParts(at, timeZone, withSeconds);
-			day(parts.date);
-			time(parts.time);
-			emitted = untrack(() => value());
-		});
+		follow();
 	});
 	onUnmount(() => stop?.());
 

@@ -8,7 +8,7 @@
  *
  *     import * as orbit from "@c9up/orbit";
  *     import { orbitPlatform, usePlatform } from "@c9up/nebula/primitives";
- *     usePlatform(orbitPlatform({ ...orbit, focus, focusIn }));
+ *     usePlatform(orbitPlatform({ ...orbit, focus, focusIn, shortcut }));
  *
  * Elements are named by their `id`, the one thing both sides have.
  */
@@ -64,6 +64,11 @@ export interface Layers {
 	focusIn(id: string): void;
 	/** The text an element shows. */
 	textOf(id: string): string;
+	/**
+	 * Call `run` when the keys (`"Mod+K"`: Command on a Mac, else Ctrl) are
+	 * pressed, wherever the focus is. Missing where there is no keyboard.
+	 */
+	shortcut?(keys: string, run: () => void): () => void;
 }
 
 const browser: Platform = {
@@ -128,6 +133,7 @@ export function orbitPlatform(orbit: OrbitParts): Platform {
 			textOf: orbit.textOf,
 			reveal: orbit.reveal,
 			focusIn: orbit.focusIn,
+			shortcut: orbit.shortcut,
 		},
 	};
 }

@@ -47,6 +47,13 @@ import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { forward } from "../primitives/direction.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
+import { type FocusRow, focusRow } from "../primitives/focusRow.js";
+import {
+	closeOutside,
+	followOpen,
+	showBeside,
+} from "../primitives/layerSurface.js";
+import { platform } from "../primitives/platform.js";
 
 /** Radix's `delayDuration`. */
 const OPEN_DELAY_MS = 200;
@@ -97,10 +104,15 @@ interface NavigationMenuApi {
 	scheduleClose(): void;
 	cancelPending(): void;
 	close(): void;
+	/** The bar's entries, where there is no DOM to find them in. */
+	readonly row: FocusRow;
 }
 
 const NavigationMenuContext =
 	createContext<NavigationMenuApi>("NavigationMenu");
+
+/** True for what a panel holds: its links are no entries of the bar. */
+const InPanelContext = createContext<boolean>("NavigationMenuContent", false);
 
 interface NavigationMenuItemApi {
 	readonly index: number;
@@ -124,7 +136,11 @@ export const NavigationMenu = component<NavigationMenuProps>((props) => {
 	/** When the last panel closed, for the skip delay. */
 	let closedAt = Number.NEGATIVE_INFINITY;
 
+	/** The panel shown last: it still shows while the menu closes. */
+	const shownIndex = signal(0);
+
 	function setIndex(index: number): void {
+		if (index !== -1) shownIndex(index);
 		if (index === -1 && openIndex() !== -1) closedAt = Date.now();
 		openIndex(index);
 	}
@@ -179,30 +195,61 @@ export const NavigationMenu = component<NavigationMenuProps>((props) => {
 		scheduleClose: () => schedule(-1, CLOSE_DELAY_MS),
 		cancelPending,
 		close,
+		row: focusRow(),
 	});
 
 	const parts = props.children?.();
 
-	floatingSurface({
-		anchor: () => {
-			const entry = panels[openIndex()];
-			return entry === undefined
-				? null
-				: document.getElementById(entry.triggerId);
-		},
-		// Radix draws every panel in one viewport under the bar, at its start
-		// edge, not under the trigger that opened it.
-		positionAnchor: () => document.getElementById(rootId),
-		open: () => openIndex() !== -1,
-		onClose: close,
-		placement: "bottom-start",
-		offset: 6,
-		content: () =>
-			renderPanel(panels[openIndex()], contentId, {
-				enter: cancelPending,
-				leave: () => schedule(-1, CLOSE_DELAY_MS),
-			}),
-	});
+	const { layers } = platform();
+	const panel = (index: number) =>
+		renderPanel(panels[index], contentId, {
+			enter: cancelPending,
+			leave: () => schedule(-1, CLOSE_DELAY_MS),
+			onKeyDown(event) {
+				if (layers === null || event.key !== "Escape") return;
+				event.preventDefault();
+				event.stopPropagation();
+				const entry = panels[openIndex()];
+				close();
+				if (entry !== undefined) platform().focus(entry.triggerId);
+			},
+		});
+	if (layers !== null) {
+		followOpen(
+			() => openIndex() !== -1,
+			() => {
+				const release = closeOutside(layers, contentId, rootId, close);
+				const hide = showBeside(layers, {
+					anchor: rootId,
+					panelId: contentId,
+					placement: "bottom-start",
+					offset: 6,
+					content: () => html`${() => panel(shownIndex())}`,
+					onShown: () => {},
+				});
+				return () => {
+					release();
+					hide();
+				};
+			},
+		);
+	} else
+		floatingSurface({
+			anchor: () => {
+				const entry = panels[openIndex()];
+				return entry === undefined
+					? null
+					: document.getElementById(entry.triggerId);
+			},
+			// Radix draws every panel in one viewport under the bar, at its start
+			// edge, not under the trigger that opened it.
+			positionAnchor: () => document.getElementById(rootId),
+			open: () => openIndex() !== -1,
+			onClose: close,
+			placement: "bottom-start",
+			offset: 6,
+			content: () => panel(openIndex()),
+		});
 
 	return html`<nav
 		data-slot="navigation-menu"
@@ -281,15 +328,20 @@ function focusFirst(candidates: readonly HTMLElement[]): void {
 }
 
 export const NavigationMenuList = component<NavigationMenuListProps>(
-	(props) => html`<ul
+	(props) => {
+		const { row } = inject(NavigationMenuContext);
+		return html`<ul
 		data-slot="navigation-menu-list"
 		class="${() =>
 			cn(
 				"group flex flex-1 list-none items-center justify-center gap-0",
 				read(props.class),
 			)}"
-		@keydown="${onListKeyDown}"
-	>${slot(props.children)}</ul>`,
+		@keydown="${(event: KeyboardEvent) => {
+			if (!row.answers(event, "horizontal")) onListKeyDown(event);
+		}}"
+	>${slot(props.children)}</ul>`;
+	},
 );
 
 export interface NavigationMenuItemProps {
@@ -330,8 +382,23 @@ export const NavigationMenuTrigger = component<NavigationMenuTriggerProps>(
 		const menu = inject(NavigationMenuContext);
 		const item = inject(NavigationMenuItemContext);
 		const open = (): boolean => menu.openIndex() === item.index;
+		const part = menu.row.part(() => false, item.triggerId);
 
 		function onKeyDown(event: KeyboardEvent): void {
+			const { layers } = platform();
+			if (layers !== null && open()) {
+				if (event.key === "Escape") {
+					event.preventDefault();
+					menu.close();
+					return;
+				}
+				// Its panel is nowhere after it in the Tab order.
+				if (event.key === "ArrowDown") {
+					event.preventDefault();
+					layers.focusIn(menu.contentId);
+					return;
+				}
+			}
 			if (
 				event.key === "ArrowDown" ||
 				event.key === "Enter" ||
@@ -355,6 +422,8 @@ export const NavigationMenuTrigger = component<NavigationMenuTriggerProps>(
 			@pointerenter="${() => menu.scheduleOpen(item.index, false)}"
 			@pointerleave="${() => menu.scheduleClose()}"
 			@keydown="${onKeyDown}"
+			@focus="${part.focus}"
+			@blur="${part.blur}"
 		>${slot(props.children)}${ChevronDownIcon({
 			class:
 				"relative top-px ml-1 size-3 transition duration-300 group-data-popup-open/navigation-menu-trigger:rotate-180 group-data-open/navigation-menu-trigger:rotate-180",
@@ -371,6 +440,7 @@ export const NavigationMenuContent = component<NavigationMenuContentProps>(
 	(props) => {
 		const menu = inject(NavigationMenuContext);
 		const item = inject(NavigationMenuItemContext);
+		provide(InPanelContext, true);
 		menu.describe(item.index, {
 			body: props.children?.(),
 			panelClass: props.class,
@@ -390,8 +460,12 @@ export interface NavigationMenuLinkProps {
 export const NavigationMenuLink = component<NavigationMenuLinkProps>(
 	(props) => {
 		const menu = inject(NavigationMenuContext);
+		const part = inject(InPanelContext) ? null : menu.row.part(() => false);
 		return html`<a
 			data-slot="navigation-menu-link"
+			id="${part?.id}"
+			@focus="${part?.focus}"
+			@blur="${part?.blur}"
 			href="${props.href}"
 			data-active="${() => (read(props.active) === true ? "true" : undefined)}"
 			aria-current="${() => (read(props.active) === true ? "page" : undefined)}"
@@ -457,6 +531,7 @@ export const NavigationMenuIndicator = component<NavigationMenuIndicatorProps>(
 interface PanelHandlers {
 	enter(): void;
 	leave(): void;
+	onKeyDown(event: KeyboardEvent): void;
 }
 
 function renderPanel(
@@ -470,5 +545,6 @@ function renderPanel(
 		class="${cn(panelClasses, read(entry?.panelClass))}"
 		@pointerenter="${() => handlers.enter()}"
 		@pointerleave="${() => handlers.leave()}"
+		@keydown="${(event: KeyboardEvent) => handlers.onKeyDown(event)}"
 	>${entry?.body}</div>`;
 }

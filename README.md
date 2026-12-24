@@ -327,10 +327,10 @@ A component that only needs its template runs in an app drawn by orbit as it is.
 import * as orbit from "@c9up/orbit";
 import { orbitPlatform, usePlatform } from "@c9up/nebula/primitives";
 
-usePlatform(orbitPlatform({ ...orbit, focus, focusIn })); // `focus(id)`: orbit desktop's js/keyboard.ts
+usePlatform(orbitPlatform({ ...orbit, focus, focusIn, shortcut })); // the last three: orbit desktop's js/keyboard.ts
 ```
 
-A browser needs none of this. If `nebula add` copied the components into your project, import these two from the copied `primitives/platform`, the one they read. `Tabs`, `DropdownMenu`, `ContextMenu`, `Dialog`, `AlertDialog`, `Sheet`, `Drawer`, `Popover`, `Select`, `Tooltip`, `Accordion`, `Collapsible`, `ToggleGroup`, `Slider`, `NumberField`, `Calendar`, `DatePicker`, `DateRangePicker`, `Combobox`, `Menubar`, `Checkbox`, `Switch`, `Input` and `Textarea` work this way so far; `TimeField`, `HoverCard`, `NavigationMenu`, the other overlays and the rest still read the DOM.
+A browser needs none of this. If `nebula add` copied the components into your project, import these two from the copied `primitives/platform`, the one they read. `Tabs`, `DropdownMenu`, `ContextMenu`, `Dialog`, `AlertDialog`, `Sheet`, `Drawer`, `Popover`, `Select`, `Tooltip`, `Accordion`, `Collapsible`, `ToggleGroup`, `Slider`, `NumberField`, `Calendar`, `DatePicker`, `DateRangePicker`, `Combobox`, `Menubar`, `HoverCard`, `NavigationMenu`, `Command`, `CommandDialog`, `Toast`, `TimeField`, `DateTimePicker`, `InputOTP`, `TagsInput`, `Checkbox`, `Switch`, `Input` and `Textarea` work this way so far; `Sonner` and the rest still read the DOM. There, toasts are a plain column, without the stack or the swipe, and nothing can be pasted into a `TimeField`.
 
 ## Development
 
