@@ -8,7 +8,7 @@ Part of **[Ream](https://github.com/C9up/ream)** — a Rust-powered Node.js fram
 
 shadcn/ui is React. [Aurora](https://github.com/C9up/aurora) is a tagged-template DOM runtime with signals and no build step. nebula is the shadcn component set — the same markup, the same Tailwind classes, the same behaviour — written for Aurora. It follows shadcn's **radix-nova** style, the one shadcn's site shows: class strings, variants, sizes and parts are read from the radix-nova registry, component by component.
 
-Ninety-nine components across four atomic layers, plus the headless behaviour layer that Radix provides to shadcn. Every component in the radix-nova registry has a counterpart, and so does the Toast of shadcn's Base UI flavour. Some are narrower, and the [parity section](#parity-with-shadcn) says which. Thirty-three are not components in shadcn's registry, among them `PasswordInput`, a password field with an eye to show it, and `PasswordStrength`, the five bars that rate it.
+One hundred components across four atomic layers, plus the headless behaviour layer that Radix provides to shadcn. Every component in the radix-nova registry has a counterpart, and so does the Toast of shadcn's Base UI flavour. Some are narrower, and the [parity section](#parity-with-shadcn) says which. Thirty-four are not components in shadcn's registry, among them `PasswordInput`, a password field with an eye to show it, and `PasswordStrength`, the five bars that rate it.
 
 ## Installation
 
@@ -213,13 +213,13 @@ resources/pages/
 The rule is composition, not complexity. Slider is an atom though it is interactive, because it is one input. Card is a molecule though it is trivial, because it assembles parts.
 
 <details>
-<summary><strong>All 129 components</strong></summary>
+<summary><strong>All 130 components</strong></summary>
 
 **atoms (25)** — AccessibleIcon, AspectRatio, Avatar, Badge, Button, Checkbox, Direction, Image, Input, Kbd, Label, Marker, NativeSelect, PasswordStrength, Progress, RefBadge, ScrollArea, Separator, Skeleton, Slider, Spinner, Switch, Textarea, Toggle, VisuallyHidden
 
 **molecules (34)** — Accordion, Alert, Attachment, Bento, Breadcrumb, Bubble, ButtonGroup, Card, CodeBlock, Collapsible, CommitGraphCell, Empty, Field, InputGroup, InputOTP, Item, Markdown, Message, NumberField, Pagination, PasswordInput, Picture, PieceMap, RadioGroup, Rating, Resizable, Stepper, Table, Tabs, TimeField, ToggleGroup, Toolbar, Trace, Typography
 
-**organisms (37)** — Agenda, AlertDialog, Calendar, Carousel, Chart, ColorPicker, Combobox, Command, CommandDialog, CommitGraph, ContextMenu, DataTable, DatePicker, DateRangePicker, DateTimePicker, Dialog, DiffView, Drawer, DropdownMenu, FileDropzone, Form, HoverCard, LogView, Menubar, MessageScroller, NavigationMenu, Popover, Questionnaire, Select, Sheet, Sidebar, Sonner, TagsInput, Toast, Tooltip, Tree, VirtualGrid
+**organisms (38)** — Agenda, AlertDialog, Calendar, Carousel, Chart, ColorPicker, Combobox, Command, CommandDialog, CommitGraph, ContextMenu, DataTable, DatePicker, DateRangePicker, DateTimePicker, Dialog, DiffView, Drawer, DropdownMenu, FileDropzone, Form, HoverCard, Kanban, LogView, Menubar, MessageScroller, NavigationMenu, Popover, Questionnaire, Select, Sheet, Sidebar, Sonner, TagsInput, Toast, Tooltip, Tree, VirtualGrid
 
 **templates (3)** — AppShell, AuthLayout, SettingsLayout
 
@@ -269,7 +269,7 @@ Dialog({ children: () => html`
 ` })
 ```
 
-A few components take data instead of parts: `NativeSelect` (`options`), `Chart`, `DataTable`, `CommitGraph`, `Tree`, `VirtualGrid`, `DiffView`, `LogView`, `Agenda`, `Questionnaire`, `PieceMap`, and `Combobox` when given `options` and no children, `TagsInput` (`suggestions`), and `Canvas` (`nodes`, `edges`).
+A few components take data instead of parts: `NativeSelect` (`options`), `Chart`, `DataTable`, `CommitGraph`, `Tree`, `VirtualGrid`, `DiffView`, `LogView`, `Agenda`, `Kanban`, `Questionnaire`, `PieceMap`, and `Combobox` when given `options` and no children, `TagsInput` (`suggestions`), and `Canvas` (`nodes`, `edges`).
 
 There is no `asChild`. React's Slot clones an element and merges props into it; Aurora templates are compiled markup with nothing to clone. Where shadcn writes `<Button asChild><a/></Button>`, nebula exports the variants:
 
@@ -309,6 +309,7 @@ The headless layer is most of this package, and it is where shadcn's behaviour a
 - **Tags** — `TagsInput` announces each tag added or removed in a polite live region, names each chip's remove button after its tag ("Remove design"), and reaches its chips by the arrows from the field: the first Backspace in an empty field selects the last chip, the second removes it. A refused tag stays in the field with `aria-invalid`, its message handed to a `FieldError`.
 - **File drops** — `FileDropzone` is a real, named `<input type="file">` laid over its zone once hydrated, so Tab, Space and Enter open the dialog as on any file input, and before the script the native input posts the files; each file's remove, cancel and retry buttons are named after it, a polite `status` region tells additions, removals and finished or failed uploads, and a refused file is announced by the `Field`'s `role="alert"` error.
 - **Color pickers** — ARIA has no two-dimensional slider: `ColorPicker`'s saturation/brightness square is one `role="slider"` whose `aria-valuetext` says both values ("saturation 80%, brightness 60%"), so a change on either axis is announced; the hue and opacity bars say "hue 210°" and "opacity 50%", and before the script a native `<input type="color">` carries the same `id` and `name`.
+- **Boards** — `Kanban` has one tab stop; the arrows walk the cards, Space picks one up, the arrows move it (mirrored in a right-to-left page), and every step is announced ("Write: Doing, 2 of 3"). The focus follows a card to its new column, even when a server decides first; each card also has a menu of columns, for those who cannot drag, and a finger that scrolls never picks one up by accident.
 - **Ratings** — `Rating` is native radios in a `radiogroup`, each named ("3 stars out of 5"), so the arrow keys work and the score posts before the script; read-only it is one `role="img"` named by its score.
 - **Steppers** — the current step carries `aria-current="step"`, a completed or failing step says so in words and in its glyph, not by colour alone, moving to a step focuses its title and announces it, and before the script every step is shown in order so the form still submits.
 - **Charts** — the same data is emitted as a visually hidden `<table>`. No ARIA makes an SVG readable.

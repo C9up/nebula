@@ -463,6 +463,16 @@ export {
 	InlineCitationText,
 } from "./InlineCitation.js";
 export {
+	Kanban,
+	type KanbanCard,
+	type KanbanChange,
+	type KanbanColumn,
+	type KanbanLabels,
+	type KanbanPlace,
+	type KanbanProps,
+	type KanbanTone,
+} from "./Kanban.js";
+export {
 	formatLogTime,
 	guessLogLevel,
 	LOG_LEVELS,

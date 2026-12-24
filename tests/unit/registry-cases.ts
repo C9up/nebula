@@ -498,6 +498,23 @@ export const cases: readonly Case[] = [
 	},
 	{ name: "calendar", slot: "calendar", build: () => organisms.Calendar({}) },
 	{
+		name: "kanban",
+		slot: "kanban",
+		build: () =>
+			organisms.Kanban({
+				label: "Tasks",
+				columns: [
+					{ key: "todo", label: "To do", tone: "primary" },
+					{ key: "done", label: "Done" },
+				],
+				cards: [
+					{ key: "a", column: "todo", title: "Write", detail: "Tomorrow" },
+					{ key: "b", column: "todo", title: "Read" },
+				],
+				onMove: () => {},
+			}),
+	},
+	{
 		name: "carousel",
 		slot: "carousel",
 		build: () =>

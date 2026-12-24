@@ -1115,6 +1115,23 @@
       "dependencies": []
     },
     {
+      "name": "kanban",
+      "title": "Kanban",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/Kanban.ts",
+        "primitives/direction.ts"
+      ],
+      "dependencies": [
+        "dropdown-menu"
+      ]
+    },
+    {
       "name": "kbd",
       "title": "Kbd",
       "layer": "atoms",
