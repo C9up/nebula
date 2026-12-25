@@ -520,7 +520,7 @@ function body(props: DiffViewProps): TemplateResult {
 			@keydown="${lines?.onKey}"
 			@pan="${lines?.onDrag}"
 			@wheel="${lines?.onWheel}"
-			class="relative min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+			class="relative min-h-0 flex-1 overflow-auto select-text outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
 		>
 			<div role="row" aria-rowindex="1" class="sr-only">${() =>
 				split()

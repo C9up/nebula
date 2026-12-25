@@ -712,7 +712,7 @@ function body(props: LogViewProps): TemplateResult {
 				@keydown="${columns?.onKey}"
 				@pan="${columns?.onDrag}"
 				@wheel="${columns?.onWheel}"
-				class="relative min-h-0 flex-1 overflow-auto font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+				class="relative min-h-0 flex-1 overflow-auto select-text font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
 			>
 				<div
 					data-slot="log-lines"
