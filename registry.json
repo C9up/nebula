@@ -457,6 +457,8 @@
         "primitives/floatingSurface.ts",
         "primitives/focusTrap.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
+        "primitives/platform.ts",
         "primitives/portal.ts",
         "primitives/presence.ts"
       ],
@@ -965,7 +967,11 @@
         "lib/props.ts",
         "lib/styled.ts",
         "organisms/FileTree.ts",
-        "primitives/controllable.ts"
+        "primitives/controllable.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": [
         "button",

@@ -31,11 +31,13 @@
 
 import {
 	component,
+	effect,
 	html,
 	memo,
 	onMount,
 	signal,
 	type TemplateResult,
+	untrack,
 } from "@c9up/aurora";
 import { buttonVariants } from "../atoms/Button.js";
 import { Input } from "../atoms/Input.js";
@@ -54,7 +56,10 @@ import {
 import { uid } from "../lib/id.js";
 import { slideInFromSide, zoomInOut } from "../lib/motion.js";
 import { accessor, type Reactive, read, readOr } from "../lib/props.js";
+import type { Rect } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
+import { layerState, layerSurface } from "../primitives/layerSurface.js";
+import { platform } from "../primitives/platform.js";
 
 /** Every text the picker reads out, replaceable for another language. */
 export interface ColorPickerLabels {
@@ -96,8 +101,7 @@ const DEFAULT_LABELS: ColorPickerLabels = {
 
 /** A preset colour: its CSS text, or that and a name to read out. */
 export type ColorSwatch =
-	| string
-	| { readonly value: string; readonly label: string };
+	string | { readonly value: string; readonly label: string };
 
 export interface ColorPickerProps {
 	/** The trigger's id, and before the script the native input's: a `<label for>` points here. */
@@ -203,13 +207,16 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 	const contentId = uid("color-picker-content");
 	const listId = uid("color-picker-swatches");
 	const valueId = uid("color-picker-value");
+	const areaId = uid("color-picker-area");
+	const thumbId = uid("color-picker-thumb");
+	const { layers } = platform();
 	const withAlpha = props.alpha !== false;
 	const format = accessor<ColorFormat>(props.format, "hex");
 	const disabled = accessor(props.disabled, false);
 	const open = signal(false);
 	// False on the server and during hydration: the native input shows until
 	// the script has run.
-	const mounted = signal(false);
+	const mounted = signal(layers !== null);
 	/** The text field holds something that is not a colour. */
 	const draftInvalid = signal(false);
 
@@ -257,6 +264,7 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 	}
 
 	onMount(() => {
+		if (layers !== null) return;
 		// A colour chosen in the native input before the script ran is the
 		// person's: adopt it rather than draw over it.
 		const native = document.getElementById(triggerId);
@@ -268,31 +276,45 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 		mounted(true);
 	});
 
-	floatingSurface({
-		anchor: () => document.getElementById(triggerId),
+	const wired = layerSurface({
+		anchor: () => triggerId,
+		triggerId,
+		panelId: contentId,
 		open: () => open(),
 		onClose: () => open(false),
 		placement: "bottom-start",
 		offset: 4,
-		// Not modal, as DatePicker: focus goes in, and focus leaving closes it.
-		autoFocus: true,
-		outsideFocus: true,
-		initialFocus: (content) =>
-			content.querySelector<HTMLElement>("[data-slot=color-picker-thumb]"),
 		content: () => panel(),
+		onShown: () => platform().focus(thumbId),
 	});
+	if (!wired)
+		floatingSurface({
+			anchor: () => document.getElementById(triggerId),
+			open: () => open(),
+			onClose: () => open(false),
+			placement: "bottom-start",
+			offset: 4,
+			// Not modal, as DatePicker: focus goes in, and focus leaving closes it.
+			autoFocus: true,
+			outsideFocus: true,
+			initialFocus: (content) =>
+				content.querySelector<HTMLElement>("[data-slot=color-picker-thumb]"),
+			content: () => panel(),
+		});
 
 	// ─── the square ─────────────────────────────────────────────────────
 	let dragging = false;
 
-	function pointAt(event: PointerEvent, area: Element): void {
-		const rect = area.getBoundingClientRect();
-		if (rect.width <= 0 || rect.height <= 0) return;
-		const s = clampPercent(((event.clientX - rect.left) / rect.width) * 100);
-		const v = clampPercent(
-			100 - ((event.clientY - rect.top) / rect.height) * 100,
-		);
+	function setFrom(box: Rect | null, x: number, y: number): void {
+		if (box === null || !(box.width > 0 && box.height > 0)) return;
+		const s = clampPercent(((x - box.x) / box.width) * 100);
+		const v = clampPercent(100 - ((y - box.y) / box.height) * 100);
+		if (Number.isNaN(s) || Number.isNaN(v)) return;
 		set({ ...current(), s, v });
+	}
+
+	function pointAt(event: PointerEvent, area: Element): void {
+		setFrom(area.getBoundingClientRect(), event.clientX, event.clientY);
 	}
 
 	function onAreaDown(event: PointerEvent): void {
@@ -315,6 +337,26 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 	function onAreaMove(event: PointerEvent): void {
 		const area = event.currentTarget;
 		if (dragging && area instanceof Element) pointAt(event, area);
+	}
+
+	/** A press or a drag on the square, where there is no DOM. */
+	function onAreaTouch(event: Event): void {
+		const at = (key: string): number => Number(Reflect.get(event, key));
+		if (Reflect.get(event, "phase") === "cancel") return;
+		let box: Rect | null = null;
+		layers?.watchBox(areaId, (now) => {
+			box = now;
+		})();
+		setFrom(box, at("pageX"), at("pageY"));
+		platform().focus(thumbId);
+	}
+
+	/** Escape, where no `dismissable` listens to the document. */
+	function onPanelKey(event: KeyboardEvent): void {
+		if (layers === null || event.key !== "Escape") return;
+		event.preventDefault();
+		event.stopPropagation();
+		open(false);
 	}
 
 	const stopDragging = (): void => {
@@ -346,6 +388,16 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 	}
 
 	// ─── the text field ─────────────────────────────────────────────────
+	/** Without a DOM, the field's text: what is typed, then the colour. */
+	const draft = layers === null ? null : signal(text());
+	if (draft !== null)
+		onMount(() =>
+			effect(() => {
+				const now = text();
+				untrack(() => draft(now));
+			}),
+		);
+
 	function commitText(entry: string, event: Event): void {
 		const parsed = parseColor(entry);
 		if (parsed === undefined) {
@@ -356,6 +408,10 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 		take(parsed);
 		// Written back even when the colour did not change: `#FFF` becomes
 		// `#ffffff`, the canonical text.
+		if (draft !== null) {
+			draft(text());
+			return;
+		}
 		const field = event.target;
 		if (field instanceof HTMLInputElement) field.value = text();
 	}
@@ -399,15 +455,20 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 		const canPick = eyeDropperConstructor() !== undefined;
 		return html`<div
 			data-slot="color-picker-content"
+			data-state="${layerState()}"
 			id="${contentId}"
+			@keydown="${onPanelKey}"
 			role="dialog"
 			aria-label="${labels.dialog}"
 			class="${colorPickerSurface}"
 		>
 			<div
+				id="${areaId}"
 				data-slot="color-picker-area"
 				class="relative h-36 w-full cursor-crosshair touch-none rounded-md select-none"
 				.style="${() => `background-color:hsl(${current().h} 100% 50%)`}"
+				@click="${layers === null ? undefined : onAreaTouch}"
+				@pan="${layers === null ? undefined : onAreaTouch}"
 				@pointerdown="${onAreaDown}"
 				@pointermove="${onAreaMove}"
 				@pointerup="${stopDragging}"
@@ -418,6 +479,7 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 				<div aria-hidden="true" class="absolute inset-0 rounded-md bg-linear-to-b from-transparent to-black"></div>
 				<div
 					role="slider"
+					id="${thumbId}"
 					tabindex="0"
 					data-slot="color-picker-thumb"
 					aria-label="${labels.area}"
@@ -491,19 +553,23 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 			</div>
 			${Input({
 				dataSlot: "color-picker-text",
-				value: text,
+				value: draft ?? text,
 				label: labels.input,
 				invalid: draftInvalid,
 				spellcheck: false,
 				autocapitalize: "off",
 				autocomplete: "off",
 				class: "font-mono",
-				onInput: () => draftInvalid(false),
+				onInput: (entry) => {
+					draft?.(entry);
+					draftInvalid(false);
+				},
 				onChange: commitText,
 				onKeyDown: (event) => {
 					if (event.key !== "Enter") return;
 					event.preventDefault();
-					if (event.target instanceof HTMLInputElement)
+					if (draft !== null) commitText(draft(), event);
+					else if (event.target instanceof HTMLInputElement)
 						commitText(event.target.value, event);
 				},
 			})}

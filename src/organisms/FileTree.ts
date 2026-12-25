@@ -31,6 +31,7 @@ import {
 	createContext,
 	html,
 	inject,
+	onUnmount,
 	provide,
 	signal,
 } from "@c9up/aurora";
@@ -44,6 +45,7 @@ import { type Reactive, read } from "../lib/props.js";
 import { styledSpan } from "../lib/styled.js";
 import { Collapsible, CollapsibleContent } from "../molecules/Collapsible.js";
 import { controllable } from "../primitives/controllable.js";
+import { platform } from "../primitives/platform.js";
 
 interface FileTreeApi {
 	readonly expanded: () => ReadonlySet<string>;
@@ -55,12 +57,26 @@ interface FileTreeApi {
 	activate(path: string): void;
 	/** The first row claims the tab stop until a row is focused. */
 	claimFirst(path: string): void;
+	/** Without a DOM the rows say what they are; this returns their `id`. */
+	row(row: Omit<DrawnRow, "id">): string;
+}
+
+/** A row where there is no DOM to look it up in. */
+interface DrawnRow {
+	readonly id: string;
+	readonly path: string;
+	/** The folders it is in, outermost first. */
+	readonly within: readonly string[];
+	readonly folder: boolean;
 }
 
 const FileTreeContext = createContext<FileTreeApi>("FileTree");
 
 /** How deep a row sits, for `aria-level`. */
 const LevelContext = createContext<number>("FileTreeLevel");
+
+/** The paths of the folders a row is in, outermost first. */
+const WithinContext = createContext<readonly string[]>("FileTreeWithin");
 
 export interface FileTreeProps {
 	/** The open folders' paths. Controlled. */
@@ -106,17 +122,21 @@ export const FileTree = component<FileTreeProps>((props) => {
 	});
 	const active = signal<string | undefined>(undefined);
 	let first: string | undefined;
+	const drawn = new Map<string, DrawnRow>();
+	const rowId = (path: string): string => `${id}-${path}`;
+
+	function toggle(path: string, open?: boolean): void {
+		const next = new Set(expanded.current());
+		const opening = open ?? !next.has(path);
+		if (opening === next.has(path)) return;
+		if (opening) next.add(path);
+		else next.delete(path);
+		expanded.set(next);
+	}
 
 	provide<FileTreeApi>(FileTreeContext, {
 		expanded: () => expanded.current(),
-		toggle(path, open) {
-			const next = new Set(expanded.current());
-			const opening = open ?? !next.has(path);
-			if (opening === next.has(path)) return;
-			if (opening) next.add(path);
-			else next.delete(path);
-			expanded.set(next);
-		},
+		toggle,
 		selected: () => selected.current(),
 		select: (path) => selected.set(path),
 		active: () => active() ?? first,
@@ -124,8 +144,57 @@ export const FileTree = component<FileTreeProps>((props) => {
 		claimFirst(path) {
 			first ??= path;
 		},
+		row(row) {
+			drawn.set(row.path, { ...row, id: rowId(row.path) });
+			onUnmount(() => drawn.delete(row.path));
+			return rowId(row.path);
+		},
 	});
 	provide<number>(LevelContext, 1);
+	provide<readonly string[]>(WithinContext, []);
+
+	/** The keys, from the row that has the focus. Enter and Space press it. */
+	function onDrawnKey(event: KeyboardEvent): void {
+		const open = expanded.current();
+		const shown = platform().inOrder(
+			[...drawn.values()].flatMap((row) =>
+				row.within.every((path) => open.has(path)) ? [row.id] : [],
+			),
+		);
+		const row = drawn.get(active() ?? first ?? "");
+		if (row === undefined) return;
+		const at = shown.indexOf(row.id);
+		let next: string | undefined;
+		switch (event.key) {
+			case "ArrowDown":
+				next = shown[at + 1];
+				break;
+			case "ArrowUp":
+				next = shown[at - 1];
+				break;
+			case "Home":
+				next = shown[0];
+				break;
+			case "End":
+				next = shown.at(-1);
+				break;
+			case "ArrowRight":
+				if (!row.folder) return;
+				if (open.has(row.path)) next = shown[at + 1];
+				else toggle(row.path, true);
+				break;
+			case "ArrowLeft": {
+				const parent = row.within.at(-1);
+				if (row.folder && open.has(row.path)) toggle(row.path, false);
+				else if (parent !== undefined) next = rowId(parent);
+				break;
+			}
+			default:
+				return;
+		}
+		event.preventDefault();
+		if (next !== undefined) platform().focus(next);
+	}
 
 	function onKeyDown(event: KeyboardEvent): void {
 		const tree = document.getElementById(id);
@@ -177,7 +246,7 @@ export const FileTree = component<FileTreeProps>((props) => {
 		role="tree"
 		aria-label="${props.label ?? "Files"}"
 		class="${() => cn("flex w-full flex-col text-sm", read(props.class))}"
-		@keydown="${onKeyDown}"
+		@keydown="${platform().layers === null ? onKeyDown : onDrawnKey}"
 	>${props.children?.()}</div>`;
 });
 
@@ -213,6 +282,52 @@ export const FileTreeFolder = component<FileTreeFolderProps>((props) => {
 	tree.claimFirst(props.path);
 	provide<number>(LevelContext, level + 1);
 	const open = (): boolean => tree.expanded().has(props.path);
+	const within = inject(WithinContext);
+	provide<readonly string[]>(WithinContext, [...within, props.path]);
+
+	const content = () =>
+		props.row === undefined
+			? html`${ChevronRightIcon({ class: "transition-transform group-data-[state=open]/file-tree-row:rotate-90" })}${FileTreeIcon(
+					{ children: FolderIcon() },
+				)}${FileTreeName({ id: nameId, children: props.name })}`
+			: html`<span id="${nameId}" class="contents">${slot(props.row)}</span>`;
+	const files = () =>
+		Collapsible({
+			dataSlot: "file-tree-folder-collapsible",
+			open,
+			onOpenChange: (next) => tree.toggle(props.path, next),
+			children: () =>
+				CollapsibleContent({
+					class:
+						"overflow-hidden duration-200 [--radix-accordion-content-height:var(--radix-collapsible-content-height)] data-open:animate-accordion-down data-closed:animate-accordion-up",
+					children: html`<div role="group" class="ml-4 flex flex-col">${props.children?.()}</div>`,
+				}),
+		});
+
+	// Without a DOM the row is the item, and its children stand under it: the
+	// platform's focus ring goes around the item whole.
+	if (platform().layers !== null) {
+		const id = tree.row({ path: props.path, within, folder: true });
+		return html`<div
+			data-slot="file-tree-folder"
+			class="${() => cn("flex flex-col", read(props.class))}"
+		><div
+				id="${id}"
+				data-slot="file-tree-row"
+				role="treeitem"
+				aria-expanded="${() => (open() ? "true" : "false")}"
+				aria-level="${level}"
+				aria-labelledby="${nameId}"
+				tabindex="${() => (tree.active() === props.path ? "0" : "-1")}"
+				data-state="${() => (open() ? "open" : "closed")}"
+				class="${cn("group/file-tree-row", rowClasses)}"
+				@focus="${() => tree.activate(props.path)}"
+				@click="${() => {
+					tree.activate(props.path);
+					tree.toggle(props.path);
+				}}"
+			>${content()}</div>${files()}</div>`;
+	}
 	return html`<div
 		data-slot="file-tree-folder"
 		role="treeitem"
@@ -235,23 +350,7 @@ export const FileTreeFolder = component<FileTreeFolderProps>((props) => {
 			data-slot="file-tree-row"
 			data-state="${() => (open() ? "open" : "closed")}"
 			class="${cn("group/file-tree-row", rowClasses)}"
-		>${
-			props.row === undefined
-				? html`${ChevronRightIcon({ class: "transition-transform group-data-[state=open]/file-tree-row:rotate-90" })}${FileTreeIcon(
-						{ children: FolderIcon() },
-					)}${FileTreeName({ id: nameId, children: props.name })}`
-				: html`<span id="${nameId}" class="contents">${slot(props.row)}</span>`
-		}</div>${Collapsible({
-			dataSlot: "file-tree-folder-collapsible",
-			open,
-			onOpenChange: (next) => tree.toggle(props.path, next),
-			children: () =>
-				CollapsibleContent({
-					class:
-						"overflow-hidden duration-200 [--radix-accordion-content-height:var(--radix-collapsible-content-height)] data-open:animate-accordion-down data-closed:animate-accordion-up",
-					children: html`<div role="group" class="ml-4 flex flex-col">${props.children?.()}</div>`,
-				}),
-		})}</div>`;
+		>${content()}</div>${files()}</div>`;
 });
 
 export interface FileTreeFileProps {
@@ -271,7 +370,13 @@ export const FileTreeFile = component<FileTreeFileProps>((props) => {
 	const nameId = uid("file-tree-name");
 	tree.claimFirst(props.path);
 	const selected = (): boolean => tree.selected() === props.path;
+	const within = inject(WithinContext);
+	const id =
+		platform().layers === null
+			? undefined
+			: tree.row({ path: props.path, within, folder: false });
 	return html`<div
+		id="${id}"
 		data-slot="file-tree-file"
 		role="treeitem"
 		aria-selected="${() => (selected() ? "true" : "false")}"

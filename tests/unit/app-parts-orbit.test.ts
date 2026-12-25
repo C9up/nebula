@@ -9,7 +9,13 @@ import {
 	ResizablePanel,
 	ResizablePanelGroup,
 } from "../../src/molecules/Resizable.js";
+import { ColorPicker } from "../../src/organisms/ColorPicker.js";
 import { DataTable } from "../../src/organisms/DataTable.js";
+import {
+	FileTree,
+	FileTreeFile,
+	FileTreeFolder,
+} from "../../src/organisms/FileTree.js";
 import {
 	Sidebar,
 	SidebarProvider,
@@ -201,5 +207,98 @@ describe("without a DOM", () => {
 		get("[data-slot=data-table-sort]").click();
 		get("[data-slot=data-table-sort]").click();
 		expect(first()).toBe("29");
+	});
+
+	it("a file tree is walked by the keys, its shown rows alone", () => {
+		const picked = vi.fn();
+		show(
+			FileTree({
+				defaultExpanded: new Set(["app"]),
+				onSelect: picked,
+				children: () => [
+					FileTreeFolder({
+						path: "app",
+						name: "app",
+						children: () =>
+							FileTreeFolder({
+								path: "app/ui",
+								name: "ui",
+								children: () =>
+									FileTreeFile({ path: "app/ui/b", name: "b.ts" }),
+							}),
+					}),
+					FileTreeFile({ path: "pkg", name: "package.json" }),
+				],
+			}),
+		);
+		const at = () => document.activeElement?.textContent?.trim();
+		const go = (key: string) => {
+			document.activeElement?.dispatchEvent(keydown(key));
+		};
+		get("[role=treeitem][tabindex='0']").focus();
+		go("ArrowDown");
+		expect(at()).toBe("ui");
+		go("ArrowDown");
+		expect(at()).toBe("package.json");
+		go("ArrowUp");
+		go("ArrowRight");
+		go("ArrowRight");
+		expect(at()).toBe("b.ts");
+		document.activeElement?.dispatchEvent(
+			new MouseEvent("click", { bubbles: true }),
+		);
+		expect(picked).toHaveBeenCalledWith("app/ui/b");
+		go("ArrowLeft");
+		expect(at()).toBe("ui");
+		go("ArrowLeft");
+		expect(document.activeElement?.getAttribute("aria-expanded")).toBe("false");
+		go("Home");
+		expect(at()).toBe("app");
+		go("End");
+		expect(at()).toBe("package.json");
+	});
+
+	it("a colour is picked by a drag, by its text and by a swatch", () => {
+		const heard = vi.fn();
+		show(
+			ColorPicker({
+				defaultValue: "#ff0000",
+				swatches: ["#22c55e"],
+				onValueChange: heard,
+			}),
+		);
+		get("[data-slot=color-picker-trigger]").click();
+		const thumb = get("[data-slot=color-picker-thumb]");
+		expect(document.activeElement).toBe(thumb);
+		const area = get("[data-slot=color-picker-area]");
+		const box = orbit.boxOf(area.id);
+		const at = (type: string, dx: number) =>
+			area.dispatchEvent(
+				new PointerEvent(type, {
+					bubbles: true,
+					clientX: (box?.x ?? 0) + dx,
+					clientY: box?.y,
+					pointerId: 1,
+					isPrimary: true,
+				}),
+			);
+		at("pointerdown", 0);
+		at("pointermove", 25);
+		at("pointermove", 50);
+		expect(heard).toHaveBeenLastCalledWith("#ff8080");
+		const field = get("[data-slot=color-picker-text]");
+		if (!(field instanceof HTMLInputElement)) throw new Error("no field");
+		field.value = "#0F0";
+		field.dispatchEvent(new Event("input", { bubbles: true }));
+		field.focus();
+		document.activeElement?.dispatchEvent(keydown("Enter"));
+		expect(heard).toHaveBeenLastCalledWith("#00ff00");
+		expect(field.value).toBe("#00ff00");
+		get("[data-slot=color-picker-swatch]").click();
+		expect(heard).toHaveBeenLastCalledWith("#22c55e");
+		expect(field.value).toBe("#22c55e");
+		thumb.focus();
+		document.activeElement?.dispatchEvent(keydown("Escape"));
+		expect(document.querySelector("[data-slot=color-picker-area]")).toBeNull();
 	});
 });
