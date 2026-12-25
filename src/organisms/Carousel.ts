@@ -43,6 +43,8 @@ import { cn } from "../lib/cn.js";
 import { ChevronLeftIcon, ChevronRightIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
+import type { Rect } from "../primitives/floating.js";
+import { type Layers, platform } from "../primitives/platform.js";
 
 /**
  * What a Carousel exposes, through `setApi` or `useCarousel()`: shadcn's
@@ -73,8 +75,21 @@ interface CarouselInternals {
 	readonly horizontal: boolean;
 	/** Claim the next slide's position, for its "n of m" label. */
 	claimSlide(): number;
+	/** Where there is no DOM: the strip is moved, not scrolled. */
+	readonly drawn: DrawnStrip | null;
 	onScroll(): void;
 	onScrollEnd(): void;
+}
+
+/** A strip where nothing scrolls sideways: it slides under its viewport. */
+interface DrawnStrip {
+	/** Call from a slide's setup, for its element's `id`. */
+	slide(): string;
+	/** How far it slid, in px (reactive). */
+	readonly moved: () => number;
+	/** It follows a drag: no transition then. */
+	readonly dragged: () => boolean;
+	onPan(event: Event): void;
 }
 
 const CarouselContext = createContext<CarouselInternals>("Carousel");
@@ -89,6 +104,9 @@ export function useCarousel(): CarouselApi {
 
 /** How long a strip must stay still to count as settled, without `scrollend`. */
 const SETTLE_MS = 120;
+
+/** How fast a drag ends for the strip to go on to the next slide, in px/s. */
+const THROWN = 300;
 
 export interface CarouselProps {
 	/** Announced before the slides. */
@@ -203,6 +221,96 @@ export const Carousel = component<CarouselProps>((props) => {
 		select(nearest);
 	}
 
+	// ── Without a DOM ───────────────────────────────────────────────────────
+
+	const { layers } = platform();
+	const slideIds: string[] = [];
+	const moved = signal(0);
+	const dragged = signal(false);
+	let from = 0;
+
+	/** Each slide's distance from the first, and the furthest it slides. */
+	function measure(on: Layers): { offsets: number[]; most: number } | null {
+		const boxOf = (id: string): Rect | null => {
+			let found: Rect | null = null;
+			on.watchBox(id, (box) => {
+				found = box;
+			})();
+			return found;
+		};
+		const boxes = slideIds.map(boxOf).filter((box) => box !== null);
+		const [first, last, strip] = [boxes[0], boxes.at(-1), boxOf(trackId)];
+		if (first === undefined || last === undefined || strip === null)
+			return null;
+		const start = (box: Rect) => (horizontal ? box.x : box.y);
+		const long = (box: Rect) => (horizontal ? box.width : box.height);
+		return {
+			offsets: boxes.map((box) => start(box) - start(first)),
+			most: Math.max(start(last) + long(last) - start(first) - long(strip), 0),
+		};
+	}
+
+	/** Slide so `index` starts the view, or as near as the strip goes. */
+	function slideTo(on: Layers, index: number): void {
+		const strip = measure(on);
+		if (strip === null) return;
+		const to = Math.min(strip.offsets[index] ?? 0, strip.most);
+		moved(to);
+		atStart(to <= 1);
+		atEnd(to >= strip.most - 1);
+	}
+
+	function stepBy(on: Layers, direction: 1 | -1): void {
+		const strip = measure(on);
+		if (strip === null) return;
+		// The last slides in view all rest at the end: the first of them is
+		// as far as an arrow goes, and where it goes back from.
+		const last = strip.offsets.findIndex((offset) => offset >= strip.most - 1);
+		const end = last === -1 ? slides() - 1 : last;
+		const to = clamp(Math.min(Math.min(selected(), end) + direction, end));
+		slideTo(on, to);
+		select(to);
+	}
+
+	/** It follows the drag, then rests on the slide that is nearest. */
+	function onPan(event: Event): void {
+		if (layers === null) return;
+		const number = (key: string): number => {
+			const value = Number(Reflect.get(event, key));
+			return Number.isFinite(value) ? value : 0;
+		};
+		const phase: unknown = Reflect.get(event, "phase");
+		const strip = measure(layers);
+		if (strip === null) return;
+		if (phase === "start") from = moved();
+		const to = Math.min(
+			Math.max(from - number(horizontal ? "dx" : "dy"), 0),
+			strip.most,
+		);
+		if (phase === "start" || phase === "move") {
+			dragged(true);
+			moved(to);
+			return;
+		}
+		dragged(false);
+		if (phase === "cancel") {
+			slideTo(layers, selected());
+			return;
+		}
+		const speed = number(horizontal ? "vx" : "vy");
+		let nearest = 0;
+		strip.offsets.forEach((offset, index) => {
+			const best = strip.offsets[nearest] ?? 0;
+			if (Math.abs(offset - to) < Math.abs(best - to)) nearest = index;
+		});
+		// Thrown: on to the next one that way, however near this one is.
+		const rest = strip.offsets[nearest] ?? 0;
+		if (speed < -THROWN && rest < to) nearest = clamp(nearest + 1);
+		if (speed > THROWN && rest > to) nearest = clamp(nearest - 1);
+		slideTo(layers, nearest);
+		select(nearest);
+	}
+
 	function onScroll(): void {
 		syncEdges();
 		// `scrollend` settles it at once where the browser has it; the timer
@@ -221,6 +329,10 @@ export const Carousel = component<CarouselProps>((props) => {
 	 * when the smooth scroll lands.
 	 */
 	function scrollByPage(direction: 1 | -1): void {
+		if (layers !== null) {
+			stepBy(layers, direction);
+			return;
+		}
 		const element = track();
 		if (element === null) return;
 		const first = element.firstElementChild;
@@ -246,6 +358,11 @@ export const Carousel = component<CarouselProps>((props) => {
 	}
 
 	function scrollTo(index: number): void {
+		if (layers !== null) {
+			slideTo(layers, clamp(index));
+			select(clamp(index));
+			return;
+		}
 		const element = track();
 		if (element === null) return;
 		const target = clamp(index);
@@ -273,14 +390,22 @@ export const Carousel = component<CarouselProps>((props) => {
 		}
 	}
 
+	let unwatch: (() => void) | undefined;
 	onMount(() => {
+		if (layers !== null) {
+			unwatch = layers.watchBox(trackId, () => {
+				if (!dragged()) slideTo(layers, selected());
+			});
+			return;
+		}
 		syncEdges();
 		window.addEventListener("resize", syncEdges);
 	});
 
 	onUnmount(() => {
 		if (settleTimer !== undefined) clearTimeout(settleTimer);
-		window.removeEventListener("resize", syncEdges);
+		if (layers === null) window.removeEventListener("resize", syncEdges);
+		unwatch?.();
 		listeners.clear();
 	});
 
@@ -309,6 +434,22 @@ export const Carousel = component<CarouselProps>((props) => {
 			slides(slides() + 1);
 			return slides();
 		},
+		drawn:
+			layers === null
+				? null
+				: {
+						slide() {
+							const id = uid("carousel-slide");
+							slideIds.push(id);
+							onUnmount(() => {
+								slideIds.splice(slideIds.indexOf(id), 1);
+							});
+							return id;
+						},
+						moved: () => moved(),
+						dragged: () => dragged(),
+						onPan,
+					},
 		onScroll,
 		onScrollEnd: settle,
 	});
@@ -352,6 +493,27 @@ export interface CarouselContentProps {
  */
 export const CarouselContent = component<CarouselContentProps>((props) => {
 	const carousel = inject(CarouselContext);
+	const { drawn } = carousel;
+	if (drawn !== null)
+		return html`<div data-slot="carousel-content" class="overflow-hidden">
+		<div
+			id="${carousel.trackId}"
+			tabindex="0"
+			@pan="${drawn.onPan}"
+			class="${() =>
+				cn(
+					"flex outline-none",
+					carousel.horizontal ? "-ml-4" : "-mt-4 max-h-96 flex-col",
+					!drawn.dragged() &&
+						"transition-transform duration-300 motion-reduce:transition-none",
+					read(props.class),
+				)}"
+			.style="${() =>
+				carousel.horizontal
+					? `translate:${-drawn.moved()}px 0px`
+					: `translate:0px ${-drawn.moved()}px`}"
+		>${slot(props.children)}</div>
+	</div>`;
 	return html`<div data-slot="carousel-content" class="overflow-hidden">
 		<div
 			id="${carousel.trackId}"
@@ -390,6 +552,7 @@ export const CarouselItem = component<CarouselItemProps>((props) => {
 	const carousel = inject(CarouselContext);
 	const position = carousel.claimSlide();
 	return html`<div
+		id="${carousel.drawn?.slide()}"
 		data-slot="carousel-item"
 		role="group"
 		aria-roledescription="${props.roleDescription ?? "slide"}"

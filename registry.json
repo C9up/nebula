@@ -324,7 +324,11 @@
         "lib/icons.ts",
         "lib/id.ts",
         "lib/props.ts",
-        "organisms/Carousel.ts"
+        "organisms/Carousel.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": [
         "button"
@@ -354,9 +358,14 @@
       "layer": "organisms",
       "files": [
         "lib/cn.ts",
+        "lib/color.ts",
         "lib/id.ts",
         "lib/props.ts",
-        "organisms/Chart.ts"
+        "organisms/Chart.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": []
     },

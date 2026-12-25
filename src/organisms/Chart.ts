@@ -43,8 +43,10 @@ import {
 	type TemplateResult,
 } from "@c9up/aurora";
 import { cn } from "../lib/cn.js";
+import { formatColor, parseColor } from "../lib/color.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
+import { platform } from "../primitives/platform.js";
 
 export interface ChartSeries {
 	key: string;
@@ -139,6 +141,35 @@ const NOMINAL_PLOT_WIDTH = 600;
 function colorFor(series: ChartSeries, index: number): string {
 	return series.color ?? `var(--chart-${(index % 5) + 1})`;
 }
+
+/** `--chart-1`…`--chart-5` as text colours. */
+const CHART_TEXT = [
+	"text-chart-1",
+	"text-chart-2",
+	"text-chart-3",
+	"text-chart-4",
+	"text-chart-5",
+];
+
+/**
+ * A series' colour as the text colour its shapes take, where there is no DOM:
+ * a theme's variables are only known there through a class. A `color` that is
+ * another `var()` than `--chart-*` falls back to the series' place.
+ */
+function inkFor(
+	series: ChartSeries,
+	index: number,
+): { class: string | undefined; style: string } {
+	const own = parseColor(series.color ?? "");
+	if (own !== undefined)
+		return { class: undefined, style: `color:${formatColor(own, "hex")}` };
+	const named = /^var\(--(?:color-)?chart-([1-5])\)$/.exec(series.color ?? "");
+	const place = named ? Number(named[1]) - 1 : index % CHART_TEXT.length;
+	return { class: CHART_TEXT[place], style: "" };
+}
+
+/** The most strips laid over a plot to tell where the mouse is. */
+const MOST_STRIPS = 200;
 
 /** The value of `key`, or `null` for a gap. */
 function numberAt(datum: ChartDatum, key: string): number | null {
@@ -405,8 +436,13 @@ export const Chart = component<ChartProps>((props) => {
 		return `${categoryLabels[index] ?? ""} — ${values.join(", ")}`;
 	}
 
+	const { layers } = platform();
+	let unwatch: (() => void) | undefined;
 	let observer: ResizeObserver | undefined;
 	onMount(() => {
+		unwatch = layers?.watchBox(plotId, (box) => {
+			if (box !== null && box.width > 0) plotWidth(box.width);
+		});
 		if (typeof ResizeObserver !== "function") return;
 		const plot = document.getElementById(plotId);
 		if (plot === null) return;
@@ -416,7 +452,10 @@ export const Chart = component<ChartProps>((props) => {
 		});
 		observer.observe(plot);
 	});
-	onUnmount(() => observer?.disconnect());
+	onUnmount(() => {
+		observer?.disconnect();
+		unwatch?.();
+	});
 
 	function pointAt(event: PointerEvent): void {
 		const plot = event.currentTarget;
@@ -473,13 +512,33 @@ export const Chart = component<ChartProps>((props) => {
 				aria-describedby="${hintId}"
 				tabindex="0"
 				class="focus-visible:ring-ring/50 relative min-w-0 flex-1 rounded-sm outline-none focus-visible:ring-3"
-				@pointermove="${pointAt}"
-				@pointerdown="${pointAt}"
+				@pointermove="${layers === null ? pointAt : undefined}"
+				@pointerdown="${layers === null ? pointAt : undefined}"
 				@pointerleave="${() => active(undefined)}"
+				@mouseleave="${layers === null ? undefined : () => active(undefined)}"
 				@keydown="${onKeyDown}"
 				@blur="${() => active(undefined)}"
 			>
-				<svg
+				${layers === null ? renderPlot() : drawnPlot()}
+				${() => renderTooltip(active())}
+			</div>
+		</div>
+		<span id="${titleId}" class="sr-only">${props.label}</span>
+		<span id="${hintId}" class="sr-only">${
+			count === 0
+				? ""
+				: (props.keyboardHint ?? "Arrow keys read each category.")
+		}</span>
+		<div role="status" aria-live="polite" class="sr-only">${() => {
+			const index = active();
+			return index === undefined ? "" : describe(index);
+		}}</div>
+		<figcaption class="sr-only">${renderDataTable()}</figcaption>
+		${props.legend === false ? null : renderLegend()}
+	</figure>`;
+
+	function renderPlot(): TemplateResult {
+		return html`<svg
 					aria-hidden="true"
 					focusable="false"
 					width="100%"
@@ -512,25 +571,170 @@ export const Chart = component<ChartProps>((props) => {
 							>${categoryLabels[index]}</text></g>`,
 						)}
 					${() => renderMarker(active())}
-				</svg>
-				${() => renderTooltip(active())}
-			</div>
-		</div>
-		<span id="${titleId}" class="sr-only">${props.label}</span>
-		<span id="${hintId}" class="sr-only">${
-			count === 0
-				? ""
-				: (props.keyboardHint ?? "Arrow keys read each category.")
-		}</span>
-		<div role="status" aria-live="polite" class="sr-only">${() => {
-			const index = active();
-			return index === undefined ? "" : describe(index);
-		}}</div>
-		<figcaption class="sr-only">${renderDataTable()}</figcaption>
-		${props.legend === false ? null : renderLegend()}
-	</figure>`;
+				</svg>`;
+	}
+
+	// ── Without a DOM ───────────────────────────────────────────────────────
+	// There a drawing holds shapes alone, in px, and one text colour: each
+	// series is a drawing of its own, and the labels are texts laid over it.
+
+	function drawnPlot(): TemplateResult {
+		const strips = Math.min(count, MOST_STRIPS);
+		return html`<div class="relative w-full" .style="${`height:${height}px`}">
+			${
+				props.grid === false
+					? null
+					: axis.ticks.map(
+							(tick) =>
+								html`<div
+									class="absolute inset-x-0 h-px bg-border/50"
+									.style="${`top:${y(tick) - 0.5}px`}"
+								></div>`,
+						)
+			}
+			${() => {
+				const index = active();
+				return type !== "bar" ||
+					index === undefined ||
+					data[index] === undefined
+					? null
+					: html`<div
+						data-slot="chart-marker"
+						class="absolute bg-muted"
+						.style="${`left:${percent(index / count)};width:${percent(1 / count)};top:${top}px;height:${plotHeight}px`}"
+					></div>`;
+			}}
+			${series.map(drawnSeries)}
+			${() =>
+				visibleCategories(count, widestCategory, plotWidth()).map(
+					(index) =>
+						html`<div
+							data-slot="chart-category"
+							class="absolute -translate-x-1/2 text-center text-[11px] leading-none text-muted-foreground"
+							.style="${`left:${percent(centre(index))};top:${height - 6 - FONT_SIZE}px;width:${Math.ceil(widestCategory) + 24}px`}"
+						>${categoryLabels[index]}</div>`,
+				)}
+			${() => drawnMarker(active())}
+			${Array.from({ length: strips }, (_, strip) => {
+				const index = Math.floor(((strip + 0.5) / strips) * count);
+				return html`<div
+					data-slot="chart-strip"
+					class="absolute inset-y-0"
+					.style="${`left:${percent(strip / strips)};width:${percent(1 / strips)}`}"
+					@mouseenter="${() => active(index)}"
+				></div>`;
+			})}
+		</div>`;
+	}
+
+	function drawnSeries(
+		entry: ChartSeries,
+		seriesIndex: number,
+	): TemplateResult {
+		const ink = inkFor(entry, seriesIndex);
+		const shapes = (): TemplateResult => {
+			const slot = plotWidth() / Math.max(count, 1);
+			if (type === "bar") {
+				const wide = 0.75 / Math.max(series.length, 1);
+				return html`${data.map((datum, index) => {
+					const value = numberAt(datum, entry.key);
+					if (value === null) return null;
+					const tip = y(value);
+					return html`<rect
+						x="${clean((index + 0.125 + wide * seriesIndex) * slot)}"
+						y="${clean(Math.min(tip, baseline))}"
+						width="${clean(wide * slot)}"
+						height="${clean(Math.abs(baseline - tip))}"
+					/>`;
+				})}`;
+			}
+			const runs = runsOf(entry);
+			const at = (index: number): number => clean((index + 0.5) * slot);
+			const path = (run: { index: number; value: number }[]): string =>
+				run
+					.map(
+						(point, n) =>
+							`${n === 0 ? "M" : "L"}${at(point.index)},${clean(y(point.value))}`,
+					)
+					.join(" ");
+			const long = runs.filter((run) => run.length > 1);
+			const area = long
+				.map(
+					(run) =>
+						`${path(run)} L${at(run.at(-1)?.index ?? 0)},${clean(baseline)} L${at(run[0]?.index ?? 0)},${clean(baseline)} Z`,
+				)
+				.join(" ");
+			return html`${
+				type === "area" && area !== ""
+					? html`<path d="${area}" fill-opacity="0.15" />`
+					: null
+			}${
+				long.length === 0
+					? null
+					: html`<path
+						d="${long.map(path).join(" ")}"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+					/>`
+			}${runs
+				.filter((run) => run.length === 1)
+				.map(
+					([point]) =>
+						point &&
+						html`<circle cx="${at(point.index)}" cy="${y(point.value)}" r="2.5" />`,
+				)}`;
+		};
+		return html`<svg
+			data-series="${entry.key}"
+			aria-hidden="true"
+			fill="currentColor"
+			viewBox="${() => `0 0 ${plotWidth()} ${height}`}"
+			class="${cn("absolute inset-0 size-full", ink.class)}"
+			.style="${ink.style}"
+		>${shapes}</svg>`;
+	}
+
+	/** The guide under the mouse, and a dot on each value it crosses. */
+	function drawnMarker(index: number | undefined): TemplateResult | null {
+		const datum = index === undefined ? undefined : data[index];
+		if (index === undefined || datum === undefined || type === "bar")
+			return null;
+		const left = percent(centre(index));
+		return html`<div
+			data-slot="chart-marker"
+			class="pointer-events-none absolute w-px -translate-x-1/2 bg-border"
+			.style="${`left:${left};top:${top}px;height:${plotHeight}px`}"
+		></div>${series.map((entry, seriesIndex) => {
+			const value = numberAt(datum, entry.key);
+			if (value === null) return null;
+			const ink = inkFor(entry, seriesIndex);
+			return html`<div
+				class="${cn("pointer-events-none absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-background bg-current", ink.class)}"
+				.style="${`left:${left};top:${y(value)}px;${ink.style}`}"
+			></div>`;
+		})}`;
+	}
+
+	function drawnValueAxis(): TemplateResult {
+		return html`<div
+			data-slot="chart-value-axis"
+			aria-hidden="true"
+			class="relative shrink-0"
+			.style="${`width:${gutter}px;height:${height}px`}"
+		>${axis.ticks.map(
+			(tick, index) =>
+				html`<div
+					class="absolute right-1.5 -translate-y-1/2 text-[11px] leading-none whitespace-nowrap text-muted-foreground"
+					.style="${`top:${y(tick)}px`}"
+				>${tickLabels[index]}</div>`,
+		)}</div>`;
+	}
 
 	function renderValueAxis(): TemplateResult {
+		if (layers !== null) return drawnValueAxis();
 		return html`<svg
 			data-slot="chart-value-axis"
 			aria-hidden="true"
@@ -557,7 +761,7 @@ export const Chart = component<ChartProps>((props) => {
 					entry,
 					index,
 				) => html`<div class="flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3 [&>svg]:text-muted-foreground">
-					${swatch(colorFor(entry, index), "h-2 w-2 shrink-0 rounded-[2px]")}
+					${swatch(entry, index, "h-2 w-2 shrink-0 rounded-[2px]")}
 					${entry.label}
 				</div>`,
 			)}
@@ -569,7 +773,20 @@ export const Chart = component<ChartProps>((props) => {
 	 * strict CSP does not block it; the box around it carries the size and the
 	 * rounding.
 	 */
-	function swatch(color: string, box: string): TemplateResult {
+	function swatch(
+		entry: ChartSeries,
+		index: number,
+		box: string,
+	): TemplateResult {
+		if (layers !== null) {
+			const ink = inkFor(entry, index);
+			return html`<span
+				aria-hidden="true"
+				class="${cn("bg-current", ink.class, box)}"
+				.style="${ink.style}"
+			></span>`;
+		}
+		const color = colorFor(entry, index);
 		return html`<span aria-hidden="true" class="${cn("overflow-hidden", box)}"><svg
 			focusable="false"
 			viewBox="0 0 8 8"
@@ -772,7 +989,7 @@ export const Chart = component<ChartProps>((props) => {
 						entry,
 						seriesIndex,
 					) => html`<div class="flex w-full flex-wrap items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5 [&>svg]:text-muted-foreground items-center">
-						${swatch(colorFor(entry, seriesIndex), "shrink-0 rounded-[2px] h-2.5 w-2.5")}
+						${swatch(entry, seriesIndex, "shrink-0 rounded-[2px] h-2.5 w-2.5")}
 						<div class="flex flex-1 justify-between leading-none items-center">
 							<div class="grid gap-1.5">
 								<span class="text-muted-foreground">${entry.label}</span>

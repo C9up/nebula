@@ -9,6 +9,15 @@ import {
 	ResizablePanel,
 	ResizablePanelGroup,
 } from "../../src/molecules/Resizable.js";
+import {
+	Carousel,
+	type CarouselApi,
+	CarouselContent,
+	CarouselItem,
+	CarouselNext,
+	CarouselPrevious,
+} from "../../src/organisms/Carousel.js";
+import { Chart } from "../../src/organisms/Chart.js";
 import { ColorPicker } from "../../src/organisms/ColorPicker.js";
 import { DataTable } from "../../src/organisms/DataTable.js";
 import {
@@ -300,5 +309,92 @@ describe("without a DOM", () => {
 		thumb.focus();
 		document.activeElement?.dispatchEvent(keydown("Escape"));
 		expect(document.querySelector("[data-slot=color-picker-area]")).toBeNull();
+	});
+
+	it("a carousel slides by its arrows, its keys and a drag", () => {
+		let api: CarouselApi | undefined;
+		show(
+			Carousel({
+				orientation: "vertical",
+				setApi: (given) => {
+					api = given;
+				},
+				children: () =>
+					html`${CarouselContent({
+						children: [1, 2, 3, 4].map((n) =>
+							CarouselItem({ children: String(n) }),
+						),
+					})}${CarouselPrevious({})}${CarouselNext({})}`,
+			}),
+		);
+		const track = get("[data-slot=carousel-content] > div");
+		const next = get("[data-slot=carousel-next]");
+		const previous = get("[data-slot=carousel-previous]");
+		if (!(next instanceof HTMLButtonElement)) throw new Error("no button");
+		const at = () => [api?.selectedIndex(), track.style.translate];
+		expect(at()).toEqual([0, "0px 0px"]);
+		next.click();
+		expect(at()).toEqual([1, "0px -2px"]);
+		expect(get("[data-slot=carousel-status]").textContent).toBe("Slide 2 of 4");
+		for (let i = 0; i < 4; i++) track.dispatchEvent(keydown("ArrowDown"));
+		expect(at()).toEqual([3, "0px -6px"]);
+		expect(next.disabled).toBe(true);
+		previous.click();
+		expect(at()).toEqual([2, "0px -4px"]);
+		api?.scrollTo(0);
+		const drag = (type: string, y: number) =>
+			track.dispatchEvent(
+				new PointerEvent(type, {
+					bubbles: true,
+					clientY: y,
+					pointerId: 1,
+					isPrimary: true,
+				}),
+			);
+		drag("pointerdown", 100);
+		drag("pointermove", 60);
+		expect(track.className).not.toContain("transition");
+		drag("pointerup", 60);
+		expect(at()).toEqual([3, "0px -6px"]);
+		expect(track.className).toContain("transition-transform");
+	});
+
+	it("a chart is drawn in px, and read by mouse and by keys", () => {
+		show(
+			Chart({
+				label: "Visitors",
+				categoryKey: "month",
+				data: [
+					{ month: "Jan", desktop: 10, mobile: 5 },
+					{ month: "Feb", desktop: null, mobile: 7 },
+					{ month: "Mar", desktop: 30, mobile: 9 },
+				],
+				series: [
+					{ key: "desktop", label: "Desktop" },
+					{ key: "mobile", label: "Mobile", color: "#e11d48" },
+				],
+			}),
+		);
+		expect(document.querySelector("svg text")).toBeNull();
+		expect(get("[data-series=desktop]").getAttribute("class")).toContain(
+			"text-chart-1",
+		);
+		expect(get("[data-series=mobile]").style.color).not.toBe("");
+		// The gap leaves two points alone; the plot is 100 px wide.
+		const dots = document.querySelectorAll("[data-series=desktop] circle");
+		expect([...dots].map((dot) => dot.getAttribute("cx"))).toEqual([
+			"16.6666666667",
+			"83.3333333333",
+		]);
+		const plot = get("[data-slot=chart-plot]");
+		const says = () => get("[role=status]").textContent;
+		document
+			.querySelectorAll("[data-slot=chart-strip]")[1]
+			?.dispatchEvent(new MouseEvent("mouseenter"));
+		expect(says()).toBe("Feb — Desktop: —, Mobile: 7");
+		plot.dispatchEvent(keydown("End"));
+		expect(says()).toBe("Mar — Desktop: 30, Mobile: 9");
+		plot.dispatchEvent(new MouseEvent("mouseleave"));
+		expect(document.querySelector("[data-slot=chart-tooltip]")).toBeNull();
 	});
 });
