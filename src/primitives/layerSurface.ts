@@ -13,7 +13,12 @@ import {
 	untrack,
 } from "@c9up/aurora";
 import { type Placement, type Rect, resolvePosition } from "./floating.js";
-import { type LayerPlace, type Layers, platform } from "./platform.js";
+import {
+	type LayerPlace,
+	type Layers,
+	platform,
+	shownBox,
+} from "./platform.js";
 
 interface OpenLayer {
 	/** The `id`s a press is inside of. */
@@ -209,7 +214,7 @@ export function showBeside(layers: Layers, options: BesideOptions): () => void {
 	let shown = false;
 	const stops = [
 		typeof given === "string"
-			? layers.watchBox(given, (box) => void anchor(box))
+			? layers.watchBox(given, (box) => void anchor(box && shownBox(box)))
 			: () => {},
 		layers.watchBox(options.panelId, (box) => {
 			panel(box);

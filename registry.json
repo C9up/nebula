@@ -581,6 +581,10 @@
         "lib/id.ts",
         "lib/props.ts",
         "organisms/CommitGraph.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts",
         "primitives/virtualList.ts"
       ],
       "dependencies": [
@@ -593,10 +597,15 @@
       "title": "CommitGraphCell",
       "layer": "molecules",
       "files": [
+        "lib/children.ts",
         "lib/cn.ts",
         "lib/commitLayout.ts",
         "lib/props.ts",
-        "molecules/CommitGraphCell.ts"
+        "molecules/CommitGraphCell.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": []
     },

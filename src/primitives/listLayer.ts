@@ -12,7 +12,12 @@ import {
 } from "@c9up/aurora";
 import { type Placement, type Rect, resolvePosition } from "./floating.js";
 import { buildWith, closeOutside, followOpen } from "./layerSurface.js";
-import { type LayerPlace, type Layers, platform } from "./platform.js";
+import {
+	type LayerPlace,
+	type Layers,
+	platform,
+	shownBox,
+} from "./platform.js";
 
 /** Radix's `CONTENT_MARGIN`: the gap kept to the window's edges. */
 const MARGIN = 10;
@@ -71,7 +76,10 @@ export function listLayer(options: ListLayerOptions): boolean {
 		};
 		options.build();
 		const stops = [
-			layers.watchBox(options.triggerId, (box) => void anchor(box)),
+			layers.watchBox(
+				options.triggerId,
+				(box) => void anchor(box && shownBox(box)),
+			),
 			layers.watchBox(options.listId, look),
 			...(chosen === undefined ? [] : [layers.watchBox(chosen, look)]),
 			effect(() => {
@@ -103,7 +111,7 @@ export function listLayer(options: ListLayerOptions): boolean {
 function boxOf(layers: Layers, id: string): Rect | null {
 	let found: Rect | null = null;
 	layers.watchBox(id, (box) => {
-		found = box;
+		found = box && shownBox(box);
 	})();
 	return found;
 }

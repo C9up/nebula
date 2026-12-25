@@ -50,6 +50,18 @@ export interface LayerScroll {
 	content: number;
 }
 
+/** Where an element shows in the window, with its size as laid out. */
+export interface LayerBox extends Rect {
+	/** How many times larger it shows, on a zoomed canvas; 1 when left out. */
+	readonly scale?: number;
+}
+
+/** What an element covers of the window: its box, as large as it shows. */
+export function shownBox(box: LayerBox): Rect {
+	const { x, y, width, height, scale = 1 } = box;
+	return { x, y, width: width * scale, height: height * scale };
+}
+
 export interface Layers {
 	/**
 	 * Show `content` above the app; `at` is null while its place is unknown.
@@ -61,7 +73,7 @@ export interface Layers {
 		options: { at?: () => LayerPlace | null; name?: string },
 	): () => void;
 	/** Tell where an element is, now and each time it moves. */
-	watchBox(id: string, listener: (box: Rect | null) => void): () => void;
+	watchBox(id: string, listener: (box: LayerBox | null) => void): () => void;
 	/** Tell of a press outside of the elements with these `ids`. */
 	onPressOutside(ids: readonly string[], listener: () => void): () => void;
 	/** The window's size (reactive). */
@@ -88,7 +100,7 @@ export interface Layers {
 	/** Scroll what scrolls in an element to its end. */
 	revealEnd?(id: string): void;
 	/** Where elements are, asked at once. */
-	boxOfEach?(ids: readonly string[]): readonly (Rect | null)[];
+	boxOfEach?(ids: readonly string[]): readonly (LayerBox | null)[];
 	/** How far what scrolls in an element is scrolled. */
 	scrollOf?(id: string): LayerScroll | null;
 	/** Scroll it, no further than its end. */

@@ -17,7 +17,8 @@
  * without `'unsafe-inline'` leaves them alone.
  */
 
-import { component, html } from "@c9up/aurora";
+import { component, html, type TemplateResult } from "@c9up/aurora";
+import type { Child } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import {
 	type CommitEdge,
@@ -26,6 +27,7 @@ import {
 	laneCount,
 } from "../lib/commitLayout.js";
 import { type Reactive, read } from "../lib/props.js";
+import { platform } from "../primitives/platform.js";
 
 /** How many `--commit-lane-*` colours `theme.css` defines. */
 export const COMMIT_LANE_COLORS = 7;
@@ -34,6 +36,17 @@ export const COMMIT_LANE_COLORS = 7;
 export function commitLaneColor(lane: number): string {
 	return `var(--commit-lane-${lane % COMMIT_LANE_COLORS})`;
 }
+
+/** The same colours, as classes: an svg drawn by orbit reads no variable. */
+const LANE_INKS = [
+	"text-(color:--commit-lane-0)",
+	"text-(color:--commit-lane-1)",
+	"text-(color:--commit-lane-2)",
+	"text-(color:--commit-lane-3)",
+	"text-(color:--commit-lane-4)",
+	"text-(color:--commit-lane-5)",
+	"text-(color:--commit-lane-6)",
+];
 
 export interface CommitGraphCellProps {
 	/** The row's lanes, from `layoutCommits`. */
@@ -86,6 +99,53 @@ export const CommitGraphCell = component<CommitGraphCellProps>((props) => {
 	const lanes = (): number => read(props.lanes) ?? laneCount(read(props.row));
 	const width = (): number => Math.max(1, lanes()) * lane + 4;
 	const merge = (): boolean => read(props.parents).length > 1;
+
+	/** Without a DOM an svg has one ink: one for each colour, the dot's last. */
+	function drawn(): TemplateResult {
+		const box = (): string => `0 0 ${width()} ${height}`;
+		const layer = (ink: number, fill: string, shapes: Child) => html`<svg
+			width="${width()}"
+			height="${height}"
+			viewBox="${box()}"
+			class="${cn("absolute top-0 left-0", LANE_INKS[ink], fill)}"
+		>${shapes}</svg>`;
+		return html`<div
+			data-slot="commit-graph-cell"
+			data-merge="${() => (merge() ? "true" : undefined)}"
+			aria-hidden="true"
+			class="${() => cn("relative shrink-0", read(props.class))}"
+			.style="${() => `width:${width()}px;height:${height}px`}"
+		>${() => {
+			const row = read(props.row);
+			const inks = new Map<number, string[]>();
+			for (const edge of commitEdges(row, read(props.parents))) {
+				const { d, lane: at } = stroke(edge, row.lane);
+				const ink = at % COMMIT_LANE_COLORS;
+				inks.set(ink, [...(inks.get(ink) ?? []), d]);
+			}
+			return [
+				...[...inks].map(([ink, lines]) =>
+					layer(
+						ink,
+						"",
+						html`<path d="${lines.join(" ")}" fill="none" stroke="currentColor" stroke-width="1.5" />`,
+					),
+				),
+				layer(
+					row.lane % COMMIT_LANE_COLORS,
+					merge() ? "fill-background" : "fill-current",
+					html`<circle
+						cx="${x(row.lane)}"
+						cy="${mid}"
+						r="${merge() ? 3.5 : 4}"
+						stroke="currentColor"
+						stroke-width="1.5"
+					/>`,
+				),
+			];
+		}}</div>`;
+	}
+	if (platform().layers !== null) return drawn();
 
 	return html`<svg
 		data-slot="commit-graph-cell"

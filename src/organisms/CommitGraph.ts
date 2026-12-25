@@ -34,9 +34,9 @@ import {
 	memo,
 	onMount,
 	onUnmount,
-	type ReadSignal,
 	signal,
 	type TemplateResult,
+	untrack,
 } from "@c9up/aurora";
 import { type CommitRef, RefBadge } from "../atoms/RefBadge.js";
 import type { Child } from "../lib/children.js";
@@ -51,6 +51,7 @@ import {
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { CommitGraphCell } from "../molecules/CommitGraphCell.js";
+import { platform } from "../primitives/platform.js";
 import {
 	type VirtualItem,
 	virtualActive,
@@ -177,8 +178,37 @@ function body<Row>(props: CommitGraphProps<Row>): TemplateResult {
 	}
 
 	const selectedId = (): string | undefined => read(props.selected);
+	// Without a DOM, orbit's lazy `each` builds the rows as they show.
+	const { layers } = platform();
+	const rowsId = `${listId}-rows`;
+	/** How far the list is scrolled, and what shows of it. */
+	const view = signal(
+		{ top: 0, height: props.initialViewport ?? 360 },
+		{ equals: (a, b) => a.top === b.top && a.height === b.height },
+	);
+	/** The rows in view, from the first to before the last. */
+	const inView = (): readonly Entry<Row>[] => {
+		if (layers === null)
+			return list.items().flatMap((item) => shown()[item.index] ?? []);
+		const { top, height } = view();
+		return shown().slice(
+			Math.floor(top / rowHeight),
+			Math.ceil((top + height) / rowHeight),
+		);
+	};
+
 	const keys = virtualActive({
-		list,
+		list:
+			layers === null
+				? list
+				: {
+						...list,
+						viewportSize: () => untrack(() => view()).height,
+						scrollToIndex: (index) => {
+							const entry = untrack(shown)[index];
+							if (entry !== undefined) layers.reveal(rowsId, entry.node.id);
+						},
+					},
 		container: () => listbox,
 		count,
 		id: optionId,
@@ -189,20 +219,30 @@ function body<Row>(props: CommitGraphProps<Row>): TemplateResult {
 	/** Lanes wide enough for the rows in view; 0 hides the graph. */
 	const lanes = memo((): number => {
 		if (filtering()) return 0;
-		const rows = shown();
-		let widest = 1;
-		for (const item of list.items()) {
-			const entry = rows[item.index];
-			if (entry !== undefined)
-				widest = Math.max(widest, laneCount(entry.layout));
-		}
-		return widest;
+		return inView().reduce(
+			(widest, entry) => Math.max(widest, laneCount(entry.layout)),
+			1,
+		);
 	});
 	/** The graph column's width, in pixels: `CommitGraphCell`'s own. */
 	const graphWidth = (): number =>
 		lanes() === 0 ? 0 : lanes() * laneWidth + 4;
 
 	onMount(() => {
+		if (layers !== null) {
+			const stops = [
+				layers.watchBox(listId, (box) => {
+					if (box === null || box.height === 0) return;
+					view({ ...untrack(() => view()), height: box.height });
+				}),
+				layers.watchScroll?.(listId, ({ top, height }) => {
+					view({ top, height });
+				}),
+			];
+			return () => {
+				for (const stop of stops) stop?.();
+			};
+		}
 		listbox = document.getElementById(listId);
 		mounted(true);
 		list.attach();
@@ -231,13 +271,30 @@ function body<Row>(props: CommitGraphProps<Row>): TemplateResult {
 			role="listbox"
 			tabindex="0"
 			aria-label="${props.label ?? "Commits"}"
-			aria-activedescendant="${() => keys.activeDescendant()}"
+			aria-activedescendant="${() =>
+				layers === null
+					? keys.activeDescendant()
+					: keys.active() === -1
+						? undefined
+						: optionId(keys.active())}"
+			@keydown="${layers === null ? undefined : keys.handleKey}"
 			?hidden="${empty}"
 			class="group/commit-graph relative min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
 		>
-			<div class="relative" .style="${() => `height:${list.totalSize()}px`}">
-				${each(list.items, (item) => item.key, renderRow)}
-			</div>
+			<div
+				id="${rowsId}"
+				class="relative"
+				.style="${() => (layers === null ? `height:${list.totalSize()}px` : "")}"
+			>${
+				layers === null
+					? each(list.items, (item) => item.key, renderRow)
+					: each(
+							shown,
+							(entry) => entry.node.id,
+							(_, index) => renderRow(() => ({ index: index(), start: 0 })),
+							{ lazy: { estimate: rowHeight } },
+						)
+			}</div>
 		</div>
 		${() =>
 			empty()
@@ -290,7 +347,9 @@ function body<Row>(props: CommitGraphProps<Row>): TemplateResult {
 	 * One row, built once per commit id. Its index moves when rows are loaded
 	 * above it or filtered out, and the bindings follow it.
 	 */
-	function renderRow(item: ReadSignal<VirtualItem>): TemplateResult {
+	function renderRow(
+		item: () => Pick<VirtualItem, "index" | "start">,
+	): TemplateResult {
 		const entry = (): Entry<Row> | undefined => shown()[item().index];
 		const id = (): string | undefined => entry()?.node.id;
 		const isSelected = (): boolean => {
@@ -316,6 +375,8 @@ function body<Row>(props: CommitGraphProps<Row>): TemplateResult {
 					? `height:${rowHeight}px;transform:translateY(${item().start}px)`
 					: `height:${rowHeight}px`}"
 			@click="${() => {
+				// A row that is pressed would take the focus, and leave with it.
+				if (layers !== null) platform().focus(listId);
 				keys.setActive(item().index);
 				select(item().index);
 			}}"

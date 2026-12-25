@@ -21,6 +21,7 @@ import {
 } from "../../src/organisms/Carousel.js";
 import { Chart } from "../../src/organisms/Chart.js";
 import { ColorPicker } from "../../src/organisms/ColorPicker.js";
+import { CommitGraph } from "../../src/organisms/CommitGraph.js";
 import { DataTable } from "../../src/organisms/DataTable.js";
 import { DiffView } from "../../src/organisms/DiffView.js";
 import { FileDropzone } from "../../src/organisms/FileDropzone.js";
@@ -59,6 +60,7 @@ import type { Rect } from "../../src/primitives/floating.js";
 import {
 	type LayerScroll,
 	orbitPlatform,
+	shownBox,
 	usePlatform,
 } from "../../src/primitives/platform.js";
 import { press as keydown, type Mounted, mount } from "./helpers.js";
@@ -285,6 +287,62 @@ describe("without a DOM", () => {
 		pointer(front, "pointerup", -60);
 		vi.advanceTimersByTime(300);
 		expect(boxes().length).toBe(3);
+	});
+
+	it("a commit graph is walked by the keys, a colour to each svg", () => {
+		const revealed: unknown[] = [];
+		usePlatform(
+			orbitPlatform({
+				...orbit,
+				reveal: (_id: string, key?: string | number) => {
+					revealed.push(key);
+				},
+			}),
+		);
+		const chosen = vi.fn();
+		const filter = signal("");
+		const rows = [
+			{ id: "m", parents: ["a", "f"] },
+			{ id: "f", parents: ["a"] },
+			{ id: "a", parents: [] },
+		];
+		show(
+			CommitGraph<(typeof rows)[number]>({
+				rows,
+				commit: (row) => row,
+				columns: [{ key: "id", header: null }],
+				onSelect: (row) => chosen(row.id),
+				filter,
+				filterMatch: (row, query) => row.id === query,
+			}),
+		);
+		const cells = document.querySelectorAll("[data-slot=commit-graph-cell]");
+		expect(cells.length).toBe(3);
+		// Lanes 0 and 1, then the merge's hollow dot over them.
+		const inks = [...(cells[0]?.querySelectorAll("svg") ?? [])];
+		expect(inks.map((svg) => svg.getAttribute("class"))).toEqual([
+			expect.stringContaining("lane-0"),
+			expect.stringContaining("lane-1"),
+			expect.stringMatching(/lane-0.*fill-background/),
+		]);
+		expect(cells[0]?.innerHTML).not.toContain("var(");
+
+		const list = get("[role=listbox]");
+		for (const key of ["End", "ArrowUp", "Enter"])
+			list.dispatchEvent(keydown(key));
+		expect(revealed).toEqual(["a", "f"]);
+		expect(chosen).toHaveBeenCalledWith("f");
+		const active = list.getAttribute("aria-activedescendant") ?? "";
+		expect(document.getElementById(active)?.textContent).toContain("f");
+		filter("a");
+		expect(document.querySelectorAll("[role=option]").length).toBe(1);
+		expect(document.querySelector("[data-slot=commit-graph-cell]")).toBeNull();
+	});
+
+	it("a menu lies beside a trigger drawn smaller", () => {
+		expect(
+			shownBox({ x: 5, y: 6, width: 100, height: 40, scale: 0.5 }),
+		).toEqual({ x: 5, y: 6, width: 50, height: 20 });
 	});
 
 	it("a canvas is panned, zoomed and walked without a DOM", () => {

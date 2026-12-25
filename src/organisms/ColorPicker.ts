@@ -59,7 +59,7 @@ import { accessor, type Reactive, read, readOr } from "../lib/props.js";
 import type { Rect } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { layerState, layerSurface } from "../primitives/layerSurface.js";
-import { platform } from "../primitives/platform.js";
+import { platform, shownBox } from "../primitives/platform.js";
 
 /** Every text the picker reads out, replaceable for another language. */
 export interface ColorPickerLabels {
@@ -345,7 +345,7 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 		if (Reflect.get(event, "phase") === "cancel") return;
 		let box: Rect | null = null;
 		layers?.watchBox(areaId, (now) => {
-			box = now;
+			box = now && shownBox(now);
 		})();
 		setFrom(box, at("pageX"), at("pageY"));
 		platform().focus(thumbId);
