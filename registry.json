@@ -836,6 +836,7 @@
         "primitives/floating.ts",
         "primitives/focusable.ts",
         "primitives/platform.ts",
+        "primitives/sideways.ts",
         "primitives/virtualList.ts"
       ],
       "dependencies": []
@@ -888,6 +889,19 @@
       "dependencies": [
         "dialog"
       ]
+    },
+    {
+      "name": "drawn-scroller",
+      "title": "drawnScroller",
+      "layer": "primitives",
+      "files": [
+        "primitives/direction.ts",
+        "primitives/drawnScroller.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
+      ],
+      "dependencies": []
     },
     {
       "name": "dropdown-menu",
@@ -1277,6 +1291,11 @@
         "lib/props.ts",
         "organisms/LogView.ts",
         "primitives/controllable.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts",
+        "primitives/sideways.ts",
         "primitives/virtualList.ts"
       ],
       "dependencies": [
@@ -1471,6 +1490,11 @@
         "lib/id.ts",
         "lib/props.ts",
         "organisms/MessageScroller.ts",
+        "primitives/direction.ts",
+        "primitives/drawnScroller.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts",
         "primitives/virtualList.ts"
       ],
       "dependencies": [
@@ -2053,6 +2077,19 @@
         "skeleton",
         "tooltip"
       ]
+    },
+    {
+      "name": "sideways",
+      "title": "sideways",
+      "layer": "primitives",
+      "files": [
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts",
+        "primitives/sideways.ts"
+      ],
+      "dependencies": []
     },
     {
       "name": "skeleton",

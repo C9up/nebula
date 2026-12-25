@@ -46,6 +46,8 @@ import { ArrowDownIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
+import { platform } from "../primitives/platform.js";
+import { CHARACTER_WIDTH, sideways } from "../primitives/sideways.js";
 import { type VirtualItem, virtualList } from "../primitives/virtualList.js";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
@@ -388,7 +390,45 @@ function body(props: LogViewProps): TemplateResult {
 
 	const target = signal(-1);
 
+	// Without a DOM, orbit's lazy `each` builds the lines as they show.
+	const { layers } = platform();
+	const columns = sideways(
+		id,
+		() => (widest() + digits() + timeWidth() + 4) * CHARACTER_WIDTH + 64,
+	);
+	/** The lines shown, by index: a line's row is named after it. */
+	let everyLine: readonly number[] = [];
+	const drawnRows = memo((): readonly number[] => {
+		const filtered = passing();
+		if (layers === null) return [];
+		if (filtered !== undefined) return filtered.indexes.slice();
+		const { length } = version();
+		const from = Math.min(everyLine.length, length);
+		// One more line costs a copy, not a count from zero.
+		everyLine = everyLine
+			.slice(0, from)
+			.concat(Array.from({ length: length - from }, (_, at) => from + at));
+		return everyLine;
+	});
+	const rowsId = `${id}-lines`;
+	let scrolled = 0;
+	let unwatch: (() => void) | undefined;
+
+	/** The reader leaves the end by scrolling up, and is back once there. */
+	function follow(): void {
+		unwatch = layers?.watchScroll?.(id, (now, byUser) => {
+			const up = now.top < scrolled - 0.5;
+			scrolled = now.top;
+			if (now.content - now.top - now.height <= rowHeight / 2) following(true);
+			else if (up && byUser) following(false);
+		});
+	}
+
 	function toEnd(): void {
+		if (layers !== null) {
+			layers.revealEnd?.(id);
+			return;
+		}
 		if (scroller === null) return;
 		scroller.scrollTop = scroller.scrollHeight;
 		list.refresh();
@@ -408,6 +448,10 @@ function body(props: LogViewProps): TemplateResult {
 		}
 		target(line);
 		following(false);
+		if (layers !== null) {
+			layers.reveal(rowsId, line);
+			return;
+		}
 		// After the list has taken the filter's new count.
 		requestAnimationFrame(() => {
 			const row = rowOf(line);
@@ -431,7 +475,9 @@ function body(props: LogViewProps): TemplateResult {
 		version();
 		if (!mounted()) return;
 		untrack(() => {
-			if (following() && count > 0) requestAnimationFrame(toEnd);
+			if (!following() || count === 0) return;
+			if (layers !== null) toEnd();
+			else requestAnimationFrame(toEnd);
 		});
 		if (props.announce === false || added <= 0) return;
 		pending += added;
@@ -459,6 +505,11 @@ function body(props: LogViewProps): TemplateResult {
 	}
 
 	onMount(() => {
+		if (layers !== null) {
+			mounted(true);
+			follow();
+			return;
+		}
 		scroller = document.getElementById(id);
 		scroller?.addEventListener("scroll", onScroll, { passive: true });
 		window.addEventListener("hashchange", fromHash);
@@ -468,9 +519,12 @@ function body(props: LogViewProps): TemplateResult {
 		fromHash();
 	});
 	onUnmount(() => {
-		scroller?.removeEventListener("scroll", onScroll);
-		window.removeEventListener("hashchange", fromHash);
 		if (timer !== undefined) clearTimeout(timer);
+		unwatch?.();
+		if (layers === null) {
+			scroller?.removeEventListener("scroll", onScroll);
+			window.removeEventListener("hashchange", fromHash);
+		}
 		list.destroy();
 	});
 
@@ -485,11 +539,21 @@ function body(props: LogViewProps): TemplateResult {
 	}
 
 	function renderRow(item: ReadSignal<VirtualItem>): TemplateResult {
-		const line = (): number => {
-			const row = item().index;
-			const filtered = passing();
-			return filtered === undefined ? row : (filtered.indexes[row] ?? -1);
-		};
+		return renderLine(
+			() => {
+				const row = item().index;
+				const filtered = passing();
+				return filtered === undefined ? row : (filtered.indexes[row] ?? -1);
+			},
+			() => item().start,
+		);
+	}
+
+	/** A line, `start` px down the list when it is placed there. */
+	function renderLine(
+		line: () => number,
+		start: (() => number) | null,
+	): TemplateResult {
 		const entry = (): LogLine | undefined => lines()[line()];
 		const level = (): LogLevel | undefined => {
 			version();
@@ -507,13 +571,17 @@ function body(props: LogViewProps): TemplateResult {
 					"flex items-stretch",
 					current === undefined ? "" : LINE_TONE[current],
 					target() === line() && "bg-yellow-500/20",
-					mounted() ? "absolute inset-x-0 top-0" : "h-5 leading-5",
+					mounted() && start !== null
+						? "absolute inset-x-0 top-0"
+						: "h-5 leading-5",
 				);
 			}}"
 			.style="${() =>
-				mounted()
-					? `height:${rowHeight}px;line-height:${rowHeight}px;transform:translateY(${item().start}px)`
-					: ""}"
+				start === null
+					? `height:${rowHeight}px;line-height:${rowHeight}px`
+					: mounted()
+						? `height:${rowHeight}px;line-height:${rowHeight}px;transform:translateY(${start()}px)`
+						: ""}"
 		>${
 			props.lineNumbers === false
 				? null
@@ -543,7 +611,12 @@ function body(props: LogViewProps): TemplateResult {
 				? html`<span
 						data-slot="log-line-time"
 						class="w-[calc(12ch+1rem)] shrink-0 px-2 text-muted-foreground tabular-nums"
-						.style="${() => (mounted() ? `width:calc(${timeWidth()}ch + 1rem)` : "")}"
+						.style="${() =>
+							layers !== null
+								? `width:${timeWidth() * CHARACTER_WIDTH + 16}px`
+								: mounted()
+									? `width:calc(${timeWidth()}ch + 1rem)`
+									: ""}"
 					>${() => {
 						const current = entry();
 						return typeof current === "object" && current.time !== undefined
@@ -636,14 +709,33 @@ function body(props: LogViewProps): TemplateResult {
 				role="region"
 				tabindex="0"
 				aria-label="${props.label ?? "Log"}"
+				@keydown="${columns?.onKey}"
+				@pan="${columns?.onDrag}"
+				@wheel="${columns?.onWheel}"
 				class="relative min-h-0 flex-1 overflow-auto font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
 			>
 				<div
 					data-slot="log-lines"
+					id="${rowsId}"
 					class="relative"
 					.style="${() =>
+						columns?.style() ??
 						`height:${list.totalSize()}px;min-width:calc(${widest() + digits() + timeWidth() + 4}ch + 4rem)`}"
-				>${each(list.items, (item) => item.key, renderRow)}</div>
+				>${
+					layers === null
+						? each(list.items, (item) => item.key, renderRow)
+						: each(
+								drawnRows,
+								(line) => line,
+								(line) => renderLine(line, null),
+								{
+									lazy: {
+										estimate: rowHeight,
+										from: untrack(() => following()) ? "end" : "start",
+									},
+								},
+							)
+				}</div>
 				${() =>
 					empty()
 						? html`<p data-slot="log-empty" class="p-6 text-center font-sans text-sm text-muted-foreground">${props.emptyMessage ?? "Nothing logged yet."}</p>`

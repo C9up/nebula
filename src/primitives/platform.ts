@@ -42,6 +42,14 @@ export interface LayerPlace {
 	vars?: { readonly [name: `--${string}`]: string };
 }
 
+/** How far something is scrolled, in px. */
+export interface LayerScroll {
+	top: number;
+	/** What shows of its content, and all of it. */
+	height: number;
+	content: number;
+}
+
 export interface Layers {
 	/**
 	 * Show `content` above the app; `at` is null while its place is unknown.
@@ -62,7 +70,7 @@ export interface Layers {
 	 * Scroll the list around an element to it, when it does not show whole.
 	 * With `key`, to that row of the lazy `each` the element holds.
 	 */
-	reveal(id: string, key?: string): void;
+	reveal(id: string, key?: string | number): void;
 	/** Give the keyboard to the first thing in an element that takes it. */
 	focusIn(id: string): void;
 	/** The text an element shows. */
@@ -79,6 +87,17 @@ export interface Layers {
 	shortcut?(keys: string, run: () => void): () => void;
 	/** Scroll what scrolls in an element to its end. */
 	revealEnd?(id: string): void;
+	/** Where elements are, asked at once. */
+	boxOfEach?(ids: readonly string[]): readonly (Rect | null)[];
+	/** How far what scrolls in an element is scrolled. */
+	scrollOf?(id: string): LayerScroll | null;
+	/** Scroll it, no further than its end. */
+	scrollTo?(id: string, y: number, options?: { smooth?: boolean }): void;
+	/** Tell each time it is scrolled, by the reader (`byUser`) or not. */
+	watchScroll?(
+		id: string,
+		listener: (scroll: LayerScroll, byUser: boolean) => void,
+	): () => void;
 	/**
 	 * Ask the person for files, as `<input type="file">`: none when they
 	 * cancel. Missing where the place has no such dialog.
@@ -154,6 +173,10 @@ export function orbitPlatform(orbit: OrbitParts): Platform {
 			afterExit: orbit.afterExit,
 			shortcut: orbit.shortcut,
 			revealEnd: orbit.revealEnd,
+			boxOfEach: orbit.boxOfEach,
+			scrollOf: orbit.scrollOf,
+			scrollTo: orbit.scrollTo,
+			watchScroll: orbit.watchScroll,
 			pickFiles: orbit.pickFiles,
 		},
 	};

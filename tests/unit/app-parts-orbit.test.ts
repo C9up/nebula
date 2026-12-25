@@ -27,6 +27,15 @@ import {
 	FileTreeFile,
 	FileTreeFolder,
 } from "../../src/organisms/FileTree.js";
+import { LogView } from "../../src/organisms/LogView.js";
+import {
+	MessageScroller,
+	MessageScrollerButton,
+	MessageScrollerContent,
+	MessageScrollerItems,
+	MessageScrollerProvider,
+	MessageScrollerViewport,
+} from "../../src/organisms/MessageScroller.js";
 import {
 	Sidebar,
 	SidebarProvider,
@@ -35,7 +44,11 @@ import {
 import { Toaster, toast } from "../../src/organisms/Sonner.js";
 import { Terminal } from "../../src/organisms/Terminal.js";
 import { Tree } from "../../src/organisms/Tree.js";
-import { orbitPlatform, usePlatform } from "../../src/primitives/platform.js";
+import {
+	type LayerScroll,
+	orbitPlatform,
+	usePlatform,
+} from "../../src/primitives/platform.js";
 import { press as keydown, type Mounted, mount } from "./helpers.js";
 import { type PlayedOrbit, playOrbit } from "./orbit-parts.js";
 
@@ -44,6 +57,8 @@ let view: Mounted;
 let shortcuts: Map<string, () => void>;
 
 beforeEach(() => {
+	// jsdom lays nothing out; a lazy list asks a range where its rows are.
+	Range.prototype.getBoundingClientRect = () => new DOMRect();
 	orbit = playOrbit();
 	shortcuts = new Map();
 	usePlatform(
@@ -58,6 +73,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
 	view.dispose();
 	usePlatform(null);
 	vi.useRealTimers();
@@ -66,6 +82,10 @@ afterEach(() => {
 const show = (template: TemplateResult) => {
 	view = mount(template);
 };
+/** The commit, then the look that follows it. */
+const later = () => new Promise((done) => setTimeout(done, 30));
+const tick = () => new Promise((done) => setTimeout(done, 0));
+
 function get(selector: string): HTMLElement {
 	const found = document.querySelector<HTMLElement>(selector);
 	if (found === null) throw new Error(`no ${selector}`);
@@ -457,9 +477,9 @@ describe("without a DOM", () => {
 			get("[data-slot=diff-row]").parentElement?.style.translate;
 		const start = rows();
 		table.dispatchEvent(keydown("ArrowRight"));
-		expect(rows()).toBe("-36px 0px");
+		expect(rows()).toBe("-37px 0px");
 		table.dispatchEvent(new WheelEvent("wheel", { deltaX: 20 }));
-		expect(rows()).toBe("-56px 0px");
+		expect(rows()).toBe("-57px 0px");
 		table.dispatchEvent(new WheelEvent("wheel", { deltaX: -900 }));
 		expect(rows()).toBe(start);
 	});
@@ -512,5 +532,98 @@ describe("without a DOM", () => {
 		wheel(-10);
 		vi.runAllTimers();
 		expect(api?.selectedIndex()).toBe(0);
+	});
+
+	it("a log follows its end until the reader leaves it, and jumps back", async () => {
+		const told: ((scroll: LayerScroll, byUser: boolean) => void)[] = [];
+		const ends: string[] = [];
+		Object.assign(orbit, {
+			watchScroll: (_: string, on: (typeof told)[number]) => {
+				told.push(on);
+				return () => {};
+			},
+			revealEnd: (id: string) => void ends.push(id),
+		});
+		usePlatform(orbitPlatform(orbit));
+		const lines = signal(["one", "two", "three"]);
+		show(LogView({ lines }));
+		await tick();
+		const at = (top: number) => ({ top, height: 100, content: 400 });
+		const jump = () => document.querySelector("[data-slot=log-jump]");
+		ends.length = 0;
+		lines([...lines(), "four"]);
+		await tick();
+		expect(ends).toHaveLength(1);
+
+		// The list corrects its place: the reader did nothing.
+		told[0]?.(at(300), false);
+		told[0]?.(at(250), false);
+		expect(jump()).toBeNull();
+		told[0]?.(at(200), true);
+		await tick();
+		expect(jump()).not.toBeNull();
+		lines([...lines(), "five"]);
+		await tick();
+		expect(ends).toHaveLength(1);
+		get("[data-slot=log-jump]").click();
+		await tick();
+		expect(ends).toHaveLength(2);
+		expect(jump()).toBeNull();
+	});
+
+	it("a conversation is drawn by its parts, its button going to the end", async () => {
+		const went: number[] = [];
+		const port = { top: 0, height: 100, content: 500 };
+		Object.assign(orbit, {
+			watchScroll: () => () => {},
+			scrollOf: () => port,
+			scrollTo: (_: string, y: number) => {
+				went.push(y);
+				port.top = y;
+			},
+			boxOfEach: (ids: readonly string[]) =>
+				ids.map((id) => {
+					const part = document.getElementById(id)?.dataset.slot;
+					const y = part === "message-scroller-viewport" ? 0 : -port.top;
+					if (part === undefined)
+						return { x: 0, y: 500 - port.top, width: 50, height: 0 };
+					return { x: 0, y, width: 50, height: 500 };
+				}),
+		});
+		usePlatform(orbitPlatform(orbit));
+		const messages = signal([{ id: "a" }, { id: "b" }]);
+		show(
+			MessageScrollerProvider({
+				defaultScrollPosition: "start",
+				children: () =>
+					MessageScroller({
+						children: html`${MessageScrollerViewport({
+							children: MessageScrollerContent({
+								children: MessageScrollerItems({
+									items: messages,
+									messageId: (message: { id: string }) => message.id,
+									render: (message: () => { id: string }) =>
+										html`Turn ${() => message().id}`,
+								}),
+							}),
+						})}${MessageScrollerButton({})}`,
+					}),
+			}),
+		);
+		await later();
+		const rows = document.querySelectorAll("[data-slot=message-scroller-item]");
+		expect([...rows].map((row) => row.textContent)).toEqual([
+			"Turn a",
+			"Turn b",
+		]);
+		expect(went).toEqual([]);
+		get("[data-slot=message-scroller-button]").click();
+		await later();
+		expect(went[0]).toBeGreaterThan(300);
+
+		// What comes at the end is said to a screen reader.
+		messages([...messages(), { id: "c" }]);
+		await later();
+		expect(get("[data-message-scroller-announcer]").textContent).toBe("Turn c");
 	});
 });

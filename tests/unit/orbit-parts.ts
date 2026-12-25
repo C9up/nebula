@@ -61,7 +61,7 @@ export function playOrbit(): PlayedOrbit {
 		},
 		windowSize: () => ({ width: 800, height: 600 }),
 		textOf: (id) => document.getElementById(id)?.textContent ?? "",
-		reveal: (id, key) => void revealed.push(key ?? id),
+		reveal: (id, key) => void revealed.push(String(key ?? id)),
 		revealed,
 		places: () => open.map((at) => at()),
 		pressOn(target) {

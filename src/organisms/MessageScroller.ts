@@ -65,15 +65,19 @@ import { ArrowDownIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import {
+	type DrawnScroller,
+	type DrawnSource,
+	drawnScroller,
+} from "../primitives/drawnScroller.js";
+import { platform } from "../primitives/platform.js";
+import {
 	type VirtualLayout,
 	type VirtualList,
 	virtualList,
 } from "../primitives/virtualList.js";
 
 export type MessageScrollerDefaultScrollPosition =
-	| "start"
-	| "end"
-	| "last-anchor";
+	"start" | "end" | "last-anchor";
 export type MessageScrollerButtonDirection = "start" | "end";
 export type MessageScrollerScrollAlign = "start" | "center" | "end" | "nearest";
 
@@ -174,6 +178,8 @@ type Target = HTMLElement | VirtualTarget;
 const isVirtual = (target: Target): target is VirtualTarget => "kind" in target;
 
 interface MessageScrollerApi extends MessageScrollerCommands {
+	/** What runs the log where there is no DOM; `null` in a browser. */
+	readonly drawn: DrawnScroller | null;
 	readonly rootId: string;
 	readonly viewportId: string;
 	readonly contentId: string;
@@ -334,6 +340,51 @@ function createMessageScroller(
 	const viewportId = uid("message-scroller-viewport");
 	const contentId = uid("message-scroller-content");
 	const spacerId = uid("message-scroller-spacer");
+
+	const { layers } = platform();
+	if (layers !== null) {
+		const drawn = drawnScroller(layers, {
+			viewportId,
+			contentId,
+			spacerId,
+			autoScroll,
+			defaultPosition,
+			threshold,
+			peek,
+			margin,
+		});
+		const nothing = (): void => {};
+		return {
+			drawn,
+			rootId,
+			viewportId,
+			contentId,
+			spacerId,
+			pending: drawn.pending,
+			scrollable: drawn.scrollable,
+			autoscrolling: signal(false),
+			visibility: drawn.visibility,
+			scrollToEnd: drawn.toEnd,
+			scrollToStart: drawn.toStart,
+			scrollToMessage: drawn.toMessage,
+			setPreserveScrollOnPrepend: drawn.keepOnPrepend,
+			attach: nothing,
+			handleContentChange: nothing,
+			handleResize: nothing,
+			syncAfterScroll: nothing,
+			userScrollIntent: nothing,
+			registerMessage: nothing,
+			observeVisibility: drawn.observe,
+			unobserveVisibility: drawn.unobserve,
+			measureSpacerGap: nothing,
+			opensAtEnd: defaultPosition !== "start",
+			preservesPrepend: () => true,
+			registerSource: () => nothing,
+			virtualized: signal(false),
+			handleSourceChange: nothing,
+			dispose: nothing,
+		};
+	}
 
 	// Hidden only once the script is there to show it again: false on the
 	// server and in the HTML it renders, set by `attach()` on mount.
@@ -1205,6 +1256,7 @@ function createMessageScroller(
 	}
 
 	return {
+		drawn: null,
 		rootId,
 		viewportId,
 		contentId,
@@ -1378,7 +1430,12 @@ export const MessageScrollerViewport = component<MessageScrollerViewportProps>(
 		api.setPreserveScrollOnPrepend(props.preserveScrollOnPrepend !== false);
 		let observer: ResizeObserver | undefined;
 		let frame = 0;
+		let detach: (() => void) | undefined;
 		onMount(() => {
+			if (api.drawn !== null) {
+				detach = api.drawn.attach();
+				return;
+			}
 			api.attach();
 			const element = document.getElementById(api.viewportId);
 			if (element === null || typeof ResizeObserver !== "function") return;
@@ -1389,6 +1446,8 @@ export const MessageScrollerViewport = component<MessageScrollerViewportProps>(
 			observer.observe(element);
 		});
 		onUnmount(() => {
+			detach?.();
+			if (api.drawn !== null) return;
 			cancelAnimationFrame(frame);
 			observer?.disconnect();
 		});
@@ -1405,6 +1464,8 @@ export const MessageScrollerViewport = component<MessageScrollerViewportProps>(
 			class="${() =>
 				cn(
 					"size-full min-h-0 min-w-0 scroll-fade-b scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-content data-autoscrolling:scrollbar-thumb-transparent data-autoscrolling:scrollbar-track-transparent data-pending-scroll:invisible",
+					// orbit has no `visibility`.
+					api.drawn?.pending() && "opacity-0",
 					read(props.class),
 				)}"
 			@scroll="${() => api.syncAfterScroll()}"
@@ -1435,6 +1496,7 @@ export const MessageScrollerContent = component<MessageScrollerContentProps>(
 		let resizes: ResizeObserver | undefined;
 		let frame = 0;
 		onMount(() => {
+			if (api.drawn !== null) return;
 			const element = document.getElementById(api.contentId);
 			if (element === null) return;
 			api.measureSpacerGap();
@@ -1452,6 +1514,7 @@ export const MessageScrollerContent = component<MessageScrollerContentProps>(
 			}
 		});
 		onUnmount(() => {
+			if (api.drawn !== null) return;
 			cancelAnimationFrame(frame);
 			mutations?.disconnect();
 			resizes?.disconnect();
@@ -1467,7 +1530,8 @@ export const MessageScrollerContent = component<MessageScrollerContentProps>(
 				id="${api.spacerId}"
 				aria-hidden="true"
 				data-message-scroller-spacer=""
-				hidden
+				?hidden="${api.drawn === null}"
+				.style="${() => api.drawn?.spacerStyle() ?? ""}"
 				class="${props.spacerClass ?? ""}"
 			></div></div>`;
 	},
@@ -1496,7 +1560,16 @@ export const MessageScrollerItem = component<MessageScrollerItemProps>(
 		const id = uid("message-scroller-item");
 		const messageId = props.messageId;
 		let element: HTMLElement | null = null;
-		if (api !== undefined && messageId !== undefined) {
+		const drawn = api?.drawn ?? null;
+		if (drawn !== null) {
+			onUnmount(
+				drawn.add({
+					id,
+					messageId,
+					anchor: () => props.scrollAnchor === true,
+				}),
+			);
+		} else if (api !== undefined && messageId !== undefined) {
 			onMount(() => {
 				element = document.getElementById(id);
 				api.registerMessage(messageId, element, null);
@@ -1594,6 +1667,8 @@ export function MessageScrollerItems<T>(
 	}
 	const anchored = (item: T | undefined): boolean =>
 		item !== undefined && props.scrollAnchor?.(item) === true;
+
+	if (api.drawn !== null) return drawnItems(props, api.drawn, data, anchored);
 
 	const block = component(() => {
 		const blockId = uid("message-scroller-items");
@@ -1779,6 +1854,89 @@ export function MessageScrollerItems<T>(
 	return block();
 }
 
+/**
+ * `MessageScrollerItems` where there is no DOM: orbit's lazy `each` builds the
+ * messages in view, and holds the one read in place by itself.
+ */
+function drawnItems<T>(
+	props: MessageScrollerItemsProps<T>,
+	drawn: DrawnScroller,
+	data: () => ItemsData<T>,
+	anchored: (item: T | undefined) => boolean,
+): TemplateResult {
+	const { layers } = platform();
+	const spoken = signal<readonly string[]>([]);
+	return component(() => {
+		const blockId = uid("message-scroller-items");
+		const rowId = (id: string): string => `${blockId}-${id}`;
+		const source: DrawnSource = {
+			id: blockId,
+			ids: () => untrack(() => data().ids),
+			indexOf: (id) => untrack(() => data().index.get(id) ?? -1),
+			anchorAt: (index) => untrack(() => anchored(data().list[index])),
+		};
+		onUnmount(drawn.addSource(source));
+
+		let known = new Set(untrack(() => data().ids));
+		effect(() => {
+			const { ids, list } = data();
+			untrack(() => {
+				const before = known;
+				known = new Set(ids);
+				let tail = ids.length;
+				while (tail > 0 && !before.has(ids[tail - 1] ?? "")) tail -= 1;
+				const appended = ids.slice(tail);
+				const reset = before.size > 0 && tail === 0 && ids.length > 0;
+				drawn.sourceChanged(source, { appended, reset });
+				if (before.size === 0 || reset || appended.length === 0) return;
+				// Once they are laid out: the text of a row is read from it.
+				setTimeout(() => {
+					const texts = appended.map((id, at) => {
+						const item = list[tail + at];
+						return item !== undefined && props.textValue !== undefined
+							? props.textValue(item)
+							: (layers?.textOf(rowId(id)) ?? "");
+					});
+					spoken(texts.filter((text) => text.trim() !== ""));
+				}, 0);
+			});
+		});
+
+		const Row = component<{ item: () => T; index: () => number }>((row) => {
+			const messageId = untrack(() => props.messageId(row.item()));
+			const id = rowId(messageId);
+			onUnmount(
+				drawn.add({
+					id,
+					messageId,
+					anchor: () => untrack(() => anchored(row.item())),
+					source,
+				}),
+			);
+			return html`<div
+				data-slot="message-scroller-item"
+				id="${id}"
+				data-message-id="${messageId}"
+				data-scroll-anchor="${() => (anchored(row.item()) ? "true" : "false")}"
+				class="${() => cn("min-w-0 shrink-0", read(props.itemClass))}"
+			>${slot(props.render(row.item, row.index))}</div>`;
+		});
+
+		return html`<div
+			data-slot="message-scroller-items"
+			id="${blockId}"
+			aria-live="off"
+			class="${() => cn("flex min-w-0 shrink-0 flex-col gap-6", read(props.class))}"
+		>${each(
+			() => data().list,
+			(item) => props.messageId(item),
+			(item, index) => Row({ item, index }),
+			{ lazy: { estimate: props.estimateSize ?? 160 } },
+		)}</div><div data-message-scroller-announcer="" class="sr-only">${() =>
+			spoken().map((text) => html`<p>${text}</p>`)}</div>`;
+	})();
+}
+
 export interface MessageScrollerButtonProps {
 	/** Which edge it scrolls to. Default `"end"`. */
 	direction?: MessageScrollerButtonDirection;
@@ -1814,8 +1972,10 @@ export const MessageScrollerButton = component<MessageScrollerButtonProps>(
 			if (!active()) return;
 			props.onClick?.(event);
 			if (event.defaultPrevented) return;
-			const target = event.currentTarget;
-			if (target instanceof HTMLElement) target.blur();
+			if (api.drawn === null) {
+				const target = event.currentTarget;
+				if (target instanceof HTMLElement) target.blur();
+			}
 			const behavior = props.behavior ?? "smooth";
 			if (direction === "start") api.scrollToStart({ behavior });
 			else api.scrollToEnd({ behavior });
