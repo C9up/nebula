@@ -44,7 +44,7 @@ import { uid } from "../lib/id.js";
 import { zoomInOut } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
-import { clippedPanel } from "../primitives/layerSurface.js";
+import { clippedPanel, layerState } from "../primitives/layerSurface.js";
 import { modalSurface } from "../primitives/modalSurface.js";
 import { portalOnMount } from "../primitives/portal.js";
 import { dialogBackdropClasses } from "./Dialog.js";
@@ -358,9 +358,10 @@ function renderSurface(
 	ids: SurfaceIds,
 ): TemplateResult {
 	return html`<div data-slot="alert-dialog-portal" class="fixed inset-0 z-50">
-		<div data-slot="alert-dialog-overlay" class="${dialogBackdropClasses}"></div>
+		<div data-slot="alert-dialog-overlay" data-state="${layerState()}" class="${dialogBackdropClasses}"></div>
 		<div
 			data-slot="alert-dialog-content"
+			data-state="${layerState()}"
 			data-size="${registered.size}"
 			id="${ids.panelId}"
 			role="alertdialog"

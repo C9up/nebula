@@ -28,6 +28,7 @@ import { uid } from "../lib/id.js";
 import { zoomInOut } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
+import { layerState } from "../primitives/layerSurface.js";
 import { modalSurface } from "../primitives/modalSurface.js";
 import { platform } from "../primitives/platform.js";
 import { Command, type CommandProps } from "./Command.js";
@@ -112,9 +113,10 @@ export const CommandDialog = component<CommandDialogProps>((props) => {
 				data-slot="command-dialog-overlay"
 				class="fixed inset-0 z-50"
 			>
-				<div class="${dialogBackdropClasses}"></div>
+				<div data-state="${layerState()}" class="${dialogBackdropClasses}"></div>
 				<div
 					data-slot="command-dialog"
+					data-state="${layerState()}"
 					id="${panelId}"
 					role="dialog"
 					aria-modal="true"

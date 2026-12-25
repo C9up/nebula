@@ -41,7 +41,7 @@ import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import type { Align, Placement, Side } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
-import { layerSurface } from "../primitives/layerSurface.js";
+import { layerState, layerSurface } from "../primitives/layerSurface.js";
 import { platform } from "../primitives/platform.js";
 
 export const popoverContentClasses =
@@ -291,7 +291,7 @@ function renderContent(
 		aria-labelledby="${triggerId}"
 		tabindex="-1"
 		aria-modal="${traps ? "true" : undefined}"
-		data-state="${onKeyDown ? "open" : undefined}"
+		data-state="${layerState()}"
 		@keydown="${onKeyDown}"
 		class="${cn(
 			popoverContentClasses,

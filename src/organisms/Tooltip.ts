@@ -61,7 +61,11 @@ import { type Reactive, read } from "../lib/props.js";
 import type { Align, Placement, Side } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { FOCUSABLE_SELECTOR } from "../primitives/focusable.js";
-import { followOpen, showBeside } from "../primitives/layerSurface.js";
+import {
+	followOpen,
+	layerState,
+	showBeside,
+} from "../primitives/layerSurface.js";
 import { platform } from "../primitives/platform.js";
 
 /** Upstream's default once shadcn has overridden Radix's 700ms. */
@@ -532,6 +536,7 @@ function renderContent(
 	const leave = handlers.hoverable ? () => handlers.requestClose() : undefined;
 	return html`<div
 		data-slot="tooltip-content"
+		data-state="${layerState()}"
 		id="${contentId}"
 		role="tooltip"
 		class="${cn(

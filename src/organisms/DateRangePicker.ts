@@ -23,7 +23,7 @@ import { uid } from "../lib/id.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
-import { layerSurface } from "../primitives/layerSurface.js";
+import { layerState, layerSurface } from "../primitives/layerSurface.js";
 import { platform } from "../primitives/platform.js";
 import {
 	Calendar,
@@ -103,6 +103,7 @@ export const DateRangePicker = component<DateRangePickerProps>((props) => {
 	const panel = () =>
 		html`<div
 			data-slot="date-range-picker-content"
+			data-state="${layerState()}"
 			id="${contentId}"
 			role="dialog"
 			aria-label="${props.labels?.dialog ?? "Choose a date range"}"

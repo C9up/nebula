@@ -35,6 +35,7 @@ import { uid } from "../lib/id.js";
 import { drawerSlide, drawerTiming } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
+import { layerState } from "../primitives/layerSurface.js";
 import { modalSurface } from "../primitives/modalSurface.js";
 import { dialogBackdropClasses } from "./Dialog.js";
 
@@ -418,10 +419,12 @@ function renderSurface(
 	return html`<div data-slot="drawer-portal" class="fixed inset-0 z-50">
 		<div
 			data-slot="drawer-overlay"
+			data-state="${layerState()}"
 			class="${cn(dialogBackdropClasses, "transition-opacity", drawerTiming)}"
 		></div>
 		<div
 			data-slot="drawer-content"
+			data-state="${layerState()}"
 			data-direction="${ids.direction}"
 			data-vaul-drawer-direction="${ids.direction}"
 			id="${ids.panelId}"

@@ -87,7 +87,7 @@ import type {
 } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { focusSilently } from "../primitives/focusable.js";
-import { slidUnderMouse } from "../primitives/layerSurface.js";
+import { layerState, slidUnderMouse } from "../primitives/layerSurface.js";
 import { listLayer } from "../primitives/listLayer.js";
 import { platform } from "../primitives/platform.js";
 import {
@@ -1360,7 +1360,7 @@ function renderList(
 		role="listbox"
 		aria-labelledby="${ids.triggerId}"
 		tabindex="${onKeyDown ? "-1" : undefined}"
-		data-state="${onKeyDown ? "open" : undefined}"
+		data-state="${layerState()}"
 		@keydown="${onKeyDown}"
 		class="${cn(selectContentClasses, read(registered.class))}"
 	>${registered.body}</div>`;

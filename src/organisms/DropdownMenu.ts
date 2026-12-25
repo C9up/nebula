@@ -42,6 +42,7 @@ import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import type { Align, Placement, Side } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
+import { layerState } from "../primitives/layerSurface.js";
 import { dropdownMenuClasses, wireMenu } from "../primitives/menu.js";
 import { createMenuParts, type MenuOwner } from "../primitives/menuParts.js";
 import {
@@ -299,7 +300,7 @@ function renderPanel(
 		aria-labelledby="${ids.labelledBy}"
 		aria-orientation="vertical"
 		tabindex="-1"
-		data-state="${rows.live ? "open" : undefined}"
+		data-state="${layerState()}"
 		@keydown="${rows.onKeyDown}"
 		class="${cn(dropdownMenuClasses.panel, read(registered.class))}"
 	>${registered.body}</div>`;

@@ -52,6 +52,7 @@ import {
 import {
 	closeOutside,
 	followOpen,
+	layerState,
 	showBeside,
 } from "../primitives/layerSurface.js";
 import { platform } from "../primitives/platform.js";
@@ -410,6 +411,7 @@ function renderContent(
 	// to reach the links it exists to show.
 	return html`<div
 		data-slot="hover-card-content"
+		data-state="${layerState()}"
 		id="${handlers.contentId}"
 		role="dialog"
 		aria-labelledby="${handlers.triggerId}"

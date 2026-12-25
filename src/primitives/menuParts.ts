@@ -37,6 +37,7 @@ import { cn } from "../lib/cn.js";
 import { CheckIcon, ChevronRightIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
+import { layerState } from "./layerSurface.js";
 import { type MenuClasses, registerSubmenu } from "./menu.js";
 import { type MenuRows, MenuRowsContext, type Submenu } from "./menuRows.js";
 import { portalOnMount } from "./portal.js";
@@ -329,7 +330,7 @@ export function createMenuParts(
 				role="menu"
 				aria-orientation="vertical"
 				tabindex="-1"
-				data-state="${rows ? "open" : undefined}"
+				data-state="${layerState()}"
 				@keydown="${rows?.onKeyDown}"
 				class="${cn(classes.subPanel, read(panelClass))}"
 			>${body}</div>`;

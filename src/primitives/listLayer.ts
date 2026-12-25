@@ -11,7 +11,7 @@ import {
 	untrack,
 } from "@c9up/aurora";
 import { type Placement, type Rect, resolvePosition } from "./floating.js";
-import { closeOutside, followOpen } from "./layerSurface.js";
+import { buildWith, closeOutside, followOpen } from "./layerSurface.js";
 import { type LayerPlace, type Layers, platform } from "./platform.js";
 
 /** Radix's `CONTENT_MARGIN`: the gap kept to the window's edges. */
@@ -49,8 +49,15 @@ export function listLayer(options: ListLayerOptions): boolean {
 	if (layers === null) return false;
 	const at = signal<LayerPlace | null>(null);
 
-	onMount(() => layers.open(options.content, { at: () => at() }));
+	onMount(() =>
+		layers.open(
+			() =>
+				buildWith(() => (options.open() ? "open" : "closed"), options.content),
+			{ at: () => at() },
+		),
+	);
 	followOpen(options.open, () => {
+		at(null);
 		let left = false;
 		const anchor = signal<Rect | null>(null);
 		const measured = signal<Measured | null>(null);
@@ -85,7 +92,8 @@ export function listLayer(options: ListLayerOptions): boolean {
 		platform().focus(chosen ?? options.listId);
 		return () => {
 			for (const stop of stops) stop();
-			at(null);
+			const last = untrack(() => at());
+			at(last && { ...last, leaving: true });
 			if (!left) platform().focus(options.triggerId);
 		};
 	});

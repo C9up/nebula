@@ -37,6 +37,7 @@ import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import type { Side } from "../primitives/floating.js";
+import { layerState } from "../primitives/layerSurface.js";
 import { modalSurface } from "../primitives/modalSurface.js";
 import { dialogBackdropClasses } from "./Dialog.js";
 
@@ -286,9 +287,10 @@ function renderSurface(
 			>${XIcon()}<span class="sr-only">${registered.closeLabel}</span></button>`
 		: null;
 	return html`<div data-slot="sheet-portal" class="fixed inset-0 z-50">
-		<div data-slot="sheet-overlay" class="${dialogBackdropClasses}"></div>
+		<div data-slot="sheet-overlay" data-state="${layerState()}" class="${dialogBackdropClasses}"></div>
 		<div
 			data-slot="sheet-content"
+			data-state="${layerState()}"
 			data-side="${registered.side}"
 			id="${ids.panelId}"
 			role="dialog"

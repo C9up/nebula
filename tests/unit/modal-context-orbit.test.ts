@@ -27,7 +27,12 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "../../src/organisms/Popover.js";
-import { orbitPlatform, usePlatform } from "../../src/primitives/platform.js";
+import { layerState, openLayer } from "../../src/primitives/layerSurface.js";
+import {
+	orbitPlatform,
+	platform,
+	usePlatform,
+} from "../../src/primitives/platform.js";
 import { press as keydown, type Mounted, mount } from "./helpers.js";
 import { type PlayedOrbit, playOrbit } from "./orbit-parts.js";
 
@@ -80,9 +85,25 @@ describe("a modal without a DOM", () => {
 		get("[data-slot=dialog-trigger]").click();
 		expect(orbit.places()).toEqual([null]);
 		expect(focused()).toBe(get("[data-slot=dialog-content] input"));
+		expect(get("[data-slot=dialog-content]").dataset.state).toBe("open");
 		type("Escape");
 		expect(has("dialog-content")).toBe(false);
 		expect(focused()).toBe(get("[data-slot=dialog-trigger]"));
+	});
+
+	it("says it closed before it goes, for its exit to play", () => {
+		const { layers } = platform();
+		if (layers === null) throw new Error("no layers");
+		const close = openLayer(
+			layers,
+			"panel",
+			() => html`<i id="panel" data-state="${layerState()}"></i>`,
+		);
+		const panel = get("#panel");
+		expect(panel.dataset.state).toBe("open");
+		close();
+		expect(panel.dataset.state).toBe("closed");
+		expect(panel.isConnected).toBe(false);
 	});
 
 	it("closes on its backdrop, not on its panel or what opens from it", () => {

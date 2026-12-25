@@ -36,6 +36,8 @@ export interface LayerPlace {
 	/** As wide as this, instead of as its content. */
 	width?: number;
 	maxHeight?: number;
+	/** It closed: its exit plays here, then it does not show. */
+	leaving?: boolean;
 	/** Custom properties for what the layer holds. */
 	vars?: { readonly [name: `--${string}`]: string };
 }
@@ -43,11 +45,12 @@ export interface LayerPlace {
 export interface Layers {
 	/**
 	 * Show `content` above the app; `at` is null while its place is unknown.
-	 * Without `at` it covers the window.
+	 * Without `at` it covers the window. Its exit animations are seen to the
+	 * end once it is closed, unless one of the same `name` opens.
 	 */
 	open(
 		content: () => TemplateResult,
-		options: { at?: () => LayerPlace | null },
+		options: { at?: () => LayerPlace | null; name?: string },
 	): () => void;
 	/** Tell where an element is, now and each time it moves. */
 	watchBox(id: string, listener: (box: Rect | null) => void): () => void;

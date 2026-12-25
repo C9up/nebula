@@ -35,6 +35,7 @@ import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
+import { layerState } from "../primitives/layerSurface.js";
 import { menubarClasses, wireMenu } from "../primitives/menu.js";
 import { createMenuParts, type MenuOwner } from "../primitives/menuParts.js";
 import { MenuRowsContext, menuSurface } from "../primitives/menuRows.js";
@@ -384,7 +385,7 @@ function renderPanel(
 		aria-labelledby="${entry?.triggerId}"
 		aria-orientation="vertical"
 		tabindex="-1"
-		data-state="${onKeyDown === undefined ? undefined : "open"}"
+		data-state="${layerState()}"
 		@keydown="${onKeyDown}"
 		class="${cn(menubarClasses.panel, read(entry?.panelClass))}"
 	>${entry?.body}</div>`;

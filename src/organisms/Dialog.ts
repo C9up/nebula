@@ -56,7 +56,7 @@ import { uid } from "../lib/id.js";
 import { zoomInOut } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
-import { clippedPanel } from "../primitives/layerSurface.js";
+import { clippedPanel, layerState } from "../primitives/layerSurface.js";
 import { modalSurface } from "../primitives/modalSurface.js";
 import { portalOnMount } from "../primitives/portal.js";
 
@@ -372,9 +372,10 @@ function renderSurface(
 			>${XIcon()}<span class="sr-only">${registered.closeLabel}</span></button>`
 		: null;
 	return html`<div data-slot="dialog-portal" class="fixed inset-0 z-50">
-		<div data-slot="dialog-overlay" class="${dialogBackdropClasses}"></div>
+		<div data-slot="dialog-overlay" data-state="${layerState()}" class="${dialogBackdropClasses}"></div>
 		<div
 			data-slot="dialog-content"
+			data-state="${layerState()}"
 			id="${ids.panelId}"
 			role="dialog"
 			aria-modal="true"

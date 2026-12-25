@@ -51,6 +51,7 @@ import { type FocusRow, focusRow } from "../primitives/focusRow.js";
 import {
 	closeOutside,
 	followOpen,
+	layerState,
 	showBeside,
 } from "../primitives/layerSurface.js";
 import { platform } from "../primitives/platform.js";
@@ -201,8 +202,9 @@ export const NavigationMenu = component<NavigationMenuProps>((props) => {
 	const parts = props.children?.();
 
 	const { layers } = platform();
-	const panel = (index: number) =>
+	const panel = (index: number, state?: () => string) =>
 		renderPanel(panels[index], contentId, {
+			state,
 			enter: cancelPending,
 			leave: () => schedule(-1, CLOSE_DELAY_MS),
 			onKeyDown(event) {
@@ -224,7 +226,10 @@ export const NavigationMenu = component<NavigationMenuProps>((props) => {
 					panelId: contentId,
 					placement: "bottom-start",
 					offset: 6,
-					content: () => html`${() => panel(shownIndex())}`,
+					content: () => {
+						const state = layerState();
+						return html`${() => panel(shownIndex(), state)}`;
+					},
 					onShown: () => {},
 				});
 				return () => {
@@ -529,6 +534,8 @@ export const NavigationMenuIndicator = component<NavigationMenuIndicatorProps>(
 );
 
 interface PanelHandlers {
+	/** Where there is no DOM; the surface writes it in a browser. */
+	readonly state: (() => string) | undefined;
 	enter(): void;
 	leave(): void;
 	onKeyDown(event: KeyboardEvent): void;
@@ -541,6 +548,7 @@ function renderPanel(
 ): TemplateResult {
 	return html`<div
 		data-slot="navigation-menu-content"
+		data-state="${handlers.state}"
 		id="${contentId}"
 		class="${cn(panelClasses, read(entry?.panelClass))}"
 		@pointerenter="${() => handlers.enter()}"

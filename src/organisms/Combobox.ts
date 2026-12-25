@@ -70,7 +70,11 @@ import { controllable } from "../primitives/controllable.js";
 import { isRightToLeft } from "../primitives/direction.js";
 import type { Align, Placement, Side } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
-import { layerSurface, slidUnderMouse } from "../primitives/layerSurface.js";
+import {
+	layerState,
+	layerSurface,
+	slidUnderMouse,
+} from "../primitives/layerSurface.js";
 import { type Layers, platform } from "../primitives/platform.js";
 import {
 	stickyFlowMargin,
@@ -808,6 +812,7 @@ export const Combobox = component<ComboboxProps>((props) => {
 		const registered = content;
 		const panelTemplate = () => html`<div
 			data-slot="combobox-content"
+			data-state="${layerState()}"
 			id="${popupId}"
 			role="${insidePopup ? "dialog" : "presentation"}"
 			data-chips="${chipsId === undefined ? "false" : "true"}"

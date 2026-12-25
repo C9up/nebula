@@ -35,6 +35,7 @@ import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import type { Rect } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
+import { layerState } from "../primitives/layerSurface.js";
 import { contextMenuClasses, wireMenu } from "../primitives/menu.js";
 import { createMenuParts, type MenuOwner } from "../primitives/menuParts.js";
 import {
@@ -249,7 +250,7 @@ function renderPanel(
 		role="menu"
 		aria-orientation="vertical"
 		tabindex="-1"
-		data-state="${rows.live ? "open" : undefined}"
+		data-state="${layerState()}"
 		@keydown="${rows.onKeyDown}"
 		class="${cn(contextMenuClasses.panel, read(registered.class))}"
 	>${registered.body}</div>`;

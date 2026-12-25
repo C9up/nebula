@@ -22,6 +22,52 @@ interface OpenLayer {
 	readonly stays: boolean;
 }
 
+type LayerState = () => "open" | "closed";
+
+/** Of the layer whose content is being built. */
+let building: LayerState | undefined;
+
+/**
+ * The `data-state` of a layer's panel and backdrop, which their motion hangs
+ * on. Read it as the content is built. None in a browser: the surfaces write
+ * the attribute themselves there.
+ */
+export function layerState(): LayerState | undefined {
+	return building;
+}
+
+/** Build a layer's content, which `layerState` tells of `state`. */
+export function buildWith(
+	state: LayerState,
+	content: () => TemplateResult,
+): TemplateResult {
+	const outer = building;
+	building = state;
+	try {
+		return content();
+	} finally {
+		building = outer;
+	}
+}
+
+/** Show a layer; what is returned closes it, its exit playing. */
+export function openLayer(
+	layers: Layers,
+	name: string,
+	content: () => TemplateResult,
+	at?: () => LayerPlace | null,
+): () => void {
+	const state = signal<"open" | "closed">("open");
+	const close = layers.open(() => buildWith(() => state(), content), {
+		...(at === undefined ? {} : { at }),
+		name,
+	});
+	return () => {
+		state("closed");
+		close();
+	};
+}
+
 /** Oldest first. */
 const open: OpenLayer[] = [];
 
@@ -97,7 +143,7 @@ export function showBeside(layers: Layers, options: BesideOptions): () => void {
 	const { anchor: given } = options;
 	const anchor = signal<Rect | null>(typeof given === "string" ? null : given);
 	const panel = signal<Rect | null>(null);
-	const hide = layers.open(options.content, { at: () => at() });
+	const hide = openLayer(layers, options.panelId, options.content, () => at());
 	let shown = false;
 	const stops = [
 		typeof given === "string"
@@ -226,10 +272,11 @@ export function modalLayer(
 				? undefined
 				: () => options.onClose("outside-pointer"),
 		);
-		const remove = layers.open(
+		const remove = openLayer(
+			layers,
+			panelId,
 			() =>
 				html`<div class="fixed inset-0" @keydown="${onKeyDown}">${options.content()}</div>`,
-			{},
 		);
 		if (initialId === undefined) layers.focusIn(panelId);
 		else platform().focus(initialId);

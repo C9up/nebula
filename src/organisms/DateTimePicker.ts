@@ -50,7 +50,7 @@ import {
 } from "../molecules/TimeField.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { focusSilently } from "../primitives/focusable.js";
-import { layerSurface } from "../primitives/layerSurface.js";
+import { layerState, layerSurface } from "../primitives/layerSurface.js";
 import { platform } from "../primitives/platform.js";
 import { Calendar, type CalendarProps } from "./Calendar.js";
 import {
@@ -391,6 +391,7 @@ export const DateTimePicker = component<DateTimePickerProps>((props) => {
 	const panel = () =>
 		html`<div
 				data-slot="date-time-picker-content"
+				data-state="${layerState()}"
 				id="${contentId}"
 				role="dialog"
 				aria-label="${labels.dialog ?? "Choose a date and time"}"

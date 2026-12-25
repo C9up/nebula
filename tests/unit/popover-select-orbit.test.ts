@@ -133,7 +133,8 @@ describe("Select without a DOM", () => {
 		expect(focused()).toBe(option("pro"));
 		type("Home", "Enter");
 		expect(chosen.mock.calls).toEqual([["free"]]);
-		expect(orbit.places()).toEqual([null]);
+		// Where it was, for its exit to play.
+		expect(orbit.places()).toMatchObject([{ width: 100, leaving: true }]);
 		expect(focused()).toBe(trigger());
 		expect(trigger().textContent).toContain("Free");
 	});
