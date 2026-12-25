@@ -68,6 +68,68 @@ export function openLayer(
 	};
 }
 
+/** Call `run` once the exit an element is about to start has played. */
+export function afterExit(
+	layers: Layers,
+	id: string,
+	run: () => void,
+): () => void {
+	if (layers.afterExit !== undefined) return layers.afterExit(id, run);
+	run();
+	return () => {};
+}
+
+/**
+ * A toast's row, by its `data-state`: it makes room and gives it back, while
+ * the toast in it fades. The gap to the next one is inside, so it goes along.
+ */
+export const DRAWN_ROW =
+	"w-full data-open:animate-accordion-down data-closed:animate-accordion-up";
+
+export interface Section {
+	/** Still true while its exit plays. */
+	shown: () => boolean;
+	/**
+	 * It opened or closed since it was built. Before that nothing plays: one
+	 * open at first render is there at once.
+	 */
+	moved: () => boolean;
+}
+
+/**
+ * A section that opens and closes in the page, where there is no DOM; null in
+ * a browser. Call from a component's setup.
+ */
+export function layerSection(id: string, open: () => boolean): Section | null {
+	const { layers } = platform();
+	if (layers === null) return null;
+	const shown = signal(untrack(open));
+	const moved = signal(false);
+	onMount(() => {
+		let forget = () => {};
+		// The first run only subscribes.
+		let first = true;
+		const stop = effect(() => {
+			const now = open();
+			if (first) {
+				first = false;
+				return;
+			}
+			untrack(() => {
+				forget();
+				moved(true);
+				if (now) shown(true);
+				else forget = afterExit(layers, id, () => shown(false));
+			});
+		});
+		return () => {
+			stop();
+			forget();
+		};
+	});
+	return { shown: () => shown(), moved: () => moved() };
+}
+
 /** Oldest first. */
 const open: OpenLayer[] = [];
 

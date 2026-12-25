@@ -172,6 +172,9 @@ describe("without a DOM", () => {
 		]);
 		get("[data-action]").click();
 		expect(undo).toHaveBeenCalledTimes(1);
+		// Its row is still there while it leaves.
+		expect(get("[data-removed=true]").className).toContain("animate-out");
+		vi.advanceTimersByTime(300);
 		get("[data-slot=sonner]").dispatchEvent(new Event("mouseenter"));
 		vi.advanceTimersByTime(3000);
 		expect(orbit.places().length).toBe(1);

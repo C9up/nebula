@@ -97,6 +97,7 @@ import {
 } from "../lib/icons.js";
 import { byId, uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
+import { afterExit, DRAWN_ROW } from "../primitives/layerSurface.js";
 import { platform } from "../primitives/platform.js";
 import { portalOnMount } from "../primitives/portal.js";
 import { toastLayer } from "../primitives/toastLayer.js";
@@ -880,7 +881,7 @@ function drawnViewport(
 			role="region"
 			aria-live="polite"
 			aria-label="${props.label ?? "Notifications"}"
-			class="${() => cn("flex w-full flex-col-reverse gap-3", read(props.class))}"
+			class="${() => cn("flex w-full flex-col-reverse", read(props.class))}"
 			@mouseenter="${() => {
 				store.pauseTimers();
 				store.hovering(true);
@@ -1271,15 +1272,23 @@ function drawnToast(store: ToastStore, props: ToastProps): TemplateResult {
 		expanded: () => true,
 	});
 	const ending = memo(() => record().transitionStatus === "ending");
+	const rowId = uid("toast");
 	onMount(() =>
 		effect(() => {
 			if (!ending()) return;
 			const { id } = untrack(record);
+			const remove = () => store.removeToast(id);
+			const { layers } = platform();
 			// Not while the list that ends it is being written.
-			queueMicrotask(() => store.removeToast(id));
+			if (layers !== null)
+				afterExit(layers, rowId, () => queueMicrotask(remove));
 		}),
 	);
 	return html`<div
+		id="${rowId}"
+		data-state="${() => (ending() ? "closed" : "open")}"
+		class="${() => cn(DRAWN_ROW, record().limited === true && "hidden")}"
+	><div class="pt-3"><div
 		data-slot="toast"
 		role="${() => (record().priority === "high" ? "alertdialog" : "dialog")}"
 		aria-labelledby="${titleId}"
@@ -1287,8 +1296,10 @@ function drawnToast(store: ToastStore, props: ToastProps): TemplateResult {
 		data-type="${() => record().type}"
 		class="${() =>
 			cn(
-				"w-full rounded-2xl border bg-popover text-popover-foreground shadow-lg animate-in fade-in-0 slide-in-from-bottom-4 duration-200",
-				record().limited === true && "hidden",
+				"w-full rounded-2xl border bg-popover text-popover-foreground shadow-lg duration-200",
+				ending()
+					? "animate-out fade-out-0 slide-out-to-bottom-4"
+					: "animate-in fade-in-0 slide-in-from-bottom-4",
 				read(props.class),
 			)}"
 		@keydown="${(event: KeyboardEvent) => {
@@ -1296,7 +1307,7 @@ function drawnToast(store: ToastStore, props: ToastProps): TemplateResult {
 			event.stopPropagation();
 			store.closeToast(untrack(record).id);
 		}}"
-	>${props.children?.()}</div>`;
+	>${props.children?.()}</div></div></div>`;
 }
 
 /**

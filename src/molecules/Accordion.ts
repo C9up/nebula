@@ -48,7 +48,7 @@ import {
 	focusRow,
 	type RowPart,
 } from "../primitives/focusRow.js";
-import { platform } from "../primitives/platform.js";
+import { layerSection } from "../primitives/layerSurface.js";
 import { presence } from "../primitives/presence.js";
 
 type Orientation = "vertical" | "horizontal";
@@ -287,10 +287,9 @@ export const AccordionContent = component<AccordionContentProps>((props) => {
 	const moved = signal(false);
 	let stop: (() => void) | undefined;
 
-	// Without a DOM the section opens and closes at once.
-	const animated = platform().layers === null;
+	const drawn = layerSection(item.panelId, item.open);
 	onMount(() => {
-		if (!animated) return;
+		if (drawn) return;
 		const panel = document.getElementById(item.panelId);
 		if (panel === null) return;
 		motion.attach(panel);
@@ -332,9 +331,9 @@ export const AccordionContent = component<AccordionContentProps>((props) => {
 		data-state="${() => (item.open() ? "open" : "closed")}"
 		data-orientation="${accordion.orientation}"
 		data-disabled="${() => (item.disabled() ? "" : undefined)}"
-		?hidden="${() => !(animated ? motion.mounted() : item.open())}"
+		?hidden="${() => !(drawn ? drawn.shown() : motion.mounted())}"
 		class="${() =>
-			moved()
+			(drawn ? drawn.moved() : moved())
 				? "overflow-hidden text-sm data-open:animate-accordion-down data-closed:animate-accordion-up motion-reduce:animate-none"
 				: "overflow-hidden text-sm"}"
 	><div

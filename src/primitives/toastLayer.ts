@@ -3,7 +3,7 @@
  * a corner of the window, as tall as what it holds.
  */
 import { signal, type TemplateResult } from "@c9up/aurora";
-import { followOpen, insideOpenLayers } from "./layerSurface.js";
+import { followOpen, insideOpenLayers, openLayer } from "./layerSurface.js";
 import { platform } from "./platform.js";
 
 /** `max-w-sm`, and what is left between the region and the window's edges. */
@@ -35,22 +35,17 @@ export function toastLayer(options: ToastLayerOptions): void {
 	followOpen(options.shown, () => {
 		// A press on a toast closes nothing of what is open.
 		const leave = insideOpenLayers(id);
-		const hide = layers.open(options.content, {
-			at() {
-				const tall = height();
-				if (tall === null) return null;
-				const window = layers.windowSize();
-				const width = Math.min(
-					options.width ?? WIDTH,
-					window.width - 2 * margin,
-				);
-				const room = window.width - width;
-				return {
-					x: { left: margin, center: room / 2, right: room - margin }[x],
-					y: y === "top" ? margin : window.height - tall - margin,
-					width,
-				};
-			},
+		const hide = openLayer(layers, id, options.content, () => {
+			const tall = height();
+			if (tall === null) return null;
+			const window = layers.windowSize();
+			const width = Math.min(options.width ?? WIDTH, window.width - 2 * margin);
+			const room = window.width - width;
+			return {
+				x: { left: margin, center: room / 2, right: room - margin }[x],
+				y: y === "top" ? margin : window.height - tall - margin,
+				width,
+			};
 		});
 		const stop = layers.watchBox(id, (box) => {
 			if (box !== null) height(box.height);

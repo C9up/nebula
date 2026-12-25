@@ -34,6 +34,7 @@
         "primitives/floating.ts",
         "primitives/focusRow.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
         "primitives/platform.ts",
         "primitives/presence.ts"
       ],
@@ -433,6 +434,7 @@
         "primitives/direction.ts",
         "primitives/floating.ts",
         "primitives/focusable.ts",
+        "primitives/layerSurface.ts",
         "primitives/platform.ts",
         "primitives/presence.ts"
       ],

@@ -26,7 +26,11 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "../../src/organisms/Tooltip.js";
-import { orbitPlatform, usePlatform } from "../../src/primitives/platform.js";
+import {
+	orbitPlatform,
+	platform,
+	usePlatform,
+} from "../../src/primitives/platform.js";
 import { press as keydown, type Mounted, mount } from "./helpers.js";
 import { type PlayedOrbit, playOrbit } from "./orbit-parts.js";
 
@@ -149,6 +153,38 @@ describe("without a DOM", () => {
 		expect(panel.hidden).toBe(true);
 		get("[data-slot=collapsible-trigger]").click();
 		expect(panel.hidden).toBe(false);
+	});
+
+	it("a section that closes stays until its exit has played", () => {
+		let over = () => {};
+		const { layers } = platform();
+		if (layers === null) throw new Error("no layers");
+		layers.afterExit = (_id, run) => {
+			over = run;
+			return () => {
+				over = () => {};
+			};
+		};
+		show(
+			Collapsible({
+				defaultOpen: true,
+				children: () =>
+					html`${CollapsibleTrigger({ children: "More" })}${CollapsibleContent({ class: "data-closed:animate-accordion-up", children: "text" })}`,
+			}),
+		);
+		const panel = get("[data-slot=collapsible-content]");
+		const trigger = get("[data-slot=collapsible-trigger]");
+		expect(panel.className).toContain("animate-none!");
+		trigger.click();
+		expect(panel.className).not.toContain("animate-none!");
+		expect(panel.dataset.state).toBe("closed");
+		expect(panel.hidden).toBe(false);
+		trigger.click();
+		over();
+		expect(panel.hidden).toBe(false);
+		trigger.click();
+		over();
+		expect(panel.hidden).toBe(true);
 	});
 
 	it("DatePicker opens on its day, moves by the keys, and gives the focus back", async () => {

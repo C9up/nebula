@@ -77,6 +77,7 @@ import {
 } from "../lib/icons.js";
 import { type Reactive, read } from "../lib/props.js";
 import { styleDeclaration } from "../lib/style.js";
+import { DRAWN_ROW } from "../primitives/layerSurface.js";
 import { platform } from "../primitives/platform.js";
 import { toastLayer } from "../primitives/toastLayer.js";
 
@@ -669,8 +670,7 @@ const TOAST_LAYOUT =
 	"absolute box-border outline-none touch-none [overflow-wrap:anywhere] transition-[transform,opacity,height,box-shadow] duration-400 motion-reduce:transition-none";
 
 /** The same in a column that lays the toasts out itself. */
-const DRAWN_LAYOUT =
-	"relative w-full animate-in fade-in-0 slide-in-from-bottom-4 duration-200";
+const DRAWN_LAYOUT = "relative w-full duration-150";
 
 /**
  * sonner's styled toast, with shadcn's colours in place of its own. nova
@@ -938,7 +938,7 @@ export const Toaster = component<ToasterProps>((props) => {
 				y,
 				width: TOAST_WIDTH,
 				margin: Number.parseFloat(offset[y]) || 0,
-				shown: () => toasts().some((entry) => !entry.removing),
+				shown: () => toasts().length > 0,
 				onClosed: () => expanded(false),
 				content: () => html`<div
 					id="${id}"
@@ -948,7 +948,7 @@ export const Toaster = component<ToasterProps>((props) => {
 					aria-label="${label}"
 					class="${() =>
 						cn(
-							"flex w-full gap-3.5",
+							"flex w-full",
 							y === "top" ? "flex-col" : "flex-col-reverse",
 							read(props.class),
 						)}"
@@ -1261,7 +1261,11 @@ const ToastRow = component<ToastRowProps>((props) => {
 					: NORMAL;
 		return cn(
 			drawn ? DRAWN_LAYOUT : TOAST_LAYOUT,
-			drawn && (current.removing || !isVisible()) ? "hidden" : undefined,
+			!drawn
+				? undefined
+				: current.removing
+					? "animate-out fade-out-0 slide-out-to-bottom-4"
+					: "animate-in fade-in-0 slide-in-from-bottom-4",
 			styled() ? TOAST_STYLED : undefined,
 			colours,
 			state.options.class,
@@ -1386,7 +1390,7 @@ const ToastRow = component<ToastRowProps>((props) => {
 		>${read(current.description)}</div>`;
 	}
 
-	return html`<li
+	const row = html`<li
 		id="${rowId}"
 		tabindex="0"
 		data-slot="sonner-toast"
@@ -1432,4 +1436,9 @@ const ToastRow = component<ToastRowProps>((props) => {
 						.style="${`height:${state.gap + 1}px`}"
 					></span>`
 					: null}</li>`;
+	if (!drawn) return row;
+	return html`<div
+		data-state="${() => (record().removing ? "closed" : "open")}"
+		class="${() => cn(DRAWN_ROW, "duration-150", !isVisible() && "hidden")}"
+	><div class="${y === "top" ? "pb-3.5" : "pt-3.5"}">${row}</div></div>`;
 });

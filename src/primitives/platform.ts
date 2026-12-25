@@ -68,6 +68,11 @@ export interface Layers {
 	/** The text an element shows. */
 	textOf(id: string): string;
 	/**
+	 * Call `run` once the exit animations an element is about to start are
+	 * over, at once when it has none. Returns what forgets it.
+	 */
+	afterExit?(id: string, run: () => void): () => void;
+	/**
 	 * Call `run` when the keys (`"Mod+K"`: Command on a Mac, else Ctrl) are
 	 * pressed, wherever the focus is. Missing where there is no keyboard.
 	 */
@@ -136,6 +141,7 @@ export function orbitPlatform(orbit: OrbitParts): Platform {
 			textOf: orbit.textOf,
 			reveal: orbit.reveal,
 			focusIn: orbit.focusIn,
+			afterExit: orbit.afterExit,
 			shortcut: orbit.shortcut,
 		},
 	};
