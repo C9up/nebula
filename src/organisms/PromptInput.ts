@@ -31,6 +31,10 @@
  *   server refuses an empty message with its own reason). Once hydrated,
  *   `onSubmit` takes over.
  *
+ * - **Without a DOM** (an app drawn by orbit) there is no form to post and no
+ *   file input: the parts send by calling the form's own `onSubmit`, and the
+ *   place is asked for files. `globalDrop` is then the form only.
+ *
  * The part names and props follow Vercel's AI Elements (`prompt-input.tsx`,
  * Copyright 2023 Vercel, Inc., Apache License 2.0). Changed here: the parts
  * are aurora components with shadcn's look (round outline and send buttons,
@@ -60,6 +64,7 @@ import {
 import { type ButtonVariants, buttonVariants } from "../atoms/Button.js";
 import { type Child, type Parts, type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
+import { fieldValue } from "../lib/events.js";
 import {
 	dragHasFiles,
 	matchesAccept,
@@ -93,6 +98,7 @@ import {
 	inputGroupButtonVariants,
 } from "../molecules/InputGroup.js";
 import { controllable } from "../primitives/controllable.js";
+import { platform } from "../primitives/platform.js";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -123,7 +129,8 @@ export interface PromptInputMessage {
 
 /** Why some files were not attached. */
 export interface PromptInputError {
-	readonly code: "max_files" | "max_file_size" | "accept";
+	/** `dialog`: the place could not show one (never in a browser). */
+	readonly code: "max_files" | "max_file_size" | "accept" | "dialog";
 	readonly message: string;
 }
 
@@ -146,12 +153,20 @@ export interface PromptInputController {
 	readonly attachments: PromptInputAttachmentsApi;
 }
 
+interface SendButton {
+	/** A reply is generating. */
+	generating(): boolean;
+	disabled(): boolean;
+}
+
 interface PromptInputApi extends PromptInputController {
 	readonly disabled: () => boolean;
-	/** Whether the send button says a reply is generating. */
-	readonly generating: () => boolean;
+	/** What the send button says, while there is one. */
+	readonly button: () => SendButton | undefined;
 	/** The send button hands over its state; `undefined` when it goes away. */
-	setGenerating(generating: (() => boolean) | undefined): void;
+	setButton(button: SendButton | undefined): void;
+	/** Sends where there is no form to do it; `null` in a browser. */
+	readonly send: (() => void) | null;
 }
 
 const PromptInputContext = createContext<PromptInputApi | undefined>(
@@ -293,14 +308,38 @@ export const PromptInput = component<PromptInputProps>((props) => {
 		files([]);
 	}
 
+	const { layers } = platform();
+
+	async function pick(): Promise<void> {
+		try {
+			const picked = await layers?.pickFiles?.({
+				accept: props.accept,
+				multiple: props.multiple === true,
+			});
+			if (picked !== undefined) add(picked);
+		} catch (thrown) {
+			const message = thrown instanceof Error ? thrown.message : String(thrown);
+			props.onError?.({ code: "dialog", message });
+		}
+	}
+
 	// Not a signal: read only when Enter is pressed, never bound.
-	let generating: (() => boolean) | undefined;
+	let button: SendButton | undefined;
 	const api: PromptInputApi = {
 		disabled: () => read(props.disabled) === true,
-		generating: () => generating?.() === true,
-		setGenerating: (next) => {
-			generating = next;
+		button: () => button,
+		setButton: (next) => {
+			button = next;
 		},
+		send:
+			layers === null
+				? null
+				: () =>
+						void onSubmit(
+							Object.assign(new Event("submit", { cancelable: true }), {
+								submitter: null,
+							}),
+						),
 		textInput: {
 			value: text.current,
 			setInput: (value) => text.set(value),
@@ -311,7 +350,10 @@ export const PromptInput = component<PromptInputProps>((props) => {
 			add,
 			remove,
 			clear: clearFiles,
-			openFileDialog: () => document.getElementById(fileInputId)?.click(),
+			openFileDialog: () => {
+				if (layers === null) document.getElementById(fileInputId)?.click();
+				else void pick();
+			},
 		},
 	};
 	provide<PromptInputApi | undefined>(PromptInputContext, api);
@@ -325,13 +367,15 @@ export const PromptInput = component<PromptInputProps>((props) => {
 		if (dropped !== undefined && dropped.length > 0) add(dropped);
 	}
 	onMount(() => {
-		if (props.globalDrop !== true) return;
+		if (layers !== null || props.globalDrop !== true) return;
 		document.addEventListener("dragover", onDragOver);
 		document.addEventListener("drop", onDrop);
 	});
 	onUnmount(() => {
-		document.removeEventListener("dragover", onDragOver);
-		document.removeEventListener("drop", onDrop);
+		if (layers === null) {
+			document.removeEventListener("dragover", onDragOver);
+			document.removeEventListener("drop", onDrop);
+		}
 		for (const file of files()) releasePreview(file.url);
 	});
 
@@ -372,10 +416,13 @@ export const PromptInput = component<PromptInputProps>((props) => {
 			if (props.globalDrop !== true) onDragOver(event);
 		}}"
 		@drop="${(event: DragEvent) => {
-			if (props.globalDrop !== true) onDrop(event);
+			if (layers !== null || props.globalDrop !== true) onDrop(event);
 		}}"
 	>
-		<input
+		${
+			layers !== null
+				? null
+				: html`<input
 			id="${fileInputId}"
 			type="file"
 			hidden
@@ -384,7 +431,8 @@ export const PromptInput = component<PromptInputProps>((props) => {
 			accept="${props.accept}"
 			?multiple="${props.multiple === true}"
 			@change="${onChange}"
-		/>
+		/>`
+		}
 		${InputGroup({
 			disabled: props.disabled,
 			class: props.groupClass,
@@ -436,14 +484,19 @@ export const PromptInputTextarea = component<PromptInputTextareaProps>(
 		function onKeyDown(event: KeyboardEvent): void {
 			props.onKeyDown?.(event);
 			if (event.defaultPrevented) return;
-			const field = event.currentTarget;
-			if (!(field instanceof HTMLTextAreaElement)) return;
 			if (event.key === "Enter") {
 				if (composing || event.isComposing || event.shiftKey) return;
 				event.preventDefault();
 				// While a reply generates, Enter sends no second message; the send
 				// button says whether there is something to send.
-				if (api.generating()) return;
+				const button = api.button();
+				if (button?.generating() === true) return;
+				if (api.send !== null) {
+					if (button?.disabled() !== true) api.send();
+					return;
+				}
+				const field = event.currentTarget;
+				if (!(field instanceof HTMLTextAreaElement)) return;
 				const form = field.form;
 				const submit = form?.querySelector<HTMLButtonElement>(
 					"button[type=submit]",
@@ -452,7 +505,7 @@ export const PromptInputTextarea = component<PromptInputTextareaProps>(
 				form?.requestSubmit();
 				return;
 			}
-			if (event.key === "Backspace" && field.value === "") {
+			if (event.key === "Backspace" && fieldValue(event) === "") {
 				const last = api.attachments.files().at(-1);
 				if (last === undefined) return;
 				event.preventDefault();
@@ -742,8 +795,6 @@ export const PromptInputSubmit = component<PromptInputSubmitProps>((props) => {
 	const generating = (): boolean =>
 		status() === "submitted" || status() === "streaming";
 	const stops = (): boolean => generating() && props.onStop !== undefined;
-	api.setGenerating(generating);
-	onUnmount(() => api.setGenerating(undefined));
 	// False on the server and during hydration, where onMount has not run.
 	const mounted = signal(false);
 	onMount(() => mounted(true));
@@ -757,6 +808,8 @@ export const PromptInputSubmit = component<PromptInputSubmitProps>((props) => {
 			api.attachments.files().length === 0
 		);
 	};
+	api.setButton({ generating, disabled });
+	onUnmount(() => api.setButton(undefined));
 	const icon = (): Child => {
 		switch (status()) {
 			case "submitted":
@@ -771,6 +824,8 @@ export const PromptInputSubmit = component<PromptInputSubmitProps>((props) => {
 	};
 	function onClick(): void {
 		if (stops()) props.onStop?.();
+		// A browser posts the form by itself.
+		else api.send?.();
 	}
 	return InputGroupButton({
 		type: () => (stops() ? "button" : "submit"),

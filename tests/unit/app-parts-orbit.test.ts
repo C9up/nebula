@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 /** Sidebars, trees, ratings, steps, panes and Sonner with no DOM to ask. */
-import { html, signal, type TemplateResult } from "@c9up/aurora";
+import { component, html, signal, type TemplateResult } from "@c9up/aurora";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PasswordInput } from "../../src/molecules/PasswordInput.js";
 import { Rating } from "../../src/molecules/Rating.js";
@@ -9,6 +9,7 @@ import {
 	ResizablePanel,
 	ResizablePanelGroup,
 } from "../../src/molecules/Resizable.js";
+import { Agenda, type AgendaChange } from "../../src/organisms/Agenda.js";
 import {
 	Carousel,
 	type CarouselApi,
@@ -37,6 +38,14 @@ import {
 	MessageScrollerViewport,
 } from "../../src/organisms/MessageScroller.js";
 import {
+	PromptInput,
+	PromptInputAttachments,
+	type PromptInputStatus,
+	PromptInputSubmit,
+	PromptInputTextarea,
+	usePromptInputAttachments,
+} from "../../src/organisms/PromptInput.js";
+import {
 	Sidebar,
 	SidebarProvider,
 	SidebarTrigger,
@@ -44,6 +53,8 @@ import {
 import { Toaster, toast } from "../../src/organisms/Sonner.js";
 import { Terminal } from "../../src/organisms/Terminal.js";
 import { Tree } from "../../src/organisms/Tree.js";
+import { VirtualGrid } from "../../src/organisms/VirtualGrid.js";
+import type { Rect } from "../../src/primitives/floating.js";
 import {
 	type LayerScroll,
 	orbitPlatform,
@@ -91,6 +102,11 @@ function get(selector: string): HTMLElement {
 	if (found === null) throw new Error(`no ${selector}`);
 	return found;
 }
+
+const PromptInputActionButton = component(() => {
+	const { openFileDialog } = usePromptInputAttachments();
+	return html`<button type="button" data-test="attach" @click="${openFileDialog}">Attach</button>`;
+});
 
 describe("without a DOM", () => {
 	it("a sidebar folds by its button and by the keys", () => {
@@ -625,5 +641,172 @@ describe("without a DOM", () => {
 		messages([...messages(), { id: "c" }]);
 		await later();
 		expect(get("[data-message-scroller-announcer]").textContent).toBe("Turn c");
+	});
+
+	it("a prompt sends without a form, and asks the place for files", async () => {
+		const image = new File(["x"], "shot.png", { type: "image/png" });
+		const pickFiles = vi.fn(async () => [image]);
+		usePlatform(orbitPlatform({ ...orbit, pickFiles }));
+		const sent: string[] = [];
+		const status = signal<PromptInputStatus>("ready");
+		show(
+			PromptInput({
+				accept: "image/*",
+				onSubmit: ({ text, files }) =>
+					void sent.push(`${text}+${files.map((file) => file.filename)}`),
+				children: () =>
+					html`${PromptInputAttachments({})}${PromptInputTextarea({})}${PromptInputActionButton()}${PromptInputSubmit({ status })}`,
+			}),
+		);
+		expect(document.querySelector("input[type=file]")).toBeNull();
+		const field = get("textarea");
+		if (!(field instanceof HTMLTextAreaElement)) throw new Error("no field");
+		const type = (text: string) => {
+			field.value = text;
+			field.dispatchEvent(new Event("input", { bubbles: true }));
+		};
+		const key = (name: string, init: KeyboardEventInit = {}) =>
+			field.dispatchEvent(
+				new KeyboardEvent("keydown", {
+					key: name,
+					bubbles: true,
+					cancelable: true,
+					...init,
+				}),
+			);
+		const files = () =>
+			document.querySelectorAll("[data-slot=attachment]").length;
+		const send = () => get("[data-slot=button][type=submit]");
+
+		// Nothing to send yet.
+		key("Enter");
+		type("hello");
+		key("Enter", { shiftKey: true });
+		expect(sent).toEqual([]);
+		status("streaming");
+		key("Enter");
+		expect(sent).toEqual([]);
+		status("ready");
+		key("Enter");
+		await tick();
+		expect(sent).toEqual(["hello+"]);
+		expect(field.value).toBe("");
+
+		get("[data-test=attach]").click();
+		await tick();
+		expect(pickFiles).toHaveBeenCalledWith({
+			accept: "image/*",
+			multiple: false,
+		});
+		expect(files()).toBe(1);
+		key("Backspace");
+		expect(files()).toBe(0);
+		get("[data-test=attach]").click();
+		await tick();
+		type("look");
+		send().click();
+		await tick();
+		expect(sent.at(-1)).toBe("look+shot.png");
+		expect(files()).toBe(0);
+	});
+
+	it("a virtual grid follows its width and moves by the keyboard", async () => {
+		const boxes = { width: 400 };
+		const reveal = vi.fn();
+		usePlatform(
+			orbitPlatform({
+				...orbit,
+				reveal,
+				watchBox: (_id: string, listener: (box: Rect | null) => void) => {
+					listener({ x: 0, y: 0, width: boxes.width, height: 900 });
+					return () => {};
+				},
+			}),
+		);
+		const chosen: number[] = [];
+		show(
+			VirtualGrid<number>({
+				items: Array.from({ length: 10 }, (_, index) => index),
+				minItemWidth: 120,
+				render: (item) => `Item ${item}`,
+				onActivate: (item) => void chosen.push(item),
+			}),
+		);
+		await tick();
+		const grid = get("[role=grid]");
+		// Three cells of 120 and two gaps of 16 hold in 400, four do not.
+		expect(grid.getAttribute("aria-colcount")).toBe("3");
+		expect(grid.getAttribute("aria-rowcount")).toBe("4");
+		expect(document.querySelectorAll("[role=gridcell]")).toHaveLength(10);
+		for (const key of ["ArrowRight", "ArrowRight", "ArrowDown", "Enter"])
+			grid.dispatchEvent(keydown(key));
+		expect(chosen).toEqual([4]);
+		expect(reveal).toHaveBeenLastCalledWith(expect.any(String), "3:1");
+	});
+
+	it("an agenda's event is dragged by the platform's gesture", () => {
+		const scrollTo = vi.fn();
+		usePlatform(
+			orbitPlatform({
+				...orbit,
+				scrollTo,
+				boxOfEach: (ids: readonly string[]) =>
+					ids.map(() => ({ x: 0, y: 0, width: 200, height: 1000 })),
+				watchBox: (_id: string, listener: (box: Rect | null) => void) => {
+					listener({ x: 0, y: 0, width: 200, height: 1000 });
+					return () => {};
+				},
+			}),
+		);
+		const moved: string[] = [];
+		const said = (change: AgendaChange) =>
+			void moved.push(`${change.column} ${change.start}-${change.end}`);
+		show(
+			Agenda({
+				label: "Day",
+				hours: [8, 18],
+				columns: [
+					{ key: "a", label: "A" },
+					{ key: "b", label: "B" },
+				],
+				events: [
+					{
+						key: "one",
+						column: "a",
+						start: "10:00",
+						end: "11:00",
+						title: "One",
+						movable: true,
+						resizable: true,
+						accent: "red",
+					},
+				],
+				onMove: said,
+				onResize: said,
+				onSlotActivate: ({ column, start }) =>
+					void moved.push(`${column} ${start}`),
+			}),
+		);
+		// Two hours down of ten, less a margin.
+		expect(scrollTo).toHaveBeenCalledWith(expect.any(String), 184);
+		const drag = (target: HTMLElement, to: [number, number]) => {
+			const at = (type: string, x: number, y: number) =>
+				target.dispatchEvent(
+					new PointerEvent(type, {
+						bubbles: true,
+						isPrimary: true,
+						pointerId: 1,
+						clientX: x,
+						clientY: y,
+					}),
+				);
+			at("pointerdown", 50, 250);
+			at("pointermove", 60, 270);
+			at("pointermove", ...to);
+			at("pointerup", ...to);
+		};
+		drag(get("[data-slot=agenda-event]"), [150, 350]);
+		drag(get("[data-slot=agenda-resize]"), [50, 400]);
+		expect(moved).toEqual(["b 11:00-12:00", "a 10:00-12:00"]);
 	});
 });

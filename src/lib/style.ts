@@ -10,11 +10,16 @@
  * the property refuses; the text returned is the CSSOM's own serialisation of
  * that one declaration, which reads back as exactly that declaration.
  *
- * Empty when the value is refused, and without a document (on the server,
- * where a `.style` binding is never written).
+ * Empty when the value is refused. Without a document (on the server, a
+ * `.style` binding is never written; orbit reads it) only a value that would
+ * end the declaration is.
  */
 export function styleDeclaration(property: string, value: string): string {
-	if (typeof document === "undefined") return "";
+	if (typeof document === "undefined") {
+		// No CSSOM to parse it: at least it is one declaration, whose value
+		// orbit drops when it cannot read it.
+		return /[;{}]/.test(value) ? "" : `${property}:${value}`;
+	}
 	const probe = document.createElement("span").style;
 	probe.setProperty(property, value);
 	if (probe.getPropertyValue(property) === "") return "";

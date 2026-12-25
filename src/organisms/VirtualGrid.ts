@@ -29,6 +29,8 @@
  *
  * Until its script runs, the server's first rows sit in the flow, each cell a
  * share of its row: no `style` attribute.
+ *
+ * Where orbit draws the app, its own lazy list builds the rows in view.
  */
 
 import {
@@ -49,6 +51,7 @@ import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { isRightToLeft } from "../primitives/direction.js";
+import { platform } from "../primitives/platform.js";
 import { type VirtualItem, virtualList } from "../primitives/virtualList.js";
 
 export interface VirtualGridProps<T> {
@@ -112,16 +115,18 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 	const columns = signal(Math.max(1, Math.trunc(props.initialColumns ?? 3)));
 	const rowCount = (): number => Math.ceil(count() / columns());
 
+	const rowKey = (row: number): string => `${columns()}:${row}`;
+	const { layers } = platform();
 	const list = virtualList({
 		container: () => rowsBox,
 		scrollElement: () => scroller,
-		count: rowCount,
+		count: layers === null ? rowCount : () => 0,
 		size: props.rowHeight ?? 240,
 		measure: true,
 		overscan: props.overscan ?? 2,
 		initialViewport: props.initialViewport ?? 512,
 		// A row is its cells for one number of columns: a new number, new rows.
-		getKey: (row) => `${columns()}:${row}`,
+		getKey: (row) => rowKey(row),
 	});
 
 	const cellId = (index: number): string => `${gridId}-cell-${index}`;
@@ -133,6 +138,46 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 	};
 
 	// ── Columns ────────────────────────────────────────────────────────────
+
+	const rows = memo((): readonly number[] =>
+		layers === null
+			? []
+			: Array.from({ length: rowCount() }, (_, index) => index),
+	);
+
+	/** As many cells as `width` holds, as `readColumns` does. */
+	function drawnColumns(width: number): void {
+		// The gap is a style's to say: what is between two cells.
+		const [one, two] = layers?.boxOfEach?.([cellId(0), cellId(1)]) ?? [];
+		const between =
+			one && two && one.y === two.y
+				? Math.abs(two.x - one.x) - one.width
+				: undefined;
+		if (between !== undefined) drawnGap = between;
+		const next = Math.max(
+			1,
+			Math.floor((width + drawnGap) / (minWidth + drawnGap)),
+		);
+		if (next === untrack(() => columns())) return;
+		const top = drawnTopItem();
+		columns(next);
+		if (top === 0) return;
+		// From below, the row asked for stops at the top.
+		layers?.revealEnd?.(gridId);
+		layers?.reveal(
+			rowsId,
+			untrack(() => rowKey(Math.floor(top / next))),
+		);
+	}
+	let drawnGap = 16;
+
+	/** The first item of the first row in view. */
+	function drawnTopItem(): number {
+		const at = layers?.scrollOf?.(gridId);
+		if (!at || at.top <= 0) return 0;
+		const all = untrack(() => rowCount());
+		return Math.floor((at.top / at.content) * all) * untrack(() => columns());
+	}
 
 	/** The first item of the first row in view, or 0 at the very top. */
 	function topItem(): number {
@@ -216,6 +261,8 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 		const at = current();
 		if (at === -1) return undefined;
 		const row = Math.floor(at / columns());
+		// orbit leaves out by itself a cell that is not built.
+		if (layers !== null) return cellId(at);
 		return list.items().some((item) => item.index === row)
 			? cellId(at)
 			: undefined;
@@ -231,6 +278,13 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 		if (total === 0) return;
 		const next = Math.min(Math.max(index, 0), total - 1);
 		choose(next);
+		if (layers !== null) {
+			layers.reveal(
+				rowsId,
+				untrack(() => rowKey(Math.floor(next / columns()))),
+			);
+			return;
+		}
 		list.scrollToIndex(Math.floor(next / untrack(() => columns())), {
 			align: "auto",
 		});
@@ -239,6 +293,12 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 	/** The rows a screen holds, less one, so a row stays in sight. */
 	function pageRows(): number {
 		const rows = untrack(() => rowCount());
+		const drawn = layers?.scrollOf?.(gridId);
+		if (drawn)
+			return Math.max(
+				1,
+				Math.floor(drawn.height / (drawn.content / Math.max(1, rows))) - 1,
+			);
 		const average = rows === 0 ? 1 : untrack(() => list.totalSize()) / rows;
 		return Math.max(1, Math.floor(list.viewportSize() / average) - 1);
 	}
@@ -259,7 +319,10 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 		const column = index % cols;
 		const lastRow = Math.ceil(total / cols) - 1;
 		const ctrl = event.ctrlKey || event.metaKey;
-		const rtl = isRightToLeft(scroller);
+		const rtl =
+			layers === null
+				? isRightToLeft(scroller)
+				: platform().isRightToLeft(gridId);
 		const forward = rtl ? "ArrowLeft" : "ArrowRight";
 		const back = rtl ? "ArrowRight" : "ArrowLeft";
 		// The first key on a grid with no active cell takes the first one.
@@ -306,11 +369,19 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 	}
 
 	function onFocus(): void {
-		if (untrack(() => current()) === -1) setActive(topItem());
+		if (untrack(() => current()) === -1)
+			setActive(layers === null ? topItem() : drawnTopItem());
 	}
 
 	let widthObserver: ResizeObserver | undefined;
+	let unwatch: (() => void) | undefined;
 	onMount(() => {
+		if (layers !== null) {
+			unwatch = layers.watchBox(rowsId, (box) => {
+				if (box !== null && box.width > 0) drawnColumns(box.width);
+			});
+			return;
+		}
 		scroller = document.getElementById(gridId);
 		rowsBox = document.getElementById(rowsId);
 		mounted(true);
@@ -322,6 +393,7 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 		}
 	});
 	onUnmount(() => {
+		unwatch?.();
 		widthObserver?.disconnect();
 		list.destroy();
 	});
@@ -352,7 +424,13 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 				role="presentation"
 				class="relative"
 				.style="${() => (mounted() ? `height:${list.totalSize()}px` : "")}"
-			>${each(list.items, (item) => item.key, renderRow)}</div>
+			>${
+				layers === null
+					? each(list.items, (item) => item.key, renderRow)
+					: each(rows, rowKey, renderDrawnRow, {
+							lazy: { estimate: props.rowHeight ?? 240 },
+						})
+			}</div>
 		</div>
 		${() =>
 			empty()
@@ -363,8 +441,12 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 				: null}
 	</div>`;
 
+	function renderDrawnRow(row: ReadSignal<number>): TemplateResult {
+		return renderRow(() => ({ index: row(), key: row(), start: 0, size: 0 }));
+	}
+
 	/** One row: its cells, and empty shares that keep a short last row's cells their width. */
-	function renderRow(item: ReadSignal<VirtualItem>): TemplateResult {
+	function renderRow(item: () => VirtualItem): TemplateResult {
 		const cells = memo((): readonly number[] => {
 			const cols = columns();
 			const from = item().index * cols;
@@ -397,6 +479,7 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 		return html`<div
 			data-slot="virtual-grid-cell"
 			role="gridcell"
+			tabindex="${layers === null ? undefined : "-1"}"
 			id="${() => cellId(index())}"
 			data-item="${index}"
 			aria-colindex="${() => (index() % columns()) + 1}"
@@ -404,6 +487,7 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 			class="min-w-0 flex-1 rounded-lg group-focus-visible/grid:data-[active=true]:ring-2 group-focus-visible/grid:data-[active=true]:ring-ring"
 			@click="${() => {
 				const at = index();
+				if (layers !== null) platform().focus(gridId);
 				choose(at);
 				activate(at);
 			}}"

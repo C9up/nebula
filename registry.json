@@ -50,7 +50,11 @@
         "lib/id.ts",
         "lib/props.ts",
         "lib/style.ts",
-        "organisms/Agenda.ts"
+        "organisms/Agenda.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": []
     },
@@ -1798,12 +1802,17 @@
       "files": [
         "lib/children.ts",
         "lib/cn.ts",
+        "lib/events.ts",
         "lib/files.ts",
         "lib/icons.ts",
         "lib/id.ts",
         "lib/props.ts",
         "organisms/PromptInput.ts",
-        "primitives/controllable.ts"
+        "primitives/controllable.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": [
         "attachment",
@@ -2584,6 +2593,9 @@
         "lib/props.ts",
         "organisms/VirtualGrid.ts",
         "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts",
         "primitives/virtualList.ts"
       ],
       "dependencies": []

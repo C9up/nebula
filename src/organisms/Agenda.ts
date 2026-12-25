@@ -50,6 +50,8 @@ import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { styleDeclaration } from "../lib/style.js";
+import type { Rect } from "../primitives/floating.js";
+import { platform } from "../primitives/platform.js";
 
 /** A column of the grid: a day, a person on a day, a room. */
 export interface AgendaColumn {
@@ -68,12 +70,7 @@ export interface AgendaColumn {
  * states (free, booked, arrived, cancelled) onto these.
  */
 export type AgendaTone =
-	| "default"
-	| "primary"
-	| "success"
-	| "warning"
-	| "danger"
-	| "muted";
+	"default" | "primary" | "success" | "warning" | "danger" | "muted";
 
 /** A span drawn behind the events: a consultation block, an absence. */
 export interface AgendaRange {
@@ -374,6 +371,8 @@ export const Agenda = component<AgendaProps>((props) => {
 	const areaId = uid("agenda-area");
 	const hintId = uid("agenda-hint");
 	const bodyId = uid("agenda-body");
+	const { layers } = platform();
+	const eventId = (key: string): string => `${areaId}-event-${key}`;
 
 	const columns = (): readonly AgendaColumn[] => read(props.columns);
 	const events = (): readonly AgendaEvent[] => read(props.events);
@@ -522,6 +521,11 @@ export const Agenda = component<AgendaProps>((props) => {
 
 	function focusEvent(key: string): void {
 		cursor(key);
+		if (layers !== null) {
+			layers.reveal(eventId(key));
+			platform().focus(eventId(key));
+			return;
+		}
 		queueMicrotask(() => {
 			const area = document.getElementById(areaId);
 			const target = [
@@ -664,25 +668,31 @@ export const Agenda = component<AgendaProps>((props) => {
 
 	// ─── pointer ─────────────────────────────────────────────────────
 
+	/** Where the area is in the window; null when it is not shown. */
+	function areaBox(): Rect | null {
+		if (layers !== null) return layers.boxOfEach?.([areaId])[0] ?? null;
+		const area = document.getElementById(areaId);
+		return area === null ? null : area.getBoundingClientRect();
+	}
+
 	/** The column and minute under a point of the area, unsnapped. */
 	function pointAt(
 		x: number,
 		y: number,
 	): { column: string; minutes: number } | null {
-		const area = document.getElementById(areaId);
+		const rect = areaBox();
 		const cols = columns();
-		if (area === null || cols.length === 0) return null;
-		const rect = area.getBoundingClientRect();
+		if (rect === null || cols.length === 0) return null;
 		if (rect.width <= 0 || rect.height <= 0) return null;
 		const index = Math.min(
 			cols.length - 1,
-			Math.max(0, Math.floor(((x - rect.left) / rect.width) * cols.length)),
+			Math.max(0, Math.floor(((x - rect.x) / rect.width) * cols.length)),
 		);
 		const column = cols[index];
 		if (column === undefined) return null;
 		return {
 			column: column.key,
-			minutes: from + ((y - rect.top) / rect.height) * span,
+			minutes: from + ((y - rect.y) / rect.height) * span,
 		};
 	}
 
@@ -699,37 +709,62 @@ export const Agenda = component<AgendaProps>((props) => {
 	/** A drag ends in a click on the same element: that click is not an activation. */
 	let swallowClick = false;
 
+	/** Take an event by the point (x, y); false when it is not to be taken. */
+	function take(
+		event: AgendaEvent,
+		mode: "move" | "resize",
+		x: number,
+		y: number,
+	): boolean {
+		if (mode === "move" && event.movable !== true) return false;
+		if (mode === "resize" && event.resizable !== true) return false;
+		const point = pointAt(x, y);
+		const start = minutesOf(event.start);
+		if (point === null || start === null) return false;
+		gesture = {
+			key: event.key,
+			mode,
+			pointerX: x,
+			pointerY: y,
+			offset: point.minutes - start,
+			started: false,
+		};
+		return true;
+	}
+
+	/** A drag, where there is no DOM: the platform tells it from a click. */
+	function onPan(event: AgendaEvent, mode: "move" | "resize", e: Event): void {
+		const at = (key: string): number => Number(Reflect.get(e, key));
+		const [x, y] = [at("pageX"), at("pageY")];
+		const phase = Reflect.get(e, "phase");
+		if (phase === "start") {
+			// Told once it has moved, from where it was pressed.
+			if (!take(event, mode, x, y)) gesture = null;
+			moveTo(x + at("dx"), y + at("dy"));
+		} else if (phase === "cancel") onPointerCancel();
+		else moveTo(x, y);
+		if (phase === "end") onPointerUp();
+	}
+
 	function onPointerDown(
 		event: AgendaEvent,
 		mode: "move" | "resize",
 		e: PointerEvent,
 	): void {
-		if (e.button !== 0) return;
-		if (mode === "move" && event.movable !== true) return;
-		if (mode === "resize" && event.resizable !== true) return;
-		const point = pointAt(e.clientX, e.clientY);
-		const start = minutesOf(event.start);
-		if (point === null || start === null) return;
+		if (e.button !== 0 || !take(event, mode, e.clientX, e.clientY)) return;
 		if (mode === "resize") e.stopPropagation();
-		gesture = {
-			key: event.key,
-			mode,
-			pointerX: e.clientX,
-			pointerY: e.clientY,
-			offset: point.minutes - start,
-			started: false,
-		};
 		const target = e.currentTarget;
 		if (target instanceof Element) target.setPointerCapture?.(e.pointerId);
 	}
 
 	function onPointerMove(e: PointerEvent): void {
+		moveTo(e.clientX, e.clientY);
+	}
+
+	function moveTo(x: number, y: number): void {
 		if (gesture === null) return;
 		if (!gesture.started) {
-			const distance = Math.hypot(
-				e.clientX - gesture.pointerX,
-				e.clientY - gesture.pointerY,
-			);
+			const distance = Math.hypot(x - gesture.pointerX, y - gesture.pointerY);
 			if (distance < 4) return;
 			const event = current(gesture.key);
 			if (event === undefined || !pickUp(event)) {
@@ -739,7 +774,7 @@ export const Agenda = component<AgendaProps>((props) => {
 			gesture.started = true;
 		}
 		const held = draft();
-		const point = pointAt(e.clientX, e.clientY);
+		const point = pointAt(x, y);
 		if (held === null || point === null) return;
 		if (gesture.mode === "resize") {
 			draft({
@@ -786,15 +821,23 @@ export const Agenda = component<AgendaProps>((props) => {
 
 	function onAreaClick(e: MouseEvent): void {
 		if (props.onSlotActivate === undefined) return;
-		const target = e.target;
+		// orbit tells a click to the innermost element that listens, alone.
+		const target = layers === null ? e.target : null;
 		if (
+			layers === null &&
 			target instanceof Element &&
 			target.closest(
 				"[data-slot='agenda-event'],[data-slot='agenda-range-label']",
 			) !== null
 		)
 			return;
-		const point = pointAt(e.clientX, e.clientY);
+		const point =
+			layers === null
+				? pointAt(e.clientX, e.clientY)
+				: pointAt(
+						Number(Reflect.get(e, "pageX")),
+						Number(Reflect.get(e, "pageY")),
+					);
 		if (point === null) return;
 		const start = snapDown(point.minutes, snap);
 		if (start < from || start >= to) return;
@@ -813,10 +856,10 @@ export const Agenda = component<AgendaProps>((props) => {
 	// ─── mount ───────────────────────────────────────────────────────
 
 	let timer: ReturnType<typeof setInterval> | undefined;
+	let unwatch: (() => void) | undefined;
 	onMount(() => {
 		placed(true);
 		timer = setInterval(() => nowTick(clock()), 60_000);
-		const body = document.getElementById(bodyId);
 		const first = [
 			...ranges().map((r) => minutesOf(r.start)),
 			...events().map((e) => minutesOf(e.start)),
@@ -827,14 +870,25 @@ export const Agenda = component<AgendaProps>((props) => {
 					? null
 					: Math.min(...first)
 				: minutesOf(props.scrollTo);
-		if (body !== null && target !== null) {
-			const area = document.getElementById(areaId);
-			const height = area?.getBoundingClientRect().height ?? 0;
-			body.scrollTop = Math.max(0, ((target - from) / span) * height - 16);
+		if (target === null) return;
+		const topIn = (height: number): number =>
+			Math.max(0, ((target - from) / span) * height - 16);
+		if (layers !== null) {
+			// Once it is laid out, and once only.
+			let done = false;
+			unwatch = layers.watchBox(areaId, (box) => {
+				if (done || box === null || box.height <= 0) return;
+				done = true;
+				layers.scrollTo?.(bodyId, topIn(box.height));
+			});
+			return;
 		}
+		const body = document.getElementById(bodyId);
+		if (body !== null) body.scrollTop = topIn(areaBox()?.height ?? 0);
 	});
 	onUnmount(() => {
 		if (timer !== undefined) clearInterval(timer);
+		unwatch?.();
 	});
 
 	// ─── rendering ───────────────────────────────────────────────────
@@ -956,6 +1010,7 @@ export const Agenda = component<AgendaProps>((props) => {
 				: props.renderEvent(event);
 		return html`<div
 			data-slot="agenda-event"
+			id="${layers === null ? undefined : () => eventId(event().key)}"
 			data-key="${() => event().key}"
 			data-tone="${() => event().tone ?? "default"}"
 			data-held="${() => (held() === null ? undefined : "")}"
@@ -983,6 +1038,7 @@ export const Agenda = component<AgendaProps>((props) => {
 			}}"
 			@keydown="${(e: KeyboardEvent) => onEventKeyDown(event(), e)}"
 			@pointerdown="${(e: PointerEvent) => onPointerDown(event(), "move", e)}"
+			@pan="${layers === null ? undefined : (e: Event) => onPan(event(), "move", e)}"
 		>${content}${() =>
 			event().resizable === true
 				? html`<span
@@ -991,6 +1047,7 @@ export const Agenda = component<AgendaProps>((props) => {
 						title="${() => fill(labels.resize, { title: event().title })}"
 						class="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize touch-none opacity-0 group-hover:opacity-100 bg-foreground/20"
 						@pointerdown="${(e: PointerEvent) => onPointerDown(event(), "resize", e)}"
+						@pan="${layers === null ? undefined : (e: Event) => onPan(event(), "resize", e)}"
 					></span>`
 				: null}</div>`;
 	}
@@ -1044,11 +1101,12 @@ export const Agenda = component<AgendaProps>((props) => {
 			<div class="flex">
 				<div aria-hidden="true" class="w-14 shrink-0">${hours.map(
 					(hour) =>
-						html`<div class="${cn("text-muted-foreground -mt-2 pr-2 text-right text-[0.7rem] tabular-nums first:mt-0", rowHeight)}">${hourLabel(hour)}</div>`,
+						html`<div class="${cn("text-muted-foreground relative -top-2 pr-2 text-right text-[0.7rem] tabular-nums first:top-0", rowHeight)}">${hourLabel(hour)}</div>`,
 				)}</div>
 				<div
 					id="${areaId}"
 					data-slot="agenda-area"
+					role="${layers === null ? undefined : "presentation"}"
 					class="relative flex min-w-0 flex-1"
 					@click="${onAreaClick}"
 					@keydown="${onAreaKeyDown}"
