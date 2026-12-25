@@ -66,6 +66,7 @@ import {
 	type TraceStatus,
 	TraceTitle,
 } from "../molecules/Trace.js";
+import { platform } from "../primitives/platform.js";
 
 interface TerminalApi {
 	readonly output: () => string;
@@ -308,6 +309,11 @@ export const TerminalContent = component<TerminalContentProps>((props) => {
 				if (!terminal.open()) return;
 				// After the bindings: the new text and the shown panel.
 				queueMicrotask(() => {
+					const { layers } = platform();
+					if (layers !== null) {
+						layers.revealEnd?.(terminal.codeId);
+						return;
+					}
 					const code = document
 						.getElementById(terminal.codeId)
 						?.querySelector("pre");

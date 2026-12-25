@@ -52,6 +52,7 @@ import {
 import { ChevronRightIcon, ChevronsUpDownIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
+import { platform } from "../primitives/platform.js";
 import { type VirtualItem, virtualList } from "../primitives/virtualList.js";
 
 /** The words a screen reader hears, to translate. */
@@ -152,6 +153,9 @@ const MARK_TONE: Record<"add" | "del", string> = {
 	del: "rounded-sm bg-red-500/30 text-inherit",
 };
 
+/** The advance of a monospace character at `text-xs`, in px. */
+const CHARACTER_WIDTH = 7.2;
+
 export function DiffView(props: DiffViewProps): TemplateResult {
 	return component(() => body(props))();
 }
@@ -244,12 +248,56 @@ function body(props: DiffViewProps): TemplateResult {
 			`${untrack(layout)}:${untrack(rows)[index]?.key ?? index}`,
 	});
 
+	// Without a DOM the rows are built as they show by orbit's lazy `each`, and
+	// nothing scrolls sideways: long lines are moved, by the arrows or a drag.
+	const { layers } = platform();
+	const shift = signal(0);
+	const seenWidth = signal(0);
+	let from = 0;
+
+	/** How far the longest line sticks out, in px. */
+	function hidden(): number {
+		const { chars, digits } = widths();
+		const wide =
+			layout() === "split"
+				? 2 * (chars + digits + 2) * CHARACTER_WIDTH + 73
+				: (chars + 2 * digits + 2) * CHARACTER_WIDTH + 52;
+		return Math.max(0, wide - seenWidth());
+	}
+	const shiftTo = (to: number): void => {
+		shift(Math.round(Math.min(Math.max(to, 0), hidden())));
+	};
+	function onShiftKey(event: KeyboardEvent): void {
+		const way =
+			event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+		if (way === 0 || hidden() === 0) return;
+		event.preventDefault();
+		shiftTo(shift() + way * 5 * CHARACTER_WIDTH);
+	}
+	function onShiftDrag(event: Event): void {
+		const dx = Number(Reflect.get(event, "dx"));
+		if (Reflect.get(event, "phase") === "start") from = shift();
+		if (Number.isFinite(dx)) shiftTo(from - dx);
+	}
+
+	let unwatch: (() => void) | undefined;
 	onMount(() => {
+		if (layers !== null) {
+			unwatch = layers.watchBox(id, (box) => {
+				if (box === null) return;
+				seenWidth(box.width);
+				shiftTo(shift());
+			});
+			return;
+		}
 		scroller = document.getElementById(id);
 		mounted(true);
 		list.attach();
 	});
-	onUnmount(() => list.destroy());
+	onUnmount(() => {
+		unwatch?.();
+		list.destroy();
+	});
 
 	/** Word marks, once per pair of lines. */
 	const words = new WeakMap<DiffLine, readonly DiffSegment[]>();
@@ -473,7 +521,21 @@ function body(props: DiffViewProps): TemplateResult {
 		}}</div>`;
 	}
 
+	function renderDrawnRow(row: ReadSignal<DiffRow>): TemplateResult {
+		return html`<div
+			role="row"
+			data-slot="diff-row"
+			data-kind="${() => row().kind}"
+			class="${() => cn("flex w-full items-stretch", rowClass(row()))}"
+			.style="${() => `height:${row().kind === "file" ? fileHeight : rowHeight}px;line-height:${rowHeight}px`}"
+		>${() => content(row())}</div>`;
+	}
+
 	const empty = memo(() => files().length === 0);
+	const drawnRows = () =>
+		each(rows, (row) => `${untrack(layout)}:${row.key}`, renderDrawnRow, {
+			lazy: { estimate: rowHeight },
+		});
 	const split = (): boolean => layout() === "split";
 
 	return html`<div
@@ -489,6 +551,9 @@ function body(props: DiffViewProps): TemplateResult {
 			aria-rowcount="${() => rows().length + 1}"
 			aria-colcount="4"
 			?hidden="${empty}"
+			@keydown="${layers === null ? undefined : onShiftKey}"
+			@pan="${layers === null ? undefined : onShiftDrag}"
+			@wheel="${layers === null ? undefined : (event: WheelEvent) => shiftTo(shift() + event.deltaX)}"
 			class="relative min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
 		>
 			<div role="row" aria-rowindex="1" class="sr-only">${() =>
@@ -499,6 +564,8 @@ function body(props: DiffViewProps): TemplateResult {
 				data-slot="diff-rows"
 				class="relative"
 				.style="${() => {
+					if (layers !== null)
+						return `width:${seenWidth() + hidden()}px;translate:${-shift()}px 0px`;
 					const { chars, digits } = widths();
 					// Wide enough for the longest line: rows scroll together.
 					// A number cell is `digits` + 1rem, a sign 2ch, a code
@@ -508,7 +575,11 @@ function body(props: DiffViewProps): TemplateResult {
 						: `calc(${chars + 2 * digits + 2}ch + 3.25rem)`;
 					return `height:${list.totalSize()}px;min-width:${min}`;
 				}}"
-			>${each(list.items, (item) => item.key, renderRow)}</div>
+			>${
+				layers === null
+					? each(list.items, (item) => item.key, renderRow)
+					: drawnRows()
+			}</div>
 		</div>
 		${() =>
 			empty()

@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 /** Sidebars, trees, ratings, steps, panes and Sonner with no DOM to ask. */
-import { html, type TemplateResult } from "@c9up/aurora";
+import { html, signal, type TemplateResult } from "@c9up/aurora";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PasswordInput } from "../../src/molecules/PasswordInput.js";
 import { Rating } from "../../src/molecules/Rating.js";
@@ -20,6 +20,8 @@ import {
 import { Chart } from "../../src/organisms/Chart.js";
 import { ColorPicker } from "../../src/organisms/ColorPicker.js";
 import { DataTable } from "../../src/organisms/DataTable.js";
+import { DiffView } from "../../src/organisms/DiffView.js";
+import { FileDropzone } from "../../src/organisms/FileDropzone.js";
 import {
 	FileTree,
 	FileTreeFile,
@@ -31,6 +33,7 @@ import {
 	SidebarTrigger,
 } from "../../src/organisms/Sidebar.js";
 import { Toaster, toast } from "../../src/organisms/Sonner.js";
+import { Terminal } from "../../src/organisms/Terminal.js";
 import { Tree } from "../../src/organisms/Tree.js";
 import { orbitPlatform, usePlatform } from "../../src/primitives/platform.js";
 import { press as keydown, type Mounted, mount } from "./helpers.js";
@@ -396,5 +399,118 @@ describe("without a DOM", () => {
 		expect(says()).toBe("Mar — Desktop: 30, Mobile: 9");
 		plot.dispatchEvent(new MouseEvent("mouseleave"));
 		expect(document.querySelector("[data-slot=chart-tooltip]")).toBeNull();
+	});
+
+	it("files are asked of the place, and taken from a drop", async () => {
+		const asked: unknown[] = [];
+		const file = (name: string) => new File(["x"], name);
+		usePlatform(
+			orbitPlatform({
+				...orbit,
+				async pickFiles(options) {
+					asked.push(options);
+					return [file("a.txt")];
+				},
+			}),
+		);
+		const got: string[][] = [];
+		show(
+			FileDropzone({
+				accept: ".txt",
+				multiple: true,
+				onValueChange: (files) => got.push(files.map(({ name }) => name)),
+			}),
+		);
+		expect(document.querySelector("input")).toBeNull();
+		get("button[data-slot=file-dropzone-input]").click();
+		await vi.waitFor(() => expect(got).toEqual([["a.txt"]]));
+		expect(asked).toEqual([{ accept: ".txt", multiple: true }]);
+		const drop = Object.assign(new Event("drop", { bubbles: true }), {
+			dataTransfer: { types: ["Files"], files: [file("b.txt"), file("c.png")] },
+		});
+		get("[data-slot=file-dropzone-input]").dispatchEvent(drop);
+		expect(got[1]).toEqual(["a.txt", "b.txt"]);
+		expect(get("[role=alert]").className).not.toMatch(/(^| )hidden( |$)/);
+	});
+
+	it("a terminal follows its output to the end", async () => {
+		const ends: string[] = [];
+		usePlatform(
+			orbitPlatform({ ...orbit, revealEnd: (id) => void ends.push(id) }),
+		);
+		const output = signal("a");
+		show(Terminal({ output: () => output(), defaultOpen: true }));
+		await vi.waitFor(() => expect(ends.length).toBeGreaterThan(0));
+		const before = ends.length;
+		output("a\nb");
+		await vi.waitFor(() => expect(ends.length).toBeGreaterThan(before));
+		expect(document.getElementById(ends[0] ?? "")).not.toBeNull();
+	});
+
+	it("a diff's long lines are moved by keys and by a sideways wheel", () => {
+		show(
+			DiffView({ before: "a", after: `a\n${"b".repeat(100)}`, path: "a.ts" }),
+		);
+		expect(document.querySelectorAll("[data-slot=diff-row]")).toHaveLength(3);
+		const table = get("[role=table]");
+		const rows = () =>
+			get("[data-slot=diff-row]").parentElement?.style.translate;
+		const start = rows();
+		table.dispatchEvent(keydown("ArrowRight"));
+		expect(rows()).toBe("-36px 0px");
+		table.dispatchEvent(new WheelEvent("wheel", { deltaX: 20 }));
+		expect(rows()).toBe("-56px 0px");
+		table.dispatchEvent(new WheelEvent("wheel", { deltaX: -900 }));
+		expect(rows()).toBe(start);
+	});
+
+	it("a carousel follows a sideways wheel, then rests on a slide", () => {
+		vi.useFakeTimers();
+		// Three slides of 100 px, side by side in a view of 100.
+		usePlatform(
+			orbitPlatform({
+				...orbit,
+				watchBox(id, listener) {
+					const items = [
+						...document.querySelectorAll("[data-slot=carousel-item]"),
+					];
+					const slide = items.findIndex((item) => item.id === id);
+					listener({
+						x: Math.max(slide, 0) * 100,
+						y: 0,
+						width: 100,
+						height: 9,
+					});
+					return () => {};
+				},
+			}),
+		);
+		let api: CarouselApi | undefined;
+		show(
+			Carousel({
+				setApi: (given: CarouselApi) => {
+					api = given;
+				},
+				children: () =>
+					CarouselContent({
+						children: () =>
+							html`${[1, 2, 3].map((n) => CarouselItem({ children: `${n}` }))}`,
+					}),
+			}),
+		);
+		vi.runAllTimers();
+		const wheel = (deltaX: number) => {
+			get("[data-slot=carousel-item]").dispatchEvent(
+				new WheelEvent("wheel", { bubbles: true, deltaX }),
+			);
+		};
+		wheel(20);
+		wheel(20);
+		expect(api?.selectedIndex()).toBe(0);
+		vi.runAllTimers();
+		expect(api?.selectedIndex()).toBe(1);
+		wheel(-10);
+		vi.runAllTimers();
+		expect(api?.selectedIndex()).toBe(0);
 	});
 });

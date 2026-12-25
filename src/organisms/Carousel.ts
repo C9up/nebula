@@ -90,6 +90,8 @@ interface DrawnStrip {
 	/** It follows a drag: no transition then. */
 	readonly dragged: () => boolean;
 	onPan(event: Event): void;
+	/** A trackpad, or a wheel turned sideways. */
+	onWheel(event: WheelEvent): void;
 }
 
 const CarouselContext = createContext<CarouselInternals>("Carousel");
@@ -311,6 +313,29 @@ export const Carousel = component<CarouselProps>((props) => {
 		select(nearest);
 	}
 
+	/** It follows a trackpad, then rests on a slide, a moment after. */
+	function onWheel(event: WheelEvent): void {
+		if (layers === null || !horizontal || event.deltaX === 0) return;
+		const strip = measure(layers);
+		if (strip === null) return;
+		dragged(true);
+		moved(Math.min(Math.max(moved() + event.deltaX, 0), strip.most));
+		if (settleTimer !== undefined) clearTimeout(settleTimer);
+		const way = Math.sign(event.deltaX);
+		settleTimer = setTimeout(() => {
+			settleTimer = undefined;
+			dragged(false);
+			const now = measure(layers);
+			if (now === null) return;
+			// On to the next slide that way: a notch is less than one.
+			const on = now.offsets.findIndex((offset) => offset >= moved() - 1);
+			const back = now.offsets.findLastIndex((offset) => offset <= moved() + 1);
+			const at = clamp(way > 0 ? (on === -1 ? slides() - 1 : on) : back);
+			slideTo(layers, at);
+			select(at);
+		}, SETTLE_MS);
+	}
+
 	function onScroll(): void {
 		syncEdges();
 		// `scrollend` settles it at once where the browser has it; the timer
@@ -449,6 +474,7 @@ export const Carousel = component<CarouselProps>((props) => {
 						moved: () => moved(),
 						dragged: () => dragged(),
 						onPan,
+						onWheel,
 					},
 		onScroll,
 		onScrollEnd: settle,
@@ -500,6 +526,7 @@ export const CarouselContent = component<CarouselContentProps>((props) => {
 			id="${carousel.trackId}"
 			tabindex="0"
 			@pan="${drawn.onPan}"
+			@wheel="${drawn.onWheel}"
 			class="${() =>
 				cn(
 					"flex outline-none",

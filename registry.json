@@ -832,6 +832,10 @@
         "lib/id.ts",
         "lib/props.ts",
         "organisms/DiffView.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts",
         "primitives/virtualList.ts"
       ],
       "dependencies": []
@@ -957,7 +961,11 @@
         "lib/icons.ts",
         "lib/id.ts",
         "lib/props.ts",
-        "organisms/FileDropzone.ts"
+        "organisms/FileDropzone.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": [
         "attachment",
@@ -2277,7 +2285,11 @@
         "lib/icons.ts",
         "lib/id.ts",
         "lib/props.ts",
-        "organisms/Terminal.ts"
+        "organisms/Terminal.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": [
         "button",

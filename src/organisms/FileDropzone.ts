@@ -81,6 +81,7 @@ import {
 	AttachmentTitle,
 	formatBytes,
 } from "../molecules/Attachment.js";
+import { platform } from "../primitives/platform.js";
 
 /** Where one file is: waiting for the form, uploading, sent, or failed. */
 export type FileDropzoneStatus = "idle" | "uploading" | "done" | "error";
@@ -290,7 +291,30 @@ export const FileDropzone = component<FileDropzoneProps>((props) => {
 	const invalid = (): boolean =>
 		read(props.invalid) === true || (ownsError && error() !== undefined);
 
+	// Where there is no DOM there is no file input: a button over the zone asks
+	// the place for files.
+	const { layers } = platform();
+
+	async function pick(): Promise<void> {
+		try {
+			const picked = await layers?.pickFiles?.({
+				accept: props.accept,
+				multiple,
+			});
+			if (picked !== undefined && picked.length > 0) add(picked);
+		} catch (thrown) {
+			const message = thrown instanceof Error ? thrown.message : String(thrown);
+			report({ message, rejections: [] });
+		}
+	}
+
+	function focusField(): void {
+		if (layers !== null) platform().focus(inputId);
+		else input()?.focus();
+	}
+
 	function input(): HTMLInputElement | null {
+		if (layers !== null) return null;
 		const element = byId(inputId);
 		return element instanceof HTMLInputElement ? element : null;
 	}
@@ -459,10 +483,15 @@ export const FileDropzone = component<FileDropzoneProps>((props) => {
 		report(undefined);
 		changed();
 		// The button pressed is gone; the field takes the focus back.
-		input()?.focus();
+		focusField();
 	}
 
 	function retry(entry: Entry, event: MouseEvent): void {
+		if (layers !== null) {
+			start(entry);
+			focusField();
+			return;
+		}
 		const button = event.currentTarget;
 		const row =
 			button instanceof Element
@@ -599,6 +628,18 @@ export const FileDropzone = component<FileDropzoneProps>((props) => {
 		)}</li> `;
 	}
 
+	const pickButton = (): TemplateResult => html`<button
+		type="button"
+		data-slot="file-dropzone-input"
+		id="${inputId}"
+		?disabled="${disabled}"
+		aria-label="${() => read(props.label)}"
+		aria-labelledby="${() => (read(props.label) === undefined ? promptId : undefined)}"
+		aria-describedby="${describedBy}"
+		class="absolute inset-0 z-10 cursor-pointer rounded-xl outline-none disabled:cursor-not-allowed"
+		@click="${() => void pick()}"
+	></button>`;
+
 	const list = each(
 		entries,
 		(entry) => entry.id,
@@ -640,7 +681,10 @@ export const FileDropzone = component<FileDropzoneProps>((props) => {
 						class="text-xs text-muted-foreground"
 					>${slot(props.description)}</p>`
 			}
-			<input
+			${
+				layers !== null
+					? pickButton()
+					: html`<input
 				data-slot="file-dropzone-input"
 				type="file"
 				id="${inputId}"
@@ -655,7 +699,8 @@ export const FileDropzone = component<FileDropzoneProps>((props) => {
 				aria-label="${() => read(props.label)}"
 				class="${() => (mounted() ? overlayInputClasses : nativeInputClasses)}"
 				@change="${onChange}"
-			/>
+			/>`
+			}
 		</div>
 		<ul
 			data-slot="file-dropzone-list"
@@ -682,7 +727,7 @@ export const FileDropzone = component<FileDropzoneProps>((props) => {
 					data-slot="file-dropzone-error"
 					id="${errorId}"
 					role="alert"
-					class="text-sm text-destructive empty:hidden"
+					class="${() => cn("text-sm text-destructive empty:hidden", layers !== null && error() === undefined && "hidden")}"
 				>${() => error() ?? ""}</div>`
 				: null
 		}

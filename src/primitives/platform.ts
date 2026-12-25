@@ -77,6 +77,16 @@ export interface Layers {
 	 * pressed, wherever the focus is. Missing where there is no keyboard.
 	 */
 	shortcut?(keys: string, run: () => void): () => void;
+	/** Scroll what scrolls in an element to its end. */
+	revealEnd?(id: string): void;
+	/**
+	 * Ask the person for files, as `<input type="file">`: none when they
+	 * cancel. Missing where the place has no such dialog.
+	 */
+	pickFiles?(options: {
+		accept?: string;
+		multiple?: boolean;
+	}): Promise<readonly File[]>;
 }
 
 const browser: Platform = {
@@ -143,6 +153,8 @@ export function orbitPlatform(orbit: OrbitParts): Platform {
 			focusIn: orbit.focusIn,
 			afterExit: orbit.afterExit,
 			shortcut: orbit.shortcut,
+			revealEnd: orbit.revealEnd,
+			pickFiles: orbit.pickFiles,
 		},
 	};
 }
