@@ -46,7 +46,8 @@
  *   boxed into something that is no longer equal to the id.
  * - **No swipe to dismiss, no `getHistory`, no focus hand-back on blur.**
  *   The close button, the timer and `Alt+T` remain; an app that needs a swipe
- *   gesture has the `data-*` attributes sonner's own CSS reads.
+ *   gesture has the `data-*` attributes sonner's own CSS reads. In an app
+ *   drawn by orbit, a toast is dragged sideways to dismiss it.
  * - `action` and `cancel` take `{ label, onClick }` only, not an arbitrary
  *   element; `toast.custom` is the way to render something of your own.
  */
@@ -77,7 +78,6 @@ import {
 } from "../lib/icons.js";
 import { type Reactive, read } from "../lib/props.js";
 import { styleDeclaration } from "../lib/style.js";
-import { DRAWN_ROW } from "../primitives/layerSurface.js";
 import { platform } from "../primitives/platform.js";
 import { toastLayer } from "../primitives/toastLayer.js";
 
@@ -671,6 +671,11 @@ const TOAST_LAYOUT =
 
 /** The same in a column that lays the toasts out itself. */
 const DRAWN_LAYOUT = "relative w-full duration-150";
+/** Without a DOM: the box that carries a toast to its place in the stack. */
+const DRAWN_PLACE =
+	"absolute inset-x-0 transition-[transform,opacity] duration-400 motion-reduce:transition-none";
+/** How far a toast is dragged sideways to be dismissed, sonner's own, in px. */
+const SWIPE = 45;
 
 /**
  * sonner's styled toast, with shadcn's colours in place of its own. nova
@@ -927,7 +932,7 @@ export const Toaster = component<ToasterProps>((props) => {
 		);
 
 	if (layers !== null) {
-		// Each corner is a column in a layer, shown whole: no stack, no swipe.
+		// Each corner is a layer; its rows stand over its edge, one on another.
 		for (const corner of POSITIONS) {
 			const id = `${sectionId}-${corner}`;
 			const { x, y } = axesOf(corner);
@@ -938,6 +943,7 @@ export const Toaster = component<ToasterProps>((props) => {
 				y,
 				width: TOAST_WIDTH,
 				margin: Number.parseFloat(offset[y]) || 0,
+				stacked: true,
 				shown: () => toasts().length > 0,
 				onClosed: () => expanded(false),
 				content: () => html`<div
@@ -946,12 +952,7 @@ export const Toaster = component<ToasterProps>((props) => {
 					role="region"
 					aria-live="polite"
 					aria-label="${label}"
-					class="${() =>
-						cn(
-							"flex w-full",
-							y === "top" ? "flex-col" : "flex-col-reverse",
-							read(props.class),
-						)}"
+					class="${() => cn("relative h-0 w-full", read(props.class))}"
 					@mouseenter="${() => expanded(true)}"
 					@mouseleave="${() => expanded(false)}"
 				>${each(
@@ -1050,7 +1051,7 @@ const ToastRow = component<ToastRowProps>((props) => {
 	const isFront = (): boolean => props.index() === 0;
 	const isVisible = (): boolean => props.index() + 1 <= state.visibleToasts;
 	const isExpanded = (): boolean =>
-		drawn || state.expanded() || (state.expandByDefault && mounted());
+		state.expanded() || (state.expandByDefault && mounted());
 	const styled = (): boolean =>
 		!(
 			record().custom !== undefined ||
@@ -1134,6 +1135,39 @@ const ToastRow = component<ToastRowProps>((props) => {
 		return rules.join(";");
 	}
 
+	/** How far it is dragged sideways; null when it is not. */
+	const swiped = signal<number | null>(null);
+	/** Under another, as tall as the front one. */
+	const covered = (): boolean =>
+		drawn && !isExpanded() && !isFront() && initialHeight() > 0;
+
+	/** `style`, for a box that plays its own entrance and exit. */
+	function drawnStyle(): string {
+		const { removing } = record();
+		const before = props.index();
+		const away = isExpanded()
+			? removing
+				? offsetBeforeRemove
+				: offset()
+			: state.gap * before;
+		const scale = isExpanded() ? 1 : Math.max(0, 1 - before * 0.05);
+		return [
+			`z-index:${props.toasts().length - before}`,
+			`transform:translate(${swiped() ?? 0}px,${lift * away}px) scale(${scale})`,
+			`opacity:${isVisible() ? 1 : 0}`,
+		].join(";");
+	}
+
+	function onPan(event: Event): void {
+		const phase = Reflect.get(event, "phase");
+		const by = Number(Reflect.get(event, "dx"));
+		if (!dismissible() || record().removing || phase === "cancel")
+			return void swiped(null);
+		if (phase !== "end") return void swiped(by);
+		if (Math.abs(by) >= SWIPE) remove(record().id, "dismiss");
+		else swiped(null);
+	}
+
 	function element(): HTMLElement | null {
 		if (drawn) return null;
 		return document.getElementById(rowId);
@@ -1166,6 +1200,14 @@ const ToastRow = component<ToastRowProps>((props) => {
 	}
 
 	onMount(() => {
+		const { layers } = platform();
+		const stopWatching = layers?.watchBox(rowId, (box) => {
+			// Of one under another, the height is the front one's.
+			if (box === null || untrack(covered) || untrack(record).removing) return;
+			if (box.height === untrack(() => initialHeight())) return;
+			initialHeight(box.height);
+			state.setHeight(untrack(record).serial, box.height);
+		});
 		untrack(() => {
 			measure();
 			// Read after the first layout, so the entrance transitions from where
@@ -1233,6 +1275,7 @@ const ToastRow = component<ToastRowProps>((props) => {
 		});
 
 		return () => {
+			stopWatching?.();
 			stopContent();
 			stopTimer();
 			clear();
@@ -1264,8 +1307,15 @@ const ToastRow = component<ToastRowProps>((props) => {
 			!drawn
 				? undefined
 				: current.removing
-					? "animate-out fade-out-0 slide-out-to-bottom-4"
-					: "animate-in fade-in-0 slide-in-from-bottom-4",
+					? cn(
+							"animate-out fade-out-0",
+							y === "top" ? "slide-out-to-top-4" : "slide-out-to-bottom-4",
+						)
+					: cn(
+							"animate-in fade-in-0",
+							y === "top" ? "slide-in-from-top-4" : "slide-in-from-bottom-4",
+						),
+			covered() && "items-start overflow-hidden",
 			styled() ? TOAST_STYLED : undefined,
 			colours,
 			state.options.class,
@@ -1411,7 +1461,7 @@ const ToastRow = component<ToastRowProps>((props) => {
 		data-expanded="${() => String(isExpanded())}"
 		data-testid="${() => record().testId}"
 		class="${surfaceClasses}"
-		.style="${drawn ? undefined : style}"
+		.style="${drawn ? () => (covered() ? `height:${frontHeight()}px` : "") : style}"
 	>${renderClose}${renderIcon}<div
 			data-content
 			class="${() =>
@@ -1429,16 +1479,24 @@ const ToastRow = component<ToastRowProps>((props) => {
 						record().classNames?.title,
 					)}"
 			>${() => record().custom ?? read(record().title)}</div>${renderDescription}</div>${() => renderButton("cancel")}${() => renderButton("action")}${() =>
-				!drawn && isExpanded() && !record().removing
-					? html`<span
+				isExpanded() && !record().removing
+					? html`<div
 						aria-hidden="true"
 						class="absolute left-0 bottom-full w-full"
 						.style="${`height:${state.gap + 1}px`}"
-					></span>`
+					></div>`
 					: null}</li>`;
 	if (!drawn) return row;
 	return html`<div
 		data-state="${() => (record().removing ? "closed" : "open")}"
-		class="${() => cn(DRAWN_ROW, "duration-150", !isVisible() && "hidden")}"
-	><div class="${y === "top" ? "pb-3.5" : "pt-3.5"}">${row}</div></div>`;
+		class="${() =>
+			cn(
+				DRAWN_PLACE,
+				y === "top" ? "top-0" : "bottom-0",
+				swiped() !== null && "transition-none",
+				!isVisible() && "pointer-events-none",
+			)}"
+		.style="${drawnStyle}"
+		@pan="${onPan}"
+	>${row}</div>`;
 });

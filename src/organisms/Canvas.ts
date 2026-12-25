@@ -46,6 +46,11 @@
  * NAMED DEVIATION — `Edge` is one component with a `type`, where Vercel's is
  * an object of React Flow edge renderers (`Edge.Animated`, `Edge.Temporary`).
  *
+ * WITHOUT A DOM (an app drawn by orbit), the svg has no markers, no pattern
+ * and no text: the arrow heads and the dots of the background are paths, the
+ * labels are elements, and the dot of an animated edge is a motion value. The
+ * wheel pans (`panOnScroll`) only where nothing around the canvas scrolls.
+ *
  * Not built: editing (dragging a node, drawing an edge), so neither Vercel's
  * `Connection` (the line drawn while connecting) nor its `Toolbar` (a bar
  * shown under the selected node) has a use. A minimap neither.
@@ -57,6 +62,7 @@ import {
 	each,
 	html,
 	inject,
+	MotionValue,
 	memo,
 	onMount,
 	onUnmount,
@@ -76,6 +82,8 @@ import {
 	fitViewport,
 	graphOrder,
 	type Point,
+	pathPoints,
+	pointAlong,
 	revealBox,
 	type Size,
 	type Viewport,
@@ -88,6 +96,7 @@ import { MinusIcon, PlusIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
 import { Toolbar } from "../molecules/Toolbar.js";
+import { platform } from "../primitives/platform.js";
 import { Node, NodeHeader, NodeTitle } from "./Node.js";
 
 /** One node of the graph. */
@@ -144,6 +153,8 @@ const ZOOM_STEP = 1.2;
 const PAN_STEP = 50;
 /** How far a pointer moves before a press becomes a pan. */
 const DRAG_THRESHOLD = 3;
+/** The pane's `border`, in px. */
+const BORDER = 1;
 /** A press on one of these is the control's, not the canvas's. */
 const INTERACTIVE =
 	"a,button,input,select,textarea,label,summary,[contenteditable],[role=button],[data-slot=panel],[data-slot=controls]";
@@ -212,7 +223,9 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 	const maxZoom = props.maxZoom ?? 2;
 	const fitOptions = { minZoom, maxZoom: Math.min(1, maxZoom) };
 
-	const mounted = signal(false);
+	const { layers } = platform();
+	/** Without a DOM there is no page before the script: placed at once. */
+	const mounted = signal(layers !== null);
 	const panning = signal(false);
 	const viewport = signal<Viewport>(
 		props.defaultViewport ?? { x: 0, y: 0, zoom: 1 },
@@ -222,6 +235,10 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 	const pane = signal<Size>({ width: 0, height: 0 });
 	let root: HTMLElement | null = null;
 	let observer: ResizeObserver | undefined;
+	/** Without a DOM: the pane's corner in the window, inside its border. */
+	let corner: Point = { x: 0, y: 0 };
+	/** Without a DOM: the node with the keyboard, not something in it. */
+	let focused: string | undefined;
 	/** The node elements, by node id, so the observer can measure them. */
 	const elements = new Map<string, HTMLElement>();
 	let pendingFit = props.fitView !== false;
@@ -348,8 +365,10 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 	}
 
 	function measure(id: string, element: HTMLElement): void {
-		const width = element.offsetWidth;
-		const height = element.offsetHeight;
+		sized(id, { width: element.offsetWidth, height: element.offsetHeight });
+	}
+
+	function sized(id: string, { width, height }: Size): void {
 		const current = untrack(() => sizes());
 		const known = current.get(id);
 		if (known?.width === width && known.height === height) return;
@@ -389,6 +408,10 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 
 	/** A point of the pane, from a pointer or wheel event. */
 	function panePoint(event: { clientX: number; clientY: number }): Point {
+		if (layers !== null) {
+			const at = (key: string) => Number(Reflect.get(event, key));
+			return { x: at("pageX") - corner.x, y: at("pageY") - corner.y };
+		}
 		if (root === null) return { x: 0, y: 0 };
 		const rect = root.getBoundingClientRect();
 		return {
@@ -403,6 +426,27 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 	const pointers = new Map<number, Point>();
 	/** Where the one pointer went down, until it moves far enough to pan. */
 	let pressedAt: Point | undefined;
+
+	/** Without a DOM: the view when the drag under way started. */
+	let dragged: Viewport | undefined;
+
+	function onPan(event: Event): void {
+		const phase = Reflect.get(event, "phase");
+		if (phase === "start") {
+			dragged = untrack(() => viewport());
+			panning(true);
+		}
+		if (dragged === undefined) return;
+		viewport({
+			x: dragged.x + Number(Reflect.get(event, "dx")),
+			y: dragged.y + Number(Reflect.get(event, "dy")),
+			zoom: dragged.zoom,
+		});
+		if (phase === "end" || phase === "cancel") {
+			dragged = undefined;
+			panning(false);
+		}
+	}
 
 	function onPointerDown(event: PointerEvent): void {
 		if (!untrack(() => mounted())) return;
@@ -495,7 +539,9 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 	function onKeyDown(event: KeyboardEvent): void {
 		if (!untrack(() => mounted())) return;
 		const target = event.target;
-		if (
+		if (layers !== null) {
+			if (focused === undefined) return;
+		} else if (
 			!(target instanceof HTMLElement) ||
 			target.dataset.slot !== "canvas-node"
 		)
@@ -527,7 +573,10 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 		if (!(target instanceof HTMLElement)) return;
 		const id =
 			target.dataset.slot === "canvas-node" ? target.dataset.id : undefined;
-		if (id === undefined) return;
+		if (id !== undefined) show(id);
+	}
+
+	function show(id: string): void {
 		const box = untrack(() => boxes()).get(id);
 		if (box === undefined) return;
 		viewport(
@@ -550,6 +599,18 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 	});
 
 	onMount(() => {
+		if (layers !== null) {
+			return layers.watchBox(rootId, (box) => {
+				if (box === null) return;
+				corner = { x: box.x + BORDER, y: box.y + BORDER };
+				const width = Math.max(0, box.width - 2 * BORDER);
+				const height = Math.max(0, box.height - 2 * BORDER);
+				const current = untrack(() => pane());
+				if (current.width !== width || current.height !== height)
+					pane({ width, height });
+				tryFit();
+			});
+		}
 		root = document.getElementById(rootId);
 		if (root === null) return;
 		mounted(true);
@@ -598,6 +659,12 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 			const linksId = `${itemId}-links`;
 			const nodeId = untrack(() => node().id);
 			onMount(() => {
+				if (layers !== null)
+					return layers.watchBox(itemId, (box) => {
+						if (box === null || box.width === 0) return;
+						sized(nodeId, box);
+						tryFit();
+					});
 				const element = document.getElementById(itemId);
 				if (element !== null) track(nodeId, element);
 			});
@@ -609,6 +676,21 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 				tabindex="0"
 				aria-label="${() => node().label}"
 				aria-describedby="${linksId}"
+				@focus="${
+					layers === null
+						? undefined
+						: () => {
+								focused = nodeId;
+								show(nodeId);
+							}
+				}"
+				@blur="${
+					layers === null
+						? undefined
+						: () => {
+								if (focused === nodeId) focused = undefined;
+							}
+				}"
 				class="${() =>
 					cn(
 						"rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
@@ -642,16 +724,21 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 					: "overflow-auto",
 				read(props.class),
 			)}"
-		@pointerdown="${onPointerDown}"
-		@pointermove="${onPointerMove}"
-		@pointerup="${onPointerUp}"
-		@pointercancel="${onPointerUp}"
+		@pointerdown="${layers === null ? onPointerDown : undefined}"
+		@pointermove="${layers === null ? onPointerMove : undefined}"
+		@pointerup="${layers === null ? onPointerUp : undefined}"
+		@pointercancel="${layers === null ? onPointerUp : undefined}"
 		@keydown="${onKeyDown}"
-		@focusin="${onFocusIn}"
+		@focusin="${layers === null ? onFocusIn : undefined}"
+		@pan="${layers === null ? undefined : onPan}"
+		@wheel="${layers === null ? undefined : onWheel}"
 	>
 		${() =>
-			mounted()
-				? html`<svg
+			!mounted()
+				? null
+				: layers !== null
+					? drawnDots(viewport, pane)
+					: html`<svg
 						data-slot="canvas-background"
 						aria-hidden="true"
 						class="pointer-events-none absolute inset-0 size-full text-muted-foreground/25"
@@ -669,8 +756,7 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 							><circle cx="1" cy="1" r="1" fill="currentColor" /></pattern>
 						</defs>
 						<rect width="100%" height="100%" fill="url(#${patternId})" />
-					</svg>`
-				: null}
+					</svg>`}
 		<div
 			data-slot="canvas-viewport"
 			class="${() => (mounted() ? "absolute top-0 left-0 size-0 origin-top-left" : "relative p-4")}"
@@ -680,7 +766,14 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 				return `transform:translate(${x}px,${y}px) scale(${zoom})`;
 			}}"
 		>
-			<svg
+			${
+				layers !== null
+					? each(
+							drawn,
+							(item) => item.edge.id,
+							(item) => html`${() => drawnEdge(item())}`,
+						)
+					: html`<svg
 				data-slot="canvas-edges"
 				aria-hidden="true"
 				width="1"
@@ -710,7 +803,8 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 							markerEnd: markerId,
 						}),
 				)}
-			</svg>
+			</svg>`
+			}
 			<ol
 				data-slot="canvas-nodes"
 				class="${() => (mounted() ? "" : "flex flex-col items-start gap-3")}"
@@ -730,6 +824,140 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 		${content}
 	</div>`;
 }
+
+/** The least room between two dots of the background, in px. */
+const LEAST_DOTS = 10;
+
+/**
+ * The background without a pattern: one period more than the pane holds, which
+ * a pan moves and only a zoom draws again.
+ */
+function drawnDots(viewport: () => Viewport, pane: () => Size): TemplateResult {
+	const zoom = memo(() => viewport().zoom);
+	const period = memo(() => {
+		let apart = 20 * zoom();
+		while (apart < LEAST_DOTS) apart *= 2;
+		return apart;
+	});
+	const size = memo((): Size => {
+		const { width, height } = pane();
+		const cover = (length: number) =>
+			(Math.ceil(length / period()) + 1) * period();
+		return { width: cover(width), height: cover(height) };
+	});
+	const dots = memo((): string => {
+		const { width, height } = size();
+		const out: string[] = [];
+		for (let y = zoom(); y < height; y += period())
+			for (let x = zoom(); x < width; x += period())
+				out.push(`M${x.toFixed(1)} ${y.toFixed(1)}h.01`);
+		return out.join("");
+	});
+	const from = (at: number) => {
+		const past = at % period();
+		return past > 0 ? past - period() : past;
+	};
+	return html`<svg
+		data-slot="canvas-background"
+		aria-hidden="true"
+		viewBox="${() => `0 0 ${size().width} ${size().height}`}"
+		class="pointer-events-none absolute top-0 left-0 text-muted-foreground/25"
+		.style="${() =>
+			`width:${size().width}px;height:${size().height}px;transform:translate(${from(viewport().x)}px,${from(viewport().y)}px)`}"
+	><path
+		d="${dots}"
+		fill="none"
+		stroke="currentColor"
+		stroke-width="${() => 2 * zoom()}"
+		stroke-linecap="round"
+	/></svg>`;
+}
+
+/** What an edge draws past its line: half an arrow's head, a little more. */
+const EDGE_ROOM = 8;
+
+/** An edge without markers, text or `animateMotion`. */
+function drawnEdge({ edge, geometry }: DrawnEdge): TemplateResult {
+	const { d, from, to, mid } = geometry;
+	// The ends and the handles hold the whole line between them.
+	const points = pathPoints(d);
+	const xs = points.map((point) => point.x);
+	const ys = points.map((point) => point.y);
+	const left = Math.min(...xs) - EDGE_ROOM;
+	const top = Math.min(...ys) - EDGE_ROOM;
+	const width = Math.max(...xs) + EDGE_ROOM - left;
+	const height = Math.max(...ys) + EDGE_ROOM - top;
+	const before = points.findLast(({ x, y }) => x !== to.x || y !== to.y);
+	const turn =
+		before === undefined
+			? 0
+			: (Math.atan2(to.y - before.y, to.x - before.x) * 180) / Math.PI;
+	const temporary = edge.type === "temporary";
+	return html`<div
+		data-slot="edge"
+		data-type="${edge.type ?? "bezier"}"
+		aria-hidden="true"
+		class="${cn(
+			"pointer-events-none absolute top-0 left-0",
+			temporary ? "text-ring" : "text-muted-foreground",
+		)}"
+	><svg
+		viewBox="${`${left} ${top} ${width} ${height}`}"
+		class="absolute top-0 left-0"
+		.style="${`width:${width}px;height:${height}px;transform:translate(${left}px,${top}px)`}"
+	><path
+		d="${d}"
+		fill="none"
+		stroke="currentColor"
+		stroke-width="1.5"
+		stroke-dasharray="${temporary ? "5 5" : "none"}"
+	/><path
+		d="M0,1 L9,5 L0,9 z"
+		fill="currentColor"
+		transform="${`translate(${to.x} ${to.y}) rotate(${turn}) scale(1.2) translate(-9 -5)`}"
+	/></svg><div
+		data-slot="edge-handle"
+		class="${cn(
+			"absolute top-0 left-0 size-2 rounded-full border-[1.5px] bg-background",
+			temporary ? "border-ring" : "border-muted-foreground",
+		)}"
+		.style="${`transform:translate(${from.x - 4}px,${from.y - 4}px)`}"
+	></div>${edge.type === "animated" ? EdgeDot({ points }) : null}${
+		edge.label === undefined || edge.label === ""
+			? null
+			: html`<div
+				data-slot="edge-label"
+				class="absolute top-0 left-0 size-0"
+				.style="${`transform:translate(${mid.x}px,${mid.y}px)`}"
+			><div
+				class="absolute top-0 -left-40 flex w-80 -translate-y-1/2 justify-center"
+			><span
+				class="rounded-sm bg-sidebar px-1 text-center text-xs text-foreground"
+			>${edge.label}</span></div></div>`
+	}</div>`;
+}
+
+/** The dot that runs along an edge, on the host's own time. */
+const EdgeDot = component<{ points: readonly Point[] }>(({ points }) => {
+	const along = new MotionValue(0);
+	along.timing(1, { duration: 2000, loop: true });
+	onUnmount(() => along.stop());
+	const steps = Array.from({ length: 21 }, (_, step) => step / 20);
+	const path = steps.map((t) => pointAlong(points, t));
+	return html`<div
+		class="absolute top-0 left-0 motion-reduce:hidden"
+		motion="${{
+			translateX: along.interpolate(
+				steps,
+				path.map((point) => point.x - 4),
+			),
+			translateY: along.interpolate(
+				steps,
+				path.map((point) => point.y - 4),
+			),
+		}}"
+	><div data-slot="edge-dot" class="size-2 rounded-full bg-primary"></div></div>`;
+});
 
 export interface EdgeProps {
 	/** Where the edge runs: `edgeGeometry(source, target, type)`. */
@@ -918,6 +1146,10 @@ export const Panel = component<PanelProps>((props) => {
 	const canvas = inject(CanvasContext);
 	return html`<div
 		data-slot="${props.dataSlot ?? "panel"}"
+		@pan="${
+			// Its own: dragging over it does not pan the canvas.
+			platform().layers === null ? undefined : () => {}
+		}"
 		data-position="${props.position ?? "top-left"}"
 		class="${() =>
 			cn(

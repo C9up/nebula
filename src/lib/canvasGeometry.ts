@@ -177,6 +177,27 @@ export function edgeGeometry(
 	};
 }
 
+/** The points an edge's path is written with: its ends, a curve's handles between. */
+export function pathPoints(d: string): Point[] {
+	const numbers = (d.match(/-?[\d.]+/g) ?? []).map(Number);
+	const out: Point[] = [];
+	for (let i = 0; i + 1 < numbers.length; i += 2)
+		out.push({ x: numbers[i] ?? 0, y: numbers[i + 1] ?? 0 });
+	return out;
+}
+
+/** Where `t`, from 0 to 1, is on the line or curve with these points. */
+export function pointAlong(points: readonly Point[], t: number): Point {
+	const mix = (a: Point, b: Point): Point => ({
+		x: a.x + (b.x - a.x) * t,
+		y: a.y + (b.y - a.y) * t,
+	});
+	let left = [...points];
+	while (left.length > 1)
+		left = left.slice(1).map((point, i) => mix(left[i] ?? point, point));
+	return left[0] ?? { x: 0, y: 0 };
+}
+
 /**
  * The nodes in the order the graph runs: every node after the nodes it comes
  * from, ties kept in the order given. Nodes on a cycle, which have no such

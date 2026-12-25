@@ -297,7 +297,11 @@
         "lib/icons.ts",
         "lib/id.ts",
         "lib/props.ts",
-        "organisms/Canvas.ts"
+        "organisms/Canvas.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
+        "primitives/focusable.ts",
+        "primitives/platform.ts"
       ],
       "dependencies": [
         "button",

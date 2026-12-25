@@ -24,6 +24,11 @@ export interface ToastLayerOptions {
 	width?: number;
 	/** From the window's edges. Default 16. */
 	margin?: number;
+	/**
+	 * The content places its toasts itself, over the edge it is on: the layer
+	 * is that edge, with no height.
+	 */
+	stacked?: boolean;
 }
 
 /** Call from a component's setup: the layer closes with it. */
@@ -36,7 +41,7 @@ export function toastLayer(options: ToastLayerOptions): void {
 		// A press on a toast closes nothing of what is open.
 		const leave = insideOpenLayers(id);
 		const hide = openLayer(layers, id, options.content, () => {
-			const tall = height();
+			const tall = options.stacked === true ? 0 : height();
 			if (tall === null) return null;
 			const window = layers.windowSize();
 			const width = Math.min(options.width ?? WIDTH, window.width - 2 * margin);

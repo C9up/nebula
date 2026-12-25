@@ -281,7 +281,7 @@ export const NumberField = component<NumberFieldProps>((props) => {
 	function onWheel(event: WheelEvent): void {
 		// Only the focused field: scrolling the page over one must not change it.
 		if (!steppable() || event.ctrlKey || event.deltaY === 0) return;
-		if (document.activeElement?.id !== id) return;
+		if (platform().layers !== null || document.activeElement?.id !== id) return;
 		event.preventDefault();
 		stepBy(event.deltaY < 0 ? 1 : -1);
 	}

@@ -10,6 +10,7 @@ import {
 	ResizablePanelGroup,
 } from "../../src/molecules/Resizable.js";
 import { Agenda, type AgendaChange } from "../../src/organisms/Agenda.js";
+import { Canvas, Controls } from "../../src/organisms/Canvas.js";
 import {
 	Carousel,
 	type CarouselApi,
@@ -107,6 +108,23 @@ const PromptInputActionButton = component(() => {
 	const { openFileDialog } = usePromptInputAttachments();
 	return html`<button type="button" data-test="attach" @click="${openFileDialog}">Attach</button>`;
 });
+
+function pointer(
+	target: HTMLElement | null | undefined,
+	type: string,
+	x: number,
+	y = 0,
+): void {
+	target?.dispatchEvent(
+		new PointerEvent(type, {
+			bubbles: true,
+			isPrimary: true,
+			pointerId: 1,
+			clientX: x,
+			clientY: y,
+		}),
+	);
+}
 
 describe("without a DOM", () => {
 	it("a sidebar folds by its button and by the keys", () => {
@@ -213,7 +231,7 @@ describe("without a DOM", () => {
 		expect(heard).toHaveBeenLastCalledWith(40);
 	});
 
-	it("Sonner's toasts are columns that leave on time", () => {
+	it("Sonner's toasts are stacked, leave on time or by a drag", () => {
 		vi.useFakeTimers();
 		show(Toaster({ duration: 1000, closeButton: true }));
 		const undo = vi.fn();
@@ -235,6 +253,103 @@ describe("without a DOM", () => {
 		get("[data-slot=sonner]").dispatchEvent(new Event("mouseleave"));
 		vi.advanceTimersByTime(3000);
 		expect(orbit.places().length).toBe(0);
+
+		for (const text of ["one", "two", "three", "four"]) toast(text);
+		vi.advanceTimersByTime(10);
+		const boxes = () =>
+			[...document.querySelectorAll<HTMLElement>("[data-sonner-toast]")].map(
+				(row) => row.parentElement,
+			);
+		// The newest in front, the others smaller above it, the fourth unseen.
+		expect(boxes().map((box) => box?.style.transform)).toEqual([
+			"translate(0px,0px) scale(1)",
+			"translate(0px,-14px) scale(0.95)",
+			"translate(0px,-28px) scale(0.9)",
+			expect.stringContaining("-42px"),
+		]);
+		expect(boxes().map((box) => box?.style.opacity)).toEqual([
+			"1",
+			"1",
+			"1",
+			"0",
+		]);
+		const front = boxes()[0];
+		pointer(front, "pointerdown", 0);
+		pointer(front, "pointermove", 20);
+		pointer(front, "pointermove", 30);
+		expect(front?.style.transform).toContain("translate(30px");
+		pointer(front, "pointerup", 30);
+		expect(front?.style.transform).toContain("translate(0px");
+		pointer(front, "pointerdown", 0);
+		pointer(front, "pointermove", -60);
+		pointer(front, "pointerup", -60);
+		vi.advanceTimersByTime(300);
+		expect(boxes().length).toBe(3);
+	});
+
+	it("a canvas is panned, zoomed and walked without a DOM", () => {
+		const boxes: Array<(box: Rect | null) => void> = [];
+		usePlatform(
+			orbitPlatform({
+				...orbit,
+				watchBox: (id: string, listener: (box: Rect | null) => void) => {
+					if (id.includes("canvas-node"))
+						listener({ x: 0, y: 0, width: 100, height: 50 });
+					else boxes.push(listener);
+					return () => {};
+				},
+			}),
+		);
+		show(
+			Canvas({
+				fitView: false,
+				nodes: [
+					{ id: "a", label: "A", position: { x: 0, y: 0 } },
+					{ id: "b", label: "B", position: { x: 300, y: 100 } },
+				],
+				edges: [
+					{
+						id: "e",
+						source: "a",
+						target: "b",
+						type: "temporary",
+						label: "maybe",
+					},
+				],
+				children: () => Controls(),
+			}),
+		);
+		boxes[0]?.({ x: 10, y: 20, width: 402, height: 302 });
+		const root = get("[data-slot=canvas]");
+		const view = () => get("[data-slot=canvas-viewport]").style.transform;
+		const tell = (type: string, data: object, on: HTMLElement = root) =>
+			on.dispatchEvent(Object.assign(new Event(type), data));
+		// Nothing orbit's svg does not draw.
+		expect(root.querySelector("marker, pattern, text")).toBeNull();
+		expect(get("[data-slot=edge]").textContent).toContain("maybe");
+		expect(get("[data-slot=edge] path").getAttribute("stroke-dasharray")).toBe(
+			"5 5",
+		);
+
+		pointer(root, "pointerdown", 0);
+		pointer(root, "pointermove", 15, 0);
+		pointer(root, "pointermove", 20, -10);
+		pointer(root, "pointerup", 20, -10);
+		expect(view()).toBe("translate(20px,-10px) scale(1)");
+		// Zoomed around the pointer, which stays on the same point.
+		tell("wheel", { ctrlKey: true, deltaY: -50, pageX: 31, pageY: 11 });
+		expect(view()).toBe("translate(20px,-10px) scale(2)");
+
+		const node = get("[data-slot=canvas-node]");
+		const press = (key: string) => {
+			node.dispatchEvent(keydown(key));
+		};
+		press("ArrowRight");
+		expect(view()).toBe("translate(20px,-10px) scale(2)");
+		tell("focus", {}, node);
+		const from = view();
+		press("ArrowRight");
+		expect(view()).not.toBe(from);
 	});
 
 	it("a data table's rows scroll under a header left in place", () => {
