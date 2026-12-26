@@ -278,7 +278,9 @@ export const Sidebar = component<SidebarProps>((props) => {
 	const side = props.side ?? "left";
 	const collapsible = props.collapsible ?? "icon";
 	const variant = props.variant ?? "sidebar";
-	const body = props.children?.();
+	// Built where it shows, the column or the drawer: parts built once and put
+	// in both stop reacting in the second.
+	const body = () => props.children?.();
 
 	// `none` first, before the phone branch, as shadcn: a sidebar that never
 	// collapses is a plain column on a phone too, not a drawer.
@@ -292,7 +294,7 @@ export const Sidebar = component<SidebarProps>((props) => {
 							"bg-sidebar text-sidebar-foreground flex h-full w-(--sidebar-width) flex-col",
 							read(props.class),
 						)}"
-				>${body}</nav>`
+				>${body()}</nav>`
 			: sidebar.isMobile()
 				? Sheet({
 						open: () => sidebar.openMobile(),
@@ -316,7 +318,7 @@ export const Sidebar = component<SidebarProps>((props) => {
 											children: props.label ?? "Navigation",
 											srOnly: true,
 										}),
-									})}<div class="flex h-full w-full flex-col">${body}</div>`,
+									})}<div class="flex h-full w-full flex-col">${body()}</div>`,
 							}),
 					})
 				: desktop()}</div>`;
@@ -374,7 +376,7 @@ export const Sidebar = component<SidebarProps>((props) => {
 					data-slot="sidebar-inner"
 					data-sidebar="sidebar"
 					class="bg-sidebar flex size-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:shadow-sm group-data-[variant=floating]:ring-1 group-data-[variant=floating]:ring-sidebar-border"
-				>${body}</div></div></nav>`;
+				>${body()}</div></div></nav>`;
 	}
 });
 
