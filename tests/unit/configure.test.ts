@@ -140,7 +140,9 @@ describe("configure", () => {
 		const stderr = silenceStderr();
 		const { codemods } = recorder();
 		await configure(codemods, { adapter: ["unocss"] });
-		expect(stderr.join("")).toContain("config/assets.ts");
+		const output = stderr.join("");
+		expect(output).toContain("reamrc.ts");
+		expect(output).toContain('devServer: { command: "unocss", args: [');
 	});
 
 	it("says there is no build step for the engine-free adapter", async () => {

@@ -24,7 +24,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { adapterFor, isAdapterName } from "./adapters/index.js";
 import { tokenOverrides, tokensHint, tokensPath } from "./adapters/tokens.js";
-import type { GeneratedFile } from "./adapters/types.js";
+import type { AdapterCommand, GeneratedFile } from "./adapters/types.js";
 import {
 	loadProjectConfig,
 	resolveProjectConfig,
@@ -56,6 +56,12 @@ interface Codemods {
 		state?: Record<string, string | number | boolean>,
 		options?: { force?: boolean },
 	): Promise<{ path: string; contents: string }>;
+}
+
+/** A process as `reamrc.ts` declares it, ready to paste. */
+function assetCommand(command: AdapterCommand): string {
+	const args = command.args.map((arg) => JSON.stringify(arg)).join(", ");
+	return `{ command: ${JSON.stringify(command.command)}, args: [${args}] }`;
 }
 
 /** Flags forwarded from `ream add` / `ream configure`, as the CLI encodes them. */
@@ -141,9 +147,11 @@ export async function configure(
 		lines.push("  No build step — the stylesheet ships prebuilt.");
 	} else {
 		lines.push(
-			"  Register the build in config/assets.ts:",
-			`    build:     ${commands.build.command} ${commands.build.args.join(" ")}`,
-			`    devServer: ${commands.dev.command} ${commands.dev.args.join(" ")}`,
+			"  Register the build in reamrc.ts:",
+			"    assets: {",
+			`      devServer: ${assetCommand(commands.dev)},`,
+			`      build: ${assetCommand(commands.build)},`,
+			"    },",
 		);
 	}
 
