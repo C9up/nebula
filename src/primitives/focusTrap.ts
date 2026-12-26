@@ -36,7 +36,31 @@ import { firstFocusable, focusableWithin, focusSilently } from "./focusable.js";
  * closes first splices itself out, and whichever trap is innermost then is the
  * one holding focus.
  */
-const active: object[] = [];
+const active: ActiveTrap[] = [];
+
+interface ActiveTrap {
+	/** Surfaces opened from inside the trap but mounted outside its container. */
+	readonly surfaces: Set<HTMLElement>;
+}
+
+/**
+ * Let focus into `surface` while the trap it opened over stays active.
+ *
+ * A popover opened inside a dialog is portalled to `document.body`, outside the
+ * dialog's container: the dialog's trap pulled the focus back out of it, and
+ * the popover, seeing the focus leave, closed as it opened. Focus landing
+ * anywhere else is still pulled back.
+ *
+ * Returns the function that takes the permission back. Does nothing when no
+ * trap is active.
+ */
+export function allowFocusIn(surface: HTMLElement): () => void {
+	const trap = active[active.length - 1];
+	trap?.surfaces.add(surface);
+	return () => {
+		trap?.surfaces.delete(surface);
+	};
+}
 
 export interface FocusTrapOptions {
 	/**
@@ -76,7 +100,7 @@ export function focusTrap(
 	 * initial focus: moving focus fires `focusin`, and a trap that was not yet
 	 * on the stack had its own initial focus reclaimed by the one below it.
 	 */
-	const token = {};
+	const token: ActiveTrap = { surfaces: new Set() };
 	active.push(token);
 
 	/** Whether this is the trap the user is actually inside. */
@@ -131,6 +155,9 @@ export function focusTrap(
 		const target = event.target;
 		if (!(target instanceof Node)) return;
 		if (container.contains(target)) return;
+		for (const surface of token.surfaces) {
+			if (surface.contains(target)) return;
+		}
 		focusSilently(firstFocusable(container) ?? container);
 	}
 

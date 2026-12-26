@@ -26,7 +26,7 @@ import {
 } from "./dismissable.js";
 import { type AutoPosition, autoPosition, type Placement } from "./floating.js";
 import { firstFocusable, focusSilently } from "./focusable.js";
-import { type FocusTrap, focusTrap } from "./focusTrap.js";
+import { allowFocusIn, type FocusTrap, focusTrap } from "./focusTrap.js";
 import { type Portal, portal } from "./portal.js";
 import { onExitFinished } from "./presence.js";
 
@@ -122,6 +122,8 @@ interface Armed {
 	readonly position: AutoPosition;
 	readonly layer: DismissableLayer;
 	readonly trap: FocusTrap | null;
+	/** Ends the surface's exemption from the trap it opened over. */
+	readonly disallowFocus: (() => void) | null;
 }
 
 /**
@@ -174,6 +176,9 @@ export function floatingSurface(options: FloatingSurfaceOptions): void {
 		});
 
 		let trap: FocusTrap | null = null;
+		// A surface with its own trap is above the one it opened over already.
+		const disallowFocus =
+			options.trapFocus === true ? null : allowFocusIn(element);
 		if (options.trapFocus === true) {
 			trap = focusTrap(element, {
 				initialFocus: () => options.initialFocus?.(element) ?? null,
@@ -181,7 +186,7 @@ export function floatingSurface(options: FloatingSurfaceOptions): void {
 		} else if (options.autoFocus === true) {
 			focusSilently(options.initialFocus?.(element) ?? firstFocusable(element));
 		}
-		return { position, layer, trap };
+		return { position, layer, trap, disallowFocus };
 	}
 
 	/** Detach the open behaviour; false when it was already detached. */
@@ -192,6 +197,7 @@ export function floatingSurface(options: FloatingSurfaceOptions): void {
 		armed.layer.remove();
 		armed.position.stop();
 		armed.trap?.release();
+		armed.disallowFocus?.();
 		return true;
 	}
 
