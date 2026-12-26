@@ -355,8 +355,8 @@ export const PromptInput = component<PromptInputProps>((props) => {
 			// Kept on failure, so the person can send it again.
 			return;
 		}
-		text.set("");
-		// The files sent are revoked; a file added while the promise ran stays.
+		// What was sent goes; what was typed or added while the promise ran stays.
+		if (text.current() === message.text) text.set("");
 		const sent = new Set(message.files.map((file) => file.id));
 		for (const file of message.files) releasePreview(file.url);
 		files(files().filter((file) => !sent.has(file.id)));
@@ -440,6 +440,9 @@ export const PromptInputTextarea = component<PromptInputTextareaProps>(
 			if (!(field instanceof HTMLTextAreaElement)) return;
 			if (event.key === "Enter") {
 				if (composing || event.isComposing || event.shiftKey) return;
+				// A touch keyboard has no Shift+Enter: its return key starts a line
+				// and the button sends.
+				if (globalThis.matchMedia?.("(pointer: coarse)").matches) return;
 				event.preventDefault();
 				// While a reply generates, Enter sends no second message; the send
 				// button says whether there is something to send.

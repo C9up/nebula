@@ -96,6 +96,50 @@ describe("PromptInput", () => {
 		view.dispose();
 	});
 
+	it("adds a line on Enter with a touch keyboard, which has no Shift+Enter", async () => {
+		vi.stubGlobal("matchMedia", (query: string) => ({
+			matches: query === "(pointer: coarse)",
+			addEventListener() {},
+			removeEventListener() {},
+		}));
+		const { view, onSubmit } = mountInput();
+		const event = press("Enter", { cancelable: true });
+		field().dispatchEvent(event);
+		await tick();
+		vi.unstubAllGlobals();
+		expect(event.defaultPrevented).toBe(false);
+		expect(onSubmit).not.toHaveBeenCalled();
+		view.dispose();
+	});
+
+	it("keeps what is typed while the message is being sent", async () => {
+		let sent = (): void => {};
+		const onSubmit = vi.fn(
+			() =>
+				new Promise<void>((resolve) => {
+					sent = resolve;
+				}),
+		);
+		const view = mount(
+			PromptInput({
+				onSubmit,
+				children: () => PromptInputTextarea({}),
+			}),
+		);
+		const write = (text: string): void => {
+			field().value = text;
+			field().dispatchEvent(new Event("input", { bubbles: true }));
+		};
+		write("First");
+		field().dispatchEvent(press("Enter", { cancelable: true }));
+		write("Second");
+		sent();
+		await tick();
+		expect(onSubmit).toHaveBeenCalledTimes(1);
+		expect(field().value).toBe("Second");
+		view.dispose();
+	});
+
 	it("leaves Enter to an input method that is composing", async () => {
 		const { view, onSubmit } = mountInput();
 		type("にほん");
