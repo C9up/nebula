@@ -851,14 +851,17 @@ function shorthand(props: ComboboxProps): Child {
 			})}${ComboboxList({
 				children:
 					(props.options?.length ?? 0) > VIRTUAL_THRESHOLD
-						? ComboboxItems<ComboboxOption>({
-								items: props.options ?? [],
-								value: (option) => option.value,
-								textValue: (option) => option.label,
-								keywords: (option) => option.keywords ?? NONE,
-								disabled: (option) => option.disabled === true,
-								group: (option) => option.group,
-							})
+						? // A function: the popup shows its parts closed, then open, and a
+							// list built once stops reacting the second time.
+							() =>
+								ComboboxItems<ComboboxOption>({
+									items: props.options ?? [],
+									value: (option) => option.value,
+									textValue: (option) => option.label,
+									keywords: (option) => option.keywords ?? NONE,
+									disabled: (option) => option.disabled === true,
+									group: (option) => option.group,
+								})
 						: groups.map((group) =>
 								group.label === undefined
 									? items(group.options)

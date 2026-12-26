@@ -173,6 +173,13 @@ describe("ComboboxItems in a browser", () => {
 		field().focus();
 		field().click();
 		await settle(4);
+		// Its opening animation scales it: measured before the end, it is smaller.
+		await Promise.all(
+			document
+				.querySelector("[data-slot=combobox-content]")
+				?.getAnimations({ subtree: true })
+				.map((animation) => animation.finished) ?? [],
+		);
 
 		// The popup is placed as with a short list: under the field's group,
 		// as wide as it, inside the window.
@@ -304,6 +311,46 @@ describe("ComboboxItems in a browser", () => {
 			await settle(4);
 			expectBoxCovered();
 		}
+		expect(errors).toEqual([]);
+	});
+});
+
+describe("Combobox with more options than it builds at once", () => {
+	const many = Array.from({ length: 150 }, (_, i) => ({
+		value: `v${i}`,
+		label: `Item ${i}`,
+	}));
+
+	async function chooseThird(): Promise<void> {
+		field().click();
+		await settle(6);
+		const empty = document.querySelector("[data-slot=combobox-empty]");
+		expect(empty?.textContent).toBe("");
+		options()[2]?.click();
+		await settle(6);
+	}
+
+	it("chooses a clicked option given as `options`, each time it opens", async () => {
+		const chosen: (string | undefined)[] = [];
+		cleanups.push(
+			render(
+				Combobox({
+					options: many,
+					onValueChange: (v?: string) => chosen.push(v),
+				}),
+				host,
+			),
+		);
+		await chooseThird();
+		expect(chosen).toEqual(["v2"]);
+		expect(field().value).toBe("Item 2");
+		expect(field().getAttribute("aria-expanded")).toBe("false");
+
+		await type("Item 14");
+		await settle(6);
+		options()[1]?.click();
+		await settle(6);
+		expect(chosen).toEqual(["v2", "v140"]);
 		expect(errors).toEqual([]);
 	});
 });
