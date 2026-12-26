@@ -260,7 +260,13 @@ export function SubmitButton<T>(
 		class: props.class,
 		children: () =>
 			props.form.submitting()
-				? [Spinner({}), props.pendingLabel ?? props.label]
+				? [
+						// `pendingLabel` already says it, in the application's language.
+						props.pendingLabel === undefined
+							? Spinner({})
+							: html`<span class="contents" aria-hidden="true">${Spinner({})}</span>`,
+						props.pendingLabel ?? props.label,
+					]
 				: props.label,
 	});
 }

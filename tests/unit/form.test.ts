@@ -243,4 +243,23 @@ describe("SubmitButton", () => {
 		);
 		view.dispose();
 	});
+	it("does not announce the spinner next to a pendingLabel", async () => {
+		const controller = loginForm(() => new Promise(() => {}));
+		controller.set("email", "a@b.c");
+		const view = mount(
+			SubmitButton({
+				form: controller,
+				label: "Se connecter",
+				pendingLabel: "Connexion…",
+			}),
+		);
+		void controller.handleSubmit();
+		await Promise.resolve();
+		const button = document.querySelector("button");
+		expect(button?.textContent).toContain("Connexion…");
+		expect(
+			button?.querySelector("[data-slot=spinner]")?.closest("[aria-hidden]"),
+		).not.toBeNull();
+		view.dispose();
+	});
 });
