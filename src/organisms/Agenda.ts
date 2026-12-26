@@ -1044,7 +1044,7 @@ export const Agenda = component<AgendaProps>((props) => {
 			<div class="flex">
 				<div aria-hidden="true" class="w-14 shrink-0">${hours.map(
 					(hour) =>
-						html`<div class="${cn("text-muted-foreground -mt-2 pr-2 text-right text-[0.7rem] tabular-nums first:mt-0", rowHeight)}">${hourLabel(hour)}</div>`,
+						html`<div class="${cn("text-muted-foreground relative -top-2 pr-2 text-right text-[0.7rem] tabular-nums first:top-0", rowHeight)}">${hourLabel(hour)}</div>`,
 				)}</div>
 				<div
 					id="${areaId}"
