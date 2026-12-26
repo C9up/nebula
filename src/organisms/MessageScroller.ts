@@ -471,14 +471,14 @@ function createMessageScroller(
 	/**
 	 * Aim a jump again for a few frames. A message given as data is placed at
 	 * its estimated height until it is built and measured, and so are those
-	 * around it: the aim moves as they are. A reader's own scroll ends it.
+	 * around it; an item out of view has an assumed height until the browser
+	 * draws it. The aim moves as they do. A reader's own scroll ends it.
 	 */
 	function keepSettling(aim: (() => void) | null): void {
 		settling = aim;
 		settleFrames = 0;
 		if (
 			aim === null ||
-			sources.size === 0 ||
 			settleFrame !== null ||
 			typeof requestAnimationFrame === "undefined"
 		) {
@@ -733,7 +733,7 @@ function createMessageScroller(
 			autoscroll: true,
 		});
 		keepSettling(
-			scrollOptions.behavior === "smooth"
+			scrollOptions.behavior === "smooth" || sources.size === 0
 				? null
 				: () => {
 						const now = viewport();
@@ -792,11 +792,9 @@ function createMessageScroller(
 		streamingTurn = keepPreviousPeek ? target : null;
 		scrollViewport(top, { behavior: scrollOptions.behavior });
 		// An anchored turn is aimed again on every resize (`reanchor`); a jump
-		// to a message given as data, while the messages around it get measured.
+		// while the messages around its target get their real heights.
 		keepSettling(
-			keepPreviousPeek ||
-				!isVirtual(target) ||
-				scrollOptions.behavior === "smooth"
+			keepPreviousPeek || scrollOptions.behavior === "smooth"
 				? null
 				: () => {
 						const now = viewport();

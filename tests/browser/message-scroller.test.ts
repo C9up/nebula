@@ -15,6 +15,7 @@ import {
 	MessageScrollerButton,
 	type MessageScrollerCommands,
 	MessageScrollerContent,
+	MessageScrollerItem,
 	MessageScrollerItems,
 	MessageScrollerProvider,
 	MessageScrollerViewport,
@@ -321,5 +322,53 @@ describe("MessageScrollerItems in a browser", () => {
 		expect(announcer?.textContent).toBe("Is it read out?");
 		expect(announcer?.closest("[role=log]")).not.toBeNull();
 		expect(announcer?.closest("[aria-live=off]")).toBeNull();
+	});
+});
+
+describe("MessageScrollerItem in a browser", () => {
+	it("scrolls to a message among others not yet drawn", async () => {
+		// Heights far from the 10rem assumed for a message out of view.
+		const turns = Array.from({ length: 24 }, (_, index) => ({
+			id: `i${index}`,
+			height: index % 2 === 0 ? 48 : 420 + (index % 5) * 60,
+		}));
+		cleanups.push(
+			render(
+				MessageScrollerProvider({
+					children: () =>
+						html`${MessageScroller({
+							children: html`${MessageScrollerViewport({
+								children: MessageScrollerContent({
+									class: "p-4",
+									children: () =>
+										turns.map((t) =>
+											MessageScrollerItem({
+												messageId: t.id,
+												children: html`<div style="${`height:${t.height}px`}">${t.id}</div>`,
+											}),
+										),
+								}),
+							})}${Probe({})}`,
+						})}`,
+				}),
+				host,
+			),
+		);
+		await settle(10);
+		commands?.scrollToEnd();
+		await settle(30);
+
+		for (const id of ["i4", "i20", "i9", "i2"]) {
+			commands?.scrollToMessage(id);
+			await settle(40);
+			const element = document.querySelector<HTMLElement>(
+				`[data-message-id=${id}]`,
+			);
+			const top =
+				(element?.getBoundingClientRect().top ?? Number.NaN) -
+				viewport().getBoundingClientRect().top;
+			expect(top, id).toBeGreaterThanOrEqual(0);
+			expect(top, id).toBeLessThan(40);
+		}
 	});
 });
