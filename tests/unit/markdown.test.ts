@@ -618,9 +618,10 @@ describe("parseMarkdown", () => {
 			const started = performance.now();
 			parseMarkdownInline(text);
 			parseMarkdownInline(text, { incomplete: true });
-			expect(performance.now() - started).toBeLessThan(1000);
+			// A slow CI runner with coverage takes 1.2 s; the quadratic scan, 12 s.
+			expect(performance.now() - started).toBeLessThan(4000);
 		}
-	});
+	}, 20_000);
 
 	it("nests a destination's parentheses 32 deep, as micromark, and no deeper", () => {
 		const nested = (depth: number) =>
