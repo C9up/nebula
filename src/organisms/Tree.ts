@@ -62,10 +62,7 @@ import { type VirtualItem, virtualList } from "../primitives/virtualList.js";
 
 /** What `childrenOf` returns: the children, a promise of them, or none. */
 export type TreeChildren<T> =
-	| readonly T[]
-	| PromiseLike<readonly T[]>
-	| null
-	| undefined;
+	readonly T[] | PromiseLike<readonly T[]> | null | undefined;
 
 /** Where a branch's children stand. */
 export type TreeLoadStatus = "idle" | "loading" | "error" | "loaded";

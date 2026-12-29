@@ -82,12 +82,7 @@ import { styleDeclaration } from "../lib/style.js";
 
 /** `undefined` is a plain `toast()`: no icon, no rich colour. */
 export type ToastType =
-	| "default"
-	| "success"
-	| "info"
-	| "warning"
-	| "error"
-	| "loading";
+	"default" | "success" | "info" | "warning" | "error" | "loading";
 
 export type Position =
 	| "top-left"
@@ -196,8 +191,7 @@ type StageValue = Child | PromiseExtendedResult;
 
 /** A stage of `toast.promise`: its message, or a function of the outcome. */
 export type PromiseResult<Value> =
-	| StageValue
-	| ((value: Value) => StageValue | Promise<StageValue>);
+	StageValue | ((value: Value) => StageValue | Promise<StageValue>);
 
 export interface PromiseData<Value> extends Omit<ExternalToast, "description"> {
 	loading?: Child;

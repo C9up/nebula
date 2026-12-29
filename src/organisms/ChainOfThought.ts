@@ -114,10 +114,7 @@ export const ChainOfThoughtContent = component<ChainOfThoughtContentProps>(
  * that failed. `complete`, the default, is done.
  */
 export type ChainOfThoughtStepStatus =
-	| "complete"
-	| "active"
-	| "pending"
-	| "error";
+	"complete" | "active" | "pending" | "error";
 
 const STEP_STATUS: Record<ChainOfThoughtStepStatus, TraceStatus | undefined> = {
 	complete: undefined,

@@ -16,11 +16,7 @@ import {
 
 /** A component's atomic layer, or `primitives` for a behaviour shipped alone. */
 export type Layer =
-	| "atoms"
-	| "molecules"
-	| "organisms"
-	| "templates"
-	| "primitives";
+	"atoms" | "molecules" | "organisms" | "templates" | "primitives";
 
 export interface RegistryItem {
 	name: string;

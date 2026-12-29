@@ -68,12 +68,7 @@ export interface AgendaColumn {
  * states (free, booked, arrived, cancelled) onto these.
  */
 export type AgendaTone =
-	| "default"
-	| "primary"
-	| "success"
-	| "warning"
-	| "danger"
-	| "muted";
+	"default" | "primary" | "success" | "warning" | "danger" | "muted";
 
 /** A span drawn behind the events: a consultation block, an absence. */
 export interface AgendaRange {

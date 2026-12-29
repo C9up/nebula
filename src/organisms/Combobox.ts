@@ -176,10 +176,7 @@ export interface ComboboxAnchor {
 
 /** What `ComboboxContent`'s `anchor` takes: an anchor, an id or an element. */
 export type ComboboxAnchorTarget =
-	| ComboboxAnchor
-	| string
-	| HTMLElement
-	| (() => HTMLElement | null);
+	ComboboxAnchor | string | HTMLElement | (() => HTMLElement | null);
 
 /**
  * The anchor of nova's `useComboboxAnchor`. In React it is a ref; Aurora has

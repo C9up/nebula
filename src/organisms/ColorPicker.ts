@@ -96,8 +96,7 @@ const DEFAULT_LABELS: ColorPickerLabels = {
 
 /** A preset colour: its CSS text, or that and a name to read out. */
 export type ColorSwatch =
-	| string
-	| { readonly value: string; readonly label: string };
+	string | { readonly value: string; readonly label: string };
 
 export interface ColorPickerProps {
 	/** The trigger's id, and before the script the native input's: a `<label for>` points here. */

@@ -50,11 +50,7 @@ export type AttachmentVariants = VariantProps<typeof attachmentVariants>;
 
 /** Where the file is in its life. Drives the border, the shimmer, the tint. */
 export type AttachmentState =
-	| "idle"
-	| "uploading"
-	| "processing"
-	| "error"
-	| "done";
+	"idle" | "uploading" | "processing" | "error" | "done";
 
 interface AttachmentCommonProps {
 	/** Default `"done"`. Reactive, for a file whose upload moves on. */
