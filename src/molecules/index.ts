@@ -304,12 +304,16 @@ export {
 	ratingFill,
 } from "./Rating.js";
 export {
+	type ResizableGroupHandle,
 	ResizableHandle,
 	type ResizableHandleProps,
 	ResizablePanel,
 	ResizablePanelGroup,
 	type ResizablePanelGroupProps,
+	type ResizablePanelHandle,
 	type ResizablePanelProps,
+	type ResizablePanelSize,
+	type ResizableStorage,
 } from "./Resizable.js";
 export {
 	Stepper,

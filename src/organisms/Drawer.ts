@@ -23,18 +23,29 @@
 import {
 	component,
 	createContext,
+	effect,
 	html,
 	inject,
+	onMount,
 	provide,
 	type TemplateResult,
 } from "@c9up/aurora";
 import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
+import {
+	overlayAt,
+	resolveFadeIndex,
+	type SnapGeometry,
+	type SnapPoint,
+	settle,
+	snapGeometry,
+} from "../lib/drawerSnap.js";
 import { uid } from "../lib/id.js";
 import { drawerSlide, drawerTiming } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
+import { focusableWithin } from "../primitives/focusable.js";
 import { modalSurface } from "../primitives/modalSurface.js";
 import { dialogBackdropClasses } from "./Dialog.js";
 
@@ -76,11 +87,35 @@ function isField(element: Element): boolean {
 	);
 }
 
+/** What a snapping drawer tells its handle: the point it is at, in words. */
+export interface SnapPointInfo {
+	/** Position in `snapPoints`, from 0. */
+	readonly index: number;
+	readonly count: number;
+	readonly point: SnapPoint;
+	/** The panel's visible size, in pixels. */
+	readonly size: number;
+	/** The same as a share of the viewport, from 0 to 1. */
+	readonly fraction: number;
+}
+
 interface RegisteredContent {
 	readonly body: Child;
 	readonly showHandle: boolean;
 	readonly disableDrag: boolean;
+	readonly handleLabel: string;
+	readonly snapPointLabel?: (info: SnapPointInfo) => string;
 	readonly class?: Reactive<string>;
+}
+
+/** What a nested drawer asks of the one it opened over. */
+interface NestedHooks {
+	/** A nested drawer opened (`true`) or closed. */
+	change(open: boolean): void;
+	/** It is dragged toward closing: 0 at rest, 1 once it has gone. */
+	drag(closed: number): void;
+	/** It was released and stays open. */
+	hold(): void;
 }
 
 interface DrawerApi {
@@ -89,6 +124,7 @@ interface DrawerApi {
 	readonly titleId: string;
 	readonly descriptionId: string;
 	readonly open: () => boolean;
+	readonly nested: NestedHooks;
 	setOpen(next: boolean): void;
 	declareTitle(): void;
 	declareDescription(): void;
@@ -103,10 +139,64 @@ export interface DrawerProps {
 	onOpenChange?: (open: boolean) => void;
 	/** The edge it comes from, and swipes back to. Default `"bottom"`. */
 	direction?: DrawerDirection;
+	/**
+	 * Heights the drawer stops at, smallest first: a fraction of the viewport
+	 * (`0.5`) or a size in pixels as a string (`"355px"`), as vaul reads them.
+	 * The panel is as large as the largest, and starts at the first.
+	 */
+	snapPoints?: Reactive<readonly SnapPoint[]>;
+	/** The point the drawer is at, one of `snapPoints`. Controls it while set. */
+	activeSnapPoint?: Reactive<SnapPoint | null>;
+	/** Told of every change of the point, by drag, by key or by the app. */
+	setActiveSnapPoint?: (point: SnapPoint | null) => void;
+	/**
+	 * The first point that shows the backdrop in full; those before it show
+	 * none. Defaults to the last, as vaul does.
+	 */
+	fadeFromIndex?: number;
+	/**
+	 * A fast release does not skip points: it moves to the next one at most.
+	 * For drawers whose points all matter alike.
+	 */
+	snapToSequentialPoint?: boolean;
 	children?: Parts;
 }
 
-export const Drawer = component<DrawerProps>((props) => {
+/** vaul's: how far a drawer recedes while another opens over it (px). */
+const NESTED_DISPLACEMENT = 16;
+
+/** Keys that move the handle to a point, by the edge the panel comes from. */
+const OPEN_KEY: Record<DrawerDirection, string> = {
+	bottom: "ArrowUp",
+	top: "ArrowDown",
+	right: "ArrowLeft",
+	left: "ArrowRight",
+};
+const CLOSE_KEY: Record<DrawerDirection, string> = {
+	bottom: "ArrowDown",
+	top: "ArrowUp",
+	right: "ArrowRight",
+	left: "ArrowLeft",
+};
+
+export const Drawer = component<DrawerProps>((props) =>
+	buildDrawer(props, undefined),
+);
+
+/**
+ * A drawer opened from inside another one, vaul's `NestedRoot`. Place it in
+ * the content of the drawer it opens over: that drawer recedes and shrinks
+ * while this one is open, and follows it as it is dragged away. Escape and the
+ * backdrop close this one first; focus stays inside it.
+ */
+export const DrawerNestedRoot = component<DrawerProps>((props) =>
+	buildDrawer(props, inject(DrawerContext)),
+);
+
+function buildDrawer(
+	props: DrawerProps,
+	parent: DrawerApi | undefined,
+): TemplateResult {
 	const triggerId = uid("drawer-trigger");
 	const panelId = uid("drawer-panel");
 	const titleId = uid("drawer-title");
@@ -119,12 +209,40 @@ export const Drawer = component<DrawerProps>((props) => {
 	let hasDescription = false;
 	let content: RegisteredContent | undefined;
 	let openedAt = 0;
+	/** Nested drawers open over this one, and how receded it is: 0 to 1. */
+	let nestedOpen = 0;
+	let receded = 0;
+	let nestedJustClosed = false;
+	let stopResize: (() => void) | undefined;
 
 	const state = controllable<boolean>({
 		value: props.open,
 		initial: props.defaultOpen ?? false,
 		onChange: props.onOpenChange,
 	});
+
+	const initialPoints = read(props.snapPoints);
+	const snap = controllable<SnapPoint | null>({
+		value: props.activeSnapPoint,
+		initial: initialPoints?.[0] ?? null,
+		onChange: props.setActiveSnapPoint,
+	});
+
+	const points = (): readonly SnapPoint[] => read(props.snapPoints) ?? [];
+	const dimension = (): number =>
+		vertical ? window.innerHeight : window.innerWidth;
+	const geometry = (): SnapGeometry => snapGeometry(points(), dimension());
+	const fadeFrom = (): number =>
+		resolveFadeIndex(props.fadeFromIndex, points().length);
+	/** The point the drawer is at; an unknown one counts as the first. */
+	const activeIndex = (): number => {
+		const index = points().findIndex((point) => point === snap.current());
+		return Math.max(index, 0);
+	};
+
+	function panelElement(): HTMLElement | null {
+		return document.getElementById(panelId);
+	}
 
 	function overlayOf(panel: HTMLElement): HTMLElement | null {
 		const overlay = panel.parentElement?.querySelector(
@@ -133,11 +251,90 @@ export const Drawer = component<DrawerProps>((props) => {
 		return overlay instanceof HTMLElement ? overlay : null;
 	}
 
+	/** The transform for a panel moved `shift` px, as far receded as `receded`. */
+	function transformFor(shift: number): string {
+		const move = (distance: number): string =>
+			vertical
+				? `translate3d(0, ${distance}px, 0)`
+				: `translate3d(${distance}px, 0, 0)`;
+		if (receded === 0) return shift === 0 ? "" : move(shift);
+		const small = (window.innerWidth - NESTED_DISPLACEMENT) / window.innerWidth;
+		const scale = 1 - receded * (1 - small);
+		return `${move(shift)} scale(${scale}) ${move(-sign * NESTED_DISPLACEMENT * receded)}`;
+	}
+
+	/** Where the point the drawer is at parks the panel, in px of shift. */
+	function restingShift(): number {
+		const geo = geometry();
+		return sign * (geo.offsets[activeIndex()] ?? 0);
+	}
+
+	/** Size the panel to the largest point and park it on the active one. */
+	function layout(panel: HTMLElement): void {
+		const geo = geometry();
+		if (geo.sizes.length === 0) return;
+		if (vertical) {
+			panel.style.height = `${geo.largest}px`;
+			panel.style.maxHeight = "none";
+		} else {
+			panel.style.width = `${geo.largest}px`;
+			panel.style.maxWidth = "none";
+		}
+		const offset = geo.offsets[activeIndex()] ?? 0;
+		panel.style.transform = transformFor(sign * offset);
+		const overlay = overlayOf(panel);
+		if (overlay !== null) {
+			overlay.style.opacity = String(overlayAt(offset, geo, fadeFrom()));
+		}
+	}
+
+	/** Move to a point: told to the app, then the panel goes there. */
+	function snapTo(index: number): void {
+		const target = points()[index];
+		if (target === undefined) return;
+		if (target !== snap.current()) snap.set(target);
+		const panel = panelElement();
+		if (panel !== null) layout(panel);
+	}
+
+	const nested: NestedHooks = {
+		change(open) {
+			nestedOpen = Math.max(0, nestedOpen + (open ? 1 : -1));
+			if (!open) {
+				// The same click that closed it is outside this one too.
+				nestedJustClosed = true;
+				setTimeout(() => {
+					nestedJustClosed = false;
+				}, 0);
+			}
+			receded = nestedOpen > 0 ? 1 : 0;
+			const panel = panelElement();
+			if (panel === null) return;
+			panel.style.transition = "";
+			panel.style.transform = transformFor(restingShift());
+		},
+		drag(closed) {
+			receded = 1 - Math.min(1, Math.max(0, closed));
+			const panel = panelElement();
+			if (panel === null) return;
+			panel.style.transition = "none";
+			panel.style.transform = transformFor(restingShift());
+		},
+		hold() {
+			receded = nestedOpen > 0 ? 1 : 0;
+			const panel = panelElement();
+			if (panel === null) return;
+			panel.style.transition = "";
+			panel.style.transform = transformFor(restingShift());
+		},
+	};
+
 	/** Whether this press, moving this way, may drag the panel (vaul's rules). */
 	function mayDrag(
 		target: Element,
 		panel: HTMLElement,
 		closing: boolean,
+		opening: boolean,
 	): boolean {
 		if (target.closest("[data-drawer-no-drag]") !== null) return false;
 		// NAMED DEVIATION — vaul only spares a `<select>`. A press in any field
@@ -147,8 +344,9 @@ export const Drawer = component<DrawerProps>((props) => {
 		if (performance.now() - openedAt < ENTRANCE_MS) return false;
 		const selected = window.getSelection()?.toString() ?? "";
 		if (selected.length > 0) return false;
-		// Away from the edge, the press scrolls the content.
-		if (!closing) return false;
+		// Away from the edge, the press scrolls the content, unless there is a
+		// larger point to drag the panel to.
+		if (!closing && !opening) return false;
 		let element: Element | null = target;
 		while (element !== null && element !== panel.parentElement) {
 			if (
@@ -164,7 +362,7 @@ export const Drawer = component<DrawerProps>((props) => {
 
 	function onPointerDown(event: PointerEvent): void {
 		if (!event.isPrimary || event.button !== 0) return;
-		const panel = document.getElementById(panelId);
+		const panel = panelElement();
 		const target = event.target;
 		if (panel === null || !(target instanceof Element)) return;
 		const overlay = overlayOf(panel);
@@ -172,20 +370,50 @@ export const Drawer = component<DrawerProps>((props) => {
 		const size = vertical ? box.height : box.width;
 		const start = vertical ? event.clientY : event.clientX;
 		const startedAt = performance.now();
+		const geo = geometry();
+		const snapping = geo.sizes.length > 0;
+		const from = activeIndex();
+		const fade = fadeFrom();
 		let dragging = false;
 		let offset = 0;
+		/** With points: px from the panel's full size toward its edge. */
+		let position = 0;
 		// On the pressed element, as vaul: the drag goes on outside the panel,
 		// and a click still lands where it was pressed.
-		target.setPointerCapture(event.pointerId);
+		try {
+			target.setPointerCapture(event.pointerId);
+		} catch {
+			// A pointer that is already gone has nothing to capture.
+		}
 
 		const onMove = (move: PointerEvent): void => {
-			const position = vertical ? move.clientY : move.clientX;
-			const toward = (position - start) * sign;
+			const pointer = vertical ? move.clientY : move.clientX;
+			const toward = (pointer - start) * sign;
 			if (!dragging) {
-				if (toward === 0 || !mayDrag(target, panel, toward > 0)) return;
+				const canOpen = snapping && from < geo.sizes.length - 1;
+				if (
+					toward === 0 ||
+					!mayDrag(target, panel, toward > 0, toward < 0 && canOpen)
+				) {
+					return;
+				}
 				dragging = true;
 				panel.style.transition = "none";
 				if (overlay !== null) overlay.style.transition = "none";
+			}
+			if (snapping) {
+				// No damping among points: the panel stops at its largest.
+				position = Math.max(0, (geo.offsets[from] ?? 0) + toward);
+				panel.style.transform = transformFor(sign * position);
+				if (overlay !== null) {
+					overlay.style.opacity = String(overlayAt(position, geo, fade));
+				}
+				const first = geo.offsets[0] ?? 0;
+				const firstSize = geo.sizes[0] ?? 0;
+				if (parent !== undefined && firstSize > 0) {
+					parent.nested.drag(Math.max(0, position - first) / firstSize);
+				}
+				return;
 			}
 			offset = toward > 0 ? toward : -Math.max(0, dampen(-toward));
 			const shift = offset * sign;
@@ -194,6 +422,9 @@ export const Drawer = component<DrawerProps>((props) => {
 				: `translate3d(${shift}px, 0, 0)`;
 			if (overlay !== null && size > 0) {
 				overlay.style.opacity = String(1 - Math.max(0, offset) / size);
+			}
+			if (parent !== undefined && size > 0) {
+				parent.nested.drag(Math.max(0, offset) / size);
 			}
 		};
 
@@ -209,8 +440,30 @@ export const Drawer = component<DrawerProps>((props) => {
 			// The classes' transition again, so either outcome moves.
 			panel.style.transition = "";
 			if (overlay !== null) overlay.style.transition = "";
-			const moved = Math.abs((vertical ? up.clientY : up.clientX) - start);
+			const end = vertical ? up.clientY : up.clientX;
+			const moved = Math.abs(end - start);
 			const velocity = moved / Math.max(1, performance.now() - startedAt);
+
+			if (snapping) {
+				const settled = settle({
+					geometry: geo,
+					active: from,
+					dragged: -(end - start) * sign,
+					velocity,
+					dimension: dimension(),
+					dismissible: true,
+					sequential: props.snapToSequentialPoint === true,
+					closeThreshold: CLOSE_THRESHOLD,
+				});
+				if (settled.kind === "close") {
+					state.set(false);
+					return;
+				}
+				parent?.nested.hold();
+				snapTo(settled.index);
+				return;
+			}
+
 			const closes =
 				offset > 0 &&
 				(velocity > VELOCITY_THRESHOLD || offset >= size * CLOSE_THRESHOLD);
@@ -220,6 +473,7 @@ export const Drawer = component<DrawerProps>((props) => {
 				state.set(false);
 				return;
 			}
+			parent?.nested.hold();
 			panel.style.transform = "";
 			if (overlay !== null) overlay.style.opacity = "";
 		};
@@ -229,12 +483,65 @@ export const Drawer = component<DrawerProps>((props) => {
 		panel.addEventListener("pointercancel", onUp);
 	}
 
+	function onHandleKeyDown(event: KeyboardEvent): void {
+		const count = points().length;
+		if (count < 2) return;
+		const current = activeIndex();
+		let next: number;
+		if (event.key === OPEN_KEY[direction] || event.key === "PageUp") {
+			next = Math.min(count - 1, current + 1);
+		} else if (event.key === CLOSE_KEY[direction] || event.key === "PageDown") {
+			next = Math.max(0, current - 1);
+		} else if (event.key === "Home") {
+			next = 0;
+		} else if (event.key === "End") {
+			next = count - 1;
+		} else {
+			return;
+		}
+		event.preventDefault();
+		event.stopPropagation();
+		snapTo(next);
+	}
+
+	/** What the handle reads out: the point and the height it stands for. */
+	function describe(): SnapPointInfo {
+		const geo = geometry();
+		const index = activeIndex();
+		const size = geo.sizes[index] ?? 0;
+		const total = dimension();
+		return {
+			index,
+			count: geo.sizes.length,
+			point: points()[index] ?? 0,
+			size,
+			fraction: total > 0 ? size / total : 0,
+		};
+	}
+
+	function handleModel(registered: RegisteredContent): SnapHandle | undefined {
+		if (points().length < 2) return undefined;
+		return {
+			label: registered.handleLabel,
+			count: points().length,
+			index: () => activeIndex(),
+			text: () => {
+				const info = describe();
+				return registered.snapPointLabel !== undefined
+					? registered.snapPointLabel(info)
+					: `${Math.round(info.fraction * 100)}%`;
+			},
+			onKeyDown: onHandleKeyDown,
+		};
+	}
+
 	provide<DrawerApi>(DrawerContext, {
 		triggerId,
 		panelId,
 		titleId,
 		descriptionId,
 		open: () => state.current(),
+		nested,
 		setOpen: (next) => state.set(next),
 		declareTitle() {
 			hasTitle = true;
@@ -256,17 +563,68 @@ export const Drawer = component<DrawerProps>((props) => {
 				"nebula: a Drawer has no DrawerTitle. It will be announced only as \u201cdialog\u201d.",
 			);
 		}
+		// The point follows the app's `activeSnapPoint` and the points' own
+		// changes, while the drawer is open.
+		onMount(() => {
+			const stop = effect(() => {
+				snap.current();
+				points();
+				if (!state.current()) return;
+				const panel = panelElement();
+				if (panel !== null) layout(panel);
+			});
+			return stop;
+		});
 		modalSurface({
 			open: () => state.current(),
-			onClose: () => state.set(false),
+			onClose: (reason) => {
+				// A click on a nested drawer's backdrop is outside this one as
+				// well, and closes only the nested one.
+				if (
+					reason === "outside-pointer" &&
+					(nestedOpen > 0 || nestedJustClosed)
+				) {
+					return;
+				}
+				state.set(false);
+			},
 			panel: (root) => root.querySelector(`#${CSS.escape(panelId)}`),
 			returnFocus: () => document.getElementById(triggerId),
+			// The handle takes the first Tab stop of a drawer with points, but
+			// the content comes first for focus.
+			initialFocus: (panel) =>
+				focusableWithin(panel).find(
+					(candidate) =>
+						candidate.getAttribute("data-slot") !== "drawer-handle",
+				) ?? panel,
 			onOpened: (panel) => {
 				openedAt = performance.now();
 				// Reopened mid-exit after a swipe: the offset it left goes.
 				panel.style.removeProperty("transform");
 				panel.style.removeProperty("transition");
 				overlayOf(panel)?.style.removeProperty("opacity");
+				receded = nestedOpen > 0 ? 1 : 0;
+				layout(panel);
+				parent?.nested.change(true);
+				if (points().length > 0 && stopResize === undefined) {
+					const onResize = (): void => {
+						const current = panelElement();
+						if (current !== null) layout(current);
+					};
+					window.addEventListener("resize", onResize);
+					stopResize = () => window.removeEventListener("resize", onResize);
+				}
+			},
+			onClosed: () => {
+				parent?.nested.change(false);
+				stopResize?.();
+				stopResize = undefined;
+				// Reopened, it starts from the first point again.
+				const first = points()[0];
+				if (first === undefined) return;
+				setTimeout(() => {
+					if (!state.current() && snap.current() !== first) snap.set(first);
+				}, ENTRANCE_MS);
 			},
 			content: () =>
 				renderSurface(registered, {
@@ -275,12 +633,13 @@ export const Drawer = component<DrawerProps>((props) => {
 					titleId: hasTitle ? titleId : undefined,
 					descriptionId: hasDescription ? descriptionId : undefined,
 					onPointerDown: registered.disableDrag ? undefined : onPointerDown,
+					handle: handleModel(registered),
 				}),
 		});
 	}
 
 	return html`${parts}`;
-});
+}
 
 export interface DrawerTriggerProps {
 	children?: Slot;
@@ -333,6 +692,16 @@ export interface DrawerContentProps {
 	showHandle?: boolean;
 	/** Turn off drag-to-dismiss — for a drawer holding a scrollable list. */
 	disableDrag?: boolean;
+	/**
+	 * The name of the handle that moves between snap points. Default
+	 * `"Drawer size"`.
+	 */
+	handleLabel?: string;
+	/**
+	 * What the handle reads out for a point. Default: the share of the
+	 * viewport the panel shows, such as `"50%"`.
+	 */
+	snapPointLabel?: (info: SnapPointInfo) => string;
 	class?: Reactive<string>;
 }
 
@@ -342,6 +711,8 @@ export const DrawerContent = component<DrawerContentProps>((props) => {
 		body: props.children?.(),
 		showHandle: props.showHandle !== false,
 		disableDrag: props.disableDrag === true,
+		handleLabel: props.handleLabel ?? "Drawer size",
+		snapPointLabel: props.snapPointLabel,
 		class: props.class,
 	});
 	return html``;
@@ -394,26 +765,80 @@ export const DrawerDescription = component<DrawerSectionProps>((props) => {
 	>${slot(props.children)}</p>`;
 });
 
+/** The handle of a drawer with snap points: a slider over its points. */
+interface SnapHandle {
+	readonly label: string;
+	readonly count: number;
+	readonly index: () => number;
+	readonly text: () => string;
+	readonly onKeyDown: (event: KeyboardEvent) => void;
+}
+
 interface SurfaceIds {
 	readonly panelId: string;
 	readonly direction: DrawerDirection;
 	readonly titleId: string | undefined;
 	readonly descriptionId: string | undefined;
 	readonly onPointerDown: ((event: PointerEvent) => void) | undefined;
+	readonly handle: SnapHandle | undefined;
+}
+
+/** Where the handle of a drawer with points sits, by edge. */
+const SNAP_HANDLE_CLASSES: Record<DrawerDirection, string> = {
+	bottom: "mx-auto mt-4 h-1 w-[100px] shrink-0",
+	top: "mx-auto mb-4 h-1 w-[100px] shrink-0",
+	left: "absolute inset-y-0 right-2 my-auto h-[100px] w-1",
+	right: "absolute inset-y-0 left-2 my-auto h-[100px] w-1",
+};
+
+/**
+ * The handle as a slider: reachable by Tab, moved by the arrows, and reading
+ * the height it stands at. Hidden but still reachable when `showHandle` is off.
+ */
+function snapHandle(
+	registered: RegisteredContent,
+	direction: DrawerDirection,
+	handle: SnapHandle,
+): TemplateResult {
+	const vertical = direction === "top" || direction === "bottom";
+	return html`<div
+		data-slot="drawer-handle"
+		role="slider"
+		tabindex="0"
+		aria-label="${handle.label}"
+		aria-orientation="${vertical ? "vertical" : "horizontal"}"
+		aria-valuemin="0"
+		aria-valuemax="${handle.count - 1}"
+		aria-valuenow="${() => handle.index()}"
+		aria-valuetext="${() => handle.text()}"
+		class="${cn(
+			"rounded-full bg-muted outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+			SNAP_HANDLE_CLASSES[direction],
+			!registered.showHandle && "opacity-0 focus-visible:opacity-100",
+		)}"
+		@keydown="${handle.onKeyDown}"
+	></div>`;
 }
 
 function renderSurface(
 	registered: RegisteredContent,
 	ids: SurfaceIds,
 ): TemplateResult {
+	const snapped =
+		ids.handle !== undefined
+			? snapHandle(registered, ids.direction, ids.handle)
+			: null;
 	const handle =
-		registered.showHandle && ids.direction === "bottom"
+		snapped === null && registered.showHandle && ids.direction === "bottom"
 			? html`<div
 					data-slot="drawer-handle"
 					aria-hidden="true"
 					class="mx-auto mt-4 hidden h-1 w-[100px] shrink-0 rounded-full bg-muted group-data-[vaul-drawer-direction=bottom]/drawer-content:block"
 				></div>`
 			: null;
+	// A top drawer's edge is its bottom: the handle goes after the content.
+	const leading = ids.direction === "top" ? null : snapped;
+	const trailing = ids.direction === "top" ? snapped : null;
 	return html`<div data-slot="drawer-portal" class="fixed inset-0 z-50">
 		<div
 			data-slot="drawer-overlay"
@@ -436,6 +861,6 @@ function renderSurface(
 				read(registered.class),
 			)}"
 			@pointerdown="${ids.onPointerDown}"
-		>${handle}${registered.body}</div>
+		>${handle}${leading}${registered.body}${trailing}</div>
 	</div>`;
 }

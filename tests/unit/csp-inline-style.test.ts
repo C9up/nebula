@@ -283,7 +283,7 @@ describe("nebula > Content-Security-Policy: what the server's markup still shows
 		expect(panel?.hidden).toBe(true);
 	});
 
-	it("Resizable: both panes split evenly until hydration, then the first takes its share", () => {
+	it("Resizable: the server writes each pane's share as a class, never a style", () => {
 		const group = (): ReturnType<typeof html> =>
 			ResizablePanelGroup({
 				direction: "horizontal",
@@ -291,23 +291,22 @@ describe("nebula > Content-Security-Policy: what the server's markup still shows
 				children: () =>
 					html`${ResizablePanel({ children: "A" })}${ResizableHandle({})}${ResizablePanel({ children: "B" })}`,
 			});
-		const panes = [
-			...serverMarkup(group()).querySelectorAll(
-				"[data-slot='resizable-panel']",
-			),
-		];
-		expect(panes.map((pane) => pane.classList.contains("flex-1"))).toEqual([
+		const markup = serverMarkup(group());
+		const panes = [...markup.querySelectorAll("[data-slot='resizable-panel']")];
+		expect(panes.map((pane) => pane.classList.contains("grow-30"))).toEqual([
 			true,
-			true,
+			false,
 		]);
+		expect(panes[1]?.classList.contains("grow-70")).toBe(true);
+		expect(markup.querySelector("[style]")).toBeNull();
 		const view = mount(group());
 		const [first, second] = [
 			...view.host.querySelectorAll<HTMLElement>(
 				"[data-slot='resizable-panel']",
 			),
 		];
-		expect(first?.style.flex).toBe("0 0 30%");
-		expect(second?.style.flex).toBe("");
+		expect(first?.style.flex).toBe("30 1 0px");
+		expect(second?.style.flex).toBe("70 1 0px");
 		view.dispose();
 	});
 });

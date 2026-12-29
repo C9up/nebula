@@ -2,18 +2,20 @@
  * Chart — line, area and bar charts drawn as inline SVG.
  *
  * shadcn's Chart is a theming wrapper around Recharts. nebula cannot follow it
- * there — Recharts is React — and a zero-dependency port of a full charting
- * library is not a thing to promise. So the scope is stated plainly: three
- * chart types over one categorical axis and one numeric axis, which is what
- * the shadcn chart examples are and what dashboards overwhelmingly need.
+ * there, Recharts being React, so the charts are drawn here, with no
+ * dependency, and the wrapper's parts (`ChartContainer`, `ChartTooltip`,
+ * `ChartTooltipContent`, `ChartLegend`, `ChartLegendContent`) live in
+ * `ChartParts.ts` under shadcn's names; this chart's tooltip and legend are
+ * built from them. Pie, radar and radial charts are in `ChartPolar.ts`.
  *
- * Anything beyond that — stacked bars with negative values, dual axes, brushes,
- * candlesticks, horizontal bars, heatmaps, funnels — is a charting library's
- * job, and an app needing one should install one rather than have this
- * component grow into a bad copy.
+ * This one covers a categorical, numeric or time axis against a numeric axis:
+ * lines (linear, monotone or step), areas, bars, stacked (or stacked to 100%)
+ * areas and bars, and horizontal bars (`layout: "vertical"`, Recharts' name).
+ * Dual axes, brushes, candlesticks, heatmaps and funnels are a charting
+ * library's job.
  *
- * The colours come from `--chart-1` … `--chart-5`, so a chart re-themes with
- * the rest of the design system instead of carrying its own palette.
+ * The colours come from `--chart-1` ... `--chart-5`, or from `config`, so a
+ * chart re-themes with the rest of the design system.
  *
  * **Geometry.** Text is never stretched. The drawing is two SVGs in pixel
  * space — the value axis in a fixed gutter, the plot at full width — with
@@ -25,13 +27,17 @@
  *
  * **Missing values.** A value that is absent, `null` or not a finite number is
  * a gap: the line breaks, the area stops, no bar is drawn, and the table says
- * so. Drawing it as `0` would invent a number.
+ * so. Drawing it as `0` would invent a number. (A stacked area stacks a gap
+ * as zero, to stay one shape.)
  *
  * **Reading it.** An SVG chart is invisible to a screen reader whatever ARIA is
  * put on it, so the same data is emitted as a real `<table>`, visually hidden.
- * The plot also takes focus: the arrow keys walk the categories, and what the
- * pointer or the keyboard points at is shown in a tooltip and announced in a
- * live region.
+ * The plot also takes focus: the arrow keys walk the categories (or the
+ * points of a numeric axis), and what the pointer or the keyboard points at is
+ * shown in a tooltip and announced in a live region. A series is never told
+ * apart by colour alone: its name is written in the legend, the tooltip, the
+ * table and the live region, and the legend and tooltip draw it in its own
+ * shape.
  */
 
 import {
@@ -42,31 +48,52 @@ import {
 	signal,
 	type TemplateResult,
 } from "@c9up/aurora";
+import {
+	axisForRange,
+	type ChartBound,
+	type ChartCategory,
+	type ChartCurve,
+	type ChartDatum,
+	type ChartLayer,
+	type ChartSeries,
+	categoryAt,
+	chartLayers,
+	clean,
+	curvePath,
+	layerExtent,
+	niceTicks,
+	numberAt,
+	timeTicks,
+	type ValueAxisOptions,
+	valueAxis,
+	valueRange,
+	visibleCategories,
+} from "../lib/chart-math.js";
 import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
+import { ChartHorizontalBars } from "./ChartHorizontal.js";
+import {
+	type ChartConfig,
+	ChartLegend,
+	ChartTooltip,
+	ChartTooltipContent,
+	chartColor,
+} from "./ChartParts.js";
 
-export interface ChartSeries {
-	key: string;
-	label: string;
-	/** Any CSS colour. Defaults to `--chart-1`…`--chart-5` by position. */
-	color?: string;
-}
-
-/** A category label as a datum may hold it. */
-export type ChartCategory = string | number | Date;
-
-/**
- * One row: a category plus one numeric value per series key. A value that is
- * missing, `null` or not a finite number is a gap.
- */
-export type ChartDatum = Record<
-	string,
-	string | number | Date | null | undefined
->;
-
-/** One end of the value axis: a number, or `"auto"` to fit the data. */
-export type ChartBound = number | "auto";
+export {
+	type ChartBound,
+	type ChartCategory,
+	type ChartCurve,
+	type ChartDatum,
+	type ChartSeries,
+	niceTicks,
+	timeTicks,
+	type ValueAxisOptions,
+	valueAxis,
+	valueRange,
+	visibleCategories,
+};
 
 export interface ChartProps {
 	data: readonly ChartDatum[];
@@ -116,6 +143,31 @@ export interface ChartProps {
 	 * each category."`.
 	 */
 	keyboardHint?: string;
+	/**
+	 * shadcn's `ChartConfig`: a label, icon and colour (or a light and dark
+	 * colour) per series key. A series' own `color` still wins.
+	 */
+	config?: ChartConfig;
+	/** Piles the series of an `area` or `bar` chart on one another. */
+	stacked?: boolean;
+	/** `"expand"` scales each stack to 100% (shadcn's `stackOffset`). */
+	stackOffset?: "none" | "expand";
+	/** How a line or area goes from point to point. Default `"linear"`. */
+	curve?: ChartCurve;
+	/**
+	 * What the horizontal axis is. `"category"` (default) spaces the data evenly;
+	 * `"number"` and `"time"` place each point by its value (a number, or a
+	 * `Date` or a millisecond count for `"time"`), sorted by it. Not for bars.
+	 */
+	xAxis?: "category" | "number" | "time";
+	/** Draws a dot on every value of a line or area. */
+	dots?: boolean;
+	/**
+	 * Recharts' name: `"horizontal"` (default) has the categories along the
+	 * horizontal axis; `"vertical"` has them down the side, so bars lie flat.
+	 * Only for `bar`.
+	 */
+	layout?: "horizontal" | "vertical";
 	class?: Reactive<string>;
 }
 
@@ -128,235 +180,111 @@ const FONT_SIZE = 11;
  * server cannot measure text — erring wide, so labels never touch.
  */
 const CHARACTER_WIDTH = FONT_SIZE * 0.62;
-/** Space kept between two category labels, in pixels. */
-const LABEL_GAP = 8;
 /**
  * The plot's width before it is measured: on the server, and until the first
  * resize report. Labels are thinned for this width, then for the real one.
  */
 const NOMINAL_PLOT_WIDTH = 600;
 
-function colorFor(series: ChartSeries, index: number): string {
-	return series.color ?? `var(--chart-${(index % 5) + 1})`;
-}
-
-/** The value of `key`, or `null` for a gap. */
-function numberAt(datum: ChartDatum, key: string): number | null {
-	const value = datum[key];
-	return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function categoryAt(datum: ChartDatum, key: string): ChartCategory {
-	const value = datum[key];
-	if (
-		typeof value === "string" ||
-		typeof value === "number" ||
-		value instanceof Date
-	) {
-		return value;
-	}
-	return "";
-}
-
-/**
- * The range the data covers.
- *
- * Gaps are skipped. With `zero` (the default), the range always includes zero.
- * A flat range is widened — to `0`–`1` when it sits on zero, by a tenth of its
- * value either side otherwise — so there is always something to scale
- * against, and no data at all reads as `0`–`1`.
- */
-export function valueRange(
-	data: readonly ChartDatum[],
-	series: readonly ChartSeries[],
-	options: { zero?: boolean } = {},
-): { min: number; max: number } {
-	const zero = options.zero !== false;
-	let min = Number.POSITIVE_INFINITY;
-	let max = Number.NEGATIVE_INFINITY;
-	for (const datum of data) {
-		for (const entry of series) {
-			const value = numberAt(datum, entry.key);
-			if (value === null) continue;
-			if (value < min) min = value;
-			if (value > max) max = value;
-		}
-	}
-	if (min > max) return { min: 0, max: 1 };
-	if (zero) {
-		min = Math.min(min, 0);
-		max = Math.max(max, 0);
-	}
-	// Flat. With `zero` that can only be all zeros; without, a flat series
-	// away from zero is centred in a band a fifth of its value wide.
-	if (min === max) {
-		if (min === 0) return { min: 0, max: 1 };
-		const pad = Math.abs(min) * 0.1;
-		return { min: min - pad, max: max + pad };
-	}
-	return { min, max };
-}
-
-/**
- * A "round" step near `raw`: 1, 2, 2.5 or 5 times a power of ten — the steps
- * a reader can add up in their head.
- */
-function niceStep(raw: number): number {
-	const exponent = Math.floor(Math.log10(raw));
-	const magnitude = 10 ** exponent;
-	const fraction = raw / magnitude;
-	const nice =
-		fraction <= 1
-			? 1
-			: fraction <= 2
-				? 2
-				: fraction <= 2.5
-					? 2.5
-					: fraction <= 5
-						? 5
-						: 10;
-	return Number((nice * magnitude).toPrecision(12));
-}
-
-/** Drop floating-point dust: `0.30000000000000004` → `0.3`. */
-function clean(value: number): number {
-	return Number(value.toPrecision(12));
-}
-
-/**
- * Round ticks covering `min`–`max`, about `count` of them.
- *
- * The range is widened outwards to the nearest tick, so the first and last
- * ticks are the axis' ends.
- */
-export function niceTicks(
-	min: number,
-	max: number,
-	count = 5,
-): { min: number; max: number; step: number; ticks: number[] } {
-	let low = Math.min(min, max);
-	let high = Math.max(min, max);
-	if (!Number.isFinite(low) || !Number.isFinite(high)) {
-		low = 0;
-		high = 1;
-	}
-	if (low === high) {
-		const pad = low === 0 ? 1 : Math.abs(low) * 0.1;
-		low -= pad;
-		high += pad;
-	}
-	const intervals = Math.max(1, Math.round(count) - 1);
-	const step = niceStep((high - low) / intervals);
-	const first = clean(Math.floor(low / step) * step);
-	const last = clean(Math.ceil(high / step) * step);
-	const ticks: number[] = [];
-	for (let index = 0; ; index += 1) {
-		const tick = clean(first + index * step);
-		if (tick > last + step / 2) break;
-		ticks.push(tick);
-	}
-	return { min: first, max: last, step, ticks };
-}
-
-export interface ValueAxisOptions {
-	domain?: readonly [ChartBound, ChartBound];
-	zero?: boolean;
-	tickCount?: number;
-}
-
-/**
- * The value axis a chart draws: its ends and its ticks.
- *
- * An `"auto"` end fits the data and is rounded outwards to a tick. A number is
- * kept exactly and is a tick itself, with any round tick too close to it
- * dropped so the two labels do not collide.
- */
-export function valueAxis(
-	data: readonly ChartDatum[],
-	series: readonly ChartSeries[],
-	options: ValueAxisOptions = {},
-): { min: number; max: number; ticks: number[] } {
-	const [lowBound, highBound] = options.domain ?? ["auto", "auto"];
-	const fitted = valueRange(data, series, { zero: options.zero });
-	const fixedLow = typeof lowBound === "number" && Number.isFinite(lowBound);
-	const fixedHigh = typeof highBound === "number" && Number.isFinite(highBound);
-	let low = fixedLow ? lowBound : fitted.min;
-	let high = fixedHigh ? highBound : fitted.max;
-	// A fixed end beyond the data on the other side: keep the fixed end and
-	// give the other one room.
-	if (low >= high) {
-		if (fixedLow && !fixedHigh) high = low + Math.abs(low || 1);
-		else if (fixedHigh && !fixedLow) low = high - Math.abs(high || 1);
-		else [low, high] = [Math.min(low, high), Math.max(low, high)];
-	}
-	const nice = niceTicks(low, high, options.tickCount);
-	const min = fixedLow ? low : nice.min;
-	const max = fixedHigh ? high : nice.max;
-	if (min === max) return { min, max: max + 1, ticks: [min, max + 1] };
-	const margin = nice.step / 2;
-	const inside = nice.ticks.filter(
-		(tick) =>
-			tick >= min &&
-			tick <= max &&
-			!(fixedLow && tick !== min && tick - min < margin) &&
-			!(fixedHigh && tick !== max && max - tick < margin),
-	);
-	const ticks = [
-		...(fixedLow && !inside.includes(min) ? [min] : []),
-		...inside,
-		...(fixedHigh && !inside.includes(max) ? [max] : []),
-	];
-	return { min, max, ticks };
-}
-
-/**
- * Which category labels fit: every `step`-th one, the smallest step at which
- * the widest label no longer reaches its neighbour.
- */
-export function visibleCategories(
-	count: number,
-	widestLabel: number,
-	plotWidth: number,
-): number[] {
-	if (count === 0) return [];
-	const slot = plotWidth / count;
-	const step =
-		slot <= 0
-			? count
-			: Math.max(1, Math.ceil((widestLabel + LABEL_GAP) / slot));
-	const visible: number[] = [];
-	for (let index = 0; index < count; index += step) visible.push(index);
-	return visible;
-}
+/** Share of the plot's width kept empty at each end of a numeric or time axis. */
+const X_PADDING = 0.03;
+/** Width of the stretched drawing on a numeric or time axis, in its own units. */
+const X_UNITS = 1000;
 
 export const Chart = component<ChartProps>((props) => {
+	if (props.layout === "vertical") return ChartHorizontalBars(props);
+
 	const titleId = uid("chart-title");
 	const plotId = uid("chart-plot");
 	const hintId = uid("chart-hint");
 	const height = props.height ?? 240;
 	const type = props.type ?? "line";
-	const data = props.data;
 	const series = props.series;
+	const config = props.config;
+	const stacked = props.stacked === true && type !== "line";
+	const expand = stacked && props.stackOffset === "expand";
+	const curve = props.curve ?? "linear";
+	const xMode = type === "bar" ? "category" : (props.xAxis ?? "category");
+	const numericX = xMode !== "category";
+
+	const colorOf = (index: number): string => {
+		const entry = series[index];
+		return entry?.color ?? chartColor(config, entry?.key ?? "", index);
+	};
+	const labelOf = (entry: ChartSeries): string =>
+		config?.[entry.key]?.label ?? entry.label;
+
+	/** The x of a datum on a numeric or time axis, or `NaN`. */
+	const xOf = (datum: ChartDatum): number => {
+		const value = datum[props.categoryKey];
+		if (value instanceof Date) return value.getTime();
+		return typeof value === "number" ? value : Number.NaN;
+	};
+	// A numeric or time axis places points by their value: in x order, and
+	// those without a usable x left out (the table says nothing of them either).
+	const data: readonly ChartDatum[] = numericX
+		? props.data
+				.filter((datum) => Number.isFinite(xOf(datum)))
+				.sort((a, b) => xOf(a) - xOf(b))
+		: props.data;
 	const count = data.length;
+	const xs = data.map(xOf);
+	const xMin = numericX ? (xs[0] ?? 0) : 0;
+	const xMax = numericX ? (xs[count - 1] ?? 1) : 1;
 
 	const numberFormat = new Intl.NumberFormat(props.locale);
+	const percentFormat = new Intl.NumberFormat(props.locale, {
+		style: "percent",
+		maximumFractionDigits: 0,
+	});
 	const dateFormat = new Intl.DateTimeFormat(props.locale, {
 		dateStyle: "medium",
 	});
 	const formatValue =
 		props.formatValue ?? ((value: number) => numberFormat.format(value));
+	/** What an axis tick reads: a share, for a chart stacked to 100%. */
+	const formatTick = (value: number): string =>
+		expand && props.formatValue === undefined
+			? percentFormat.format(value)
+			: formatValue(value);
 	const formatCategory =
 		props.formatCategory ??
 		((category: ChartCategory) =>
 			category instanceof Date
 				? dateFormat.format(category)
-				: String(category));
+				: xMode === "number" && typeof category === "number"
+					? numberFormat.format(category)
+					: String(category));
+	const categoryOf = (datum: ChartDatum): ChartCategory => {
+		const value = categoryAt(datum, props.categoryKey);
+		return xMode === "time" && typeof value === "number"
+			? new Date(value)
+			: value;
+	};
 
-	const axis = valueAxis(data, series, {
-		domain: props.domain,
-		zero: type === "bar" || props.zero !== false,
-		tickCount: props.tickCount,
-	});
+	// The layers, and the axis they are measured on.
+	let axis: { min: number; max: number; ticks: number[] };
+	let layers: (ChartLayer | null)[][];
+	if (stacked) {
+		layers = chartLayers(data, series, {
+			stacked: true,
+			expand,
+			keepGaps: type !== "area",
+		});
+		const extent = layerExtent(layers) ?? { min: 0, max: 1 };
+		axis = axisForRange(Math.min(extent.min, 0), Math.max(extent.max, 0), {
+			domain: expand ? [0, 1] : props.domain,
+			zero: true,
+			tickCount: props.tickCount,
+		});
+	} else {
+		axis = valueAxis(data, series, {
+			domain: props.domain,
+			zero: type === "bar" || props.zero !== false,
+			tickCount: props.tickCount,
+		});
+		layers = [];
+	}
 	const reversed = props.reversed === true;
 
 	const top = PADDING.top;
@@ -369,24 +297,59 @@ export const Chart = component<ChartProps>((props) => {
 		return top + (reversed ? share : 1 - share) * plotHeight;
 	};
 	/** Centre of category `index`, as a share of the plot's width. */
-	const centre = (index: number): number =>
-		count === 0 ? 0 : (index + 0.5) / count;
+	const centre = (index: number): number => {
+		if (count === 0) return 0;
+		if (!numericX) return (index + 0.5) / count;
+		if (xMax === xMin) return 0.5;
+		return (
+			X_PADDING +
+			(1 - 2 * X_PADDING) * (((xs[index] ?? xMin) - xMin) / (xMax - xMin))
+		);
+	};
 	const percent = (share: number): string => `${clean(share * 100)}%`;
+	/** Where `index` is in the stretched drawing's own units. */
+	const unitsWide = numericX ? X_UNITS : Math.max(count, 1);
+	const ux = (index: number): number => centre(index) * unitsWide;
 
 	/** The line bars and areas grow from: zero when the axis shows it. */
 	const baselineValue = Math.min(Math.max(0, axis.min), axis.max);
-	const baseline = y(baselineValue);
+	if (!stacked) {
+		layers = chartLayers(data, series, { base: baselineValue });
+	}
 
-	const tickLabels = axis.ticks.map((tick) => formatValue(tick));
+	const tickLabels = axis.ticks.map((tick) => formatTick(tick));
 	const gutter = Math.ceil(
 		Math.max(...tickLabels.map((text) => text.length), 1) * CHARACTER_WIDTH +
 			10,
 	);
-	const categoryLabels = data.map((datum) =>
-		formatCategory(categoryAt(datum, props.categoryKey)),
-	);
-	const widestCategory =
-		Math.max(...categoryLabels.map((text) => text.length), 0) * CHARACTER_WIDTH;
+	const categoryLabels = data.map((datum) => formatCategory(categoryOf(datum)));
+
+	/** The labels under the plot: each category, or the ticks of a numeric axis. */
+	const labelItems: { share: number; text: string }[] = (() => {
+		if (!numericX) {
+			return categoryLabels.map((text, index) => ({
+				share: centre(index),
+				text,
+			}));
+		}
+		if (count === 0) return [];
+		const ticks =
+			xMode === "time"
+				? timeTicks(xMin, xMax, 8)
+				: niceTicks(xMin, xMax, 8).ticks.filter(
+						(tick) => tick >= xMin && tick <= xMax,
+					);
+		return ticks.map((tick) => ({
+			share:
+				xMax === xMin
+					? 0.5
+					: X_PADDING + (1 - 2 * X_PADDING) * ((tick - xMin) / (xMax - xMin)),
+			text: formatCategory(xMode === "time" ? new Date(tick) : tick),
+		}));
+	})();
+	const widestLabel =
+		Math.max(...labelItems.map((item) => item.text.length), 0) *
+		CHARACTER_WIDTH;
 
 	const plotWidth = signal(NOMINAL_PLOT_WIDTH);
 	/** The category the pointer or the keyboard points at. */
@@ -395,12 +358,12 @@ export const Chart = component<ChartProps>((props) => {
 	const valueText = (value: number | null): string =>
 		value === null ? "—" : formatValue(value);
 
-	/** What the tooltip shows and the live region says for `index`. */
+	/** What the live region says for `index`. */
 	function describe(index: number): string {
 		const datum = data[index];
 		if (datum === undefined) return "";
 		const values = series.map(
-			(entry) => `${entry.label}: ${valueText(numberAt(datum, entry.key))}`,
+			(entry) => `${labelOf(entry)}: ${valueText(numberAt(datum, entry.key))}`,
 		);
 		return `${categoryLabels[index] ?? ""} — ${values.join(", ")}`;
 	}
@@ -424,7 +387,17 @@ export const Chart = component<ChartProps>((props) => {
 		const box = plot.getBoundingClientRect();
 		if (box.width <= 0) return;
 		const share = (event.clientX - box.left) / box.width;
-		active(Math.min(count - 1, Math.max(0, Math.floor(share * count))));
+		if (!numericX) {
+			active(Math.min(count - 1, Math.max(0, Math.floor(share * count))));
+			return;
+		}
+		let nearest = 0;
+		for (let index = 1; index < count; index += 1) {
+			if (Math.abs(centre(index) - share) < Math.abs(centre(nearest) - share)) {
+				nearest = index;
+			}
+		}
+		active(nearest);
 	}
 
 	function onKeyDown(event: KeyboardEvent): void {
@@ -460,7 +433,7 @@ export const Chart = component<ChartProps>((props) => {
 
 	return html`<figure
 		data-slot="chart"
-		class="${() => cn("w-full", read(props.class))}"
+		class="${() => cn("w-full [color-scheme:light] dark:[color-scheme:dark]", read(props.class))}"
 	>
 		<div class="flex w-full">
 			${props.valueAxis === false ? null : renderValueAxis()}
@@ -493,23 +466,23 @@ export const Chart = component<ChartProps>((props) => {
 						y="${top - 4}"
 						width="100%"
 						height="${plotHeight + 8}"
-						viewBox="${`0 ${top - 4} ${Math.max(count, 1)} ${plotHeight + 8}`}"
+						viewBox="${`0 ${top - 4} ${unitsWide} ${plotHeight + 8}`}"
 						preserveAspectRatio="none"
 					>${series.map((entry, index) =>
 						type === "bar"
 							? renderBars(entry, index)
 							: renderCurve(entry, index),
 					)}</svg>
-					${type === "bar" ? null : series.map(renderLonePoints)}
+					${type === "bar" ? null : series.map(renderPoints)}
 					${() =>
-						visibleCategories(count, widestCategory, plotWidth()).map(
+						visibleCategories(labelItems.length, widestLabel, plotWidth()).map(
 							(index) => html`<g><text
-								x="${percent(centre(index))}"
+								x="${percent(labelItems[index]?.share ?? 0)}"
 								y="${height - 6}"
 								text-anchor="middle"
 								font-size="${FONT_SIZE}"
 								fill="var(--muted-foreground)"
-							>${categoryLabels[index]}</text></g>`,
+							>${labelItems[index]?.text}</text></g>`,
 						)}
 					${() => renderMarker(active())}
 				</svg>
@@ -527,7 +500,19 @@ export const Chart = component<ChartProps>((props) => {
 			return index === undefined ? "" : describe(index);
 		}}</div>
 		<figcaption class="sr-only">${renderDataTable()}</figcaption>
-		${props.legend === false ? null : renderLegend()}
+		${
+			props.legend === false
+				? null
+				: ChartLegend({
+						config,
+						payload: series.map((entry, index) => ({
+							value: labelOf(entry),
+							dataKey: entry.key,
+							color: colorOf(index),
+							shape: index,
+						})),
+					})
+		}
 	</figure>`;
 
 	function renderValueAxis(): TemplateResult {
@@ -550,34 +535,6 @@ export const Chart = component<ChartProps>((props) => {
 		)}</svg>`;
 	}
 
-	function renderLegend(): TemplateResult {
-		return html`<div data-slot="chart-legend" class="flex items-center justify-center gap-4 pt-3 text-xs">
-			${series.map(
-				(
-					entry,
-					index,
-				) => html`<div class="flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3 [&>svg]:text-muted-foreground">
-					${swatch(colorFor(entry, index), "h-2 w-2 shrink-0 rounded-[2px]")}
-					${entry.label}
-				</div>`,
-			)}
-		</div>`;
-	}
-
-	/**
-	 * A colour square. The colour is an SVG `fill`, not an inline style, so a
-	 * strict CSP does not block it; the box around it carries the size and the
-	 * rounding.
-	 */
-	function swatch(color: string, box: string): TemplateResult {
-		return html`<span aria-hidden="true" class="${cn("overflow-hidden", box)}"><svg
-			focusable="false"
-			viewBox="0 0 8 8"
-			preserveAspectRatio="none"
-			class="block size-full"
-		><rect width="8" height="8" fill="${color}" /></svg></span>`;
-	}
-
 	function renderGridline(tick: number): TemplateResult {
 		return html`<g><line
 			x1="0"
@@ -591,60 +548,65 @@ export const Chart = component<ChartProps>((props) => {
 	}
 
 	/**
-	 * The runs of consecutive values, each one an unbroken stretch of line. A
+	 * The runs of consecutive layers, each one an unbroken stretch of line. A
 	 * gap ends a run; nothing is drawn across it.
 	 */
-	function runsOf(entry: ChartSeries): { index: number; value: number }[][] {
-		const runs: { index: number; value: number }[][] = [];
-		let run: { index: number; value: number }[] = [];
-		data.forEach((datum, index) => {
-			const value = numberAt(datum, entry.key);
-			if (value === null) {
+	function runsOf(
+		seriesIndex: number,
+	): { index: number; lo: number; hi: number }[][] {
+		const runs: { index: number; lo: number; hi: number }[][] = [];
+		let run: { index: number; lo: number; hi: number }[] = [];
+		const row = layers[seriesIndex] ?? [];
+		row.forEach((layer, index) => {
+			if (layer === null || layer === undefined) {
 				if (run.length > 0) runs.push(run);
 				run = [];
 				return;
 			}
-			run.push({ index, value });
+			run.push({ index, lo: layer.lo, hi: layer.hi });
 		});
 		if (run.length > 0) runs.push(run);
 		return runs;
 	}
 
 	function renderCurve(entry: ChartSeries, index: number): TemplateResult {
-		const color = colorFor(entry, index);
-		const runs = runsOf(entry);
+		const color = colorOf(index);
+		const runs = runsOf(index);
 		const line = runs
 			.map((run) =>
-				run
-					.map(
-						(point, at) =>
-							`${at === 0 ? "M" : "L"}${clean(point.index + 0.5)},${clean(y(point.value))}`,
-					)
-					.join(" "),
+				curvePath(
+					run.map((point) => ({ x: ux(point.index), y: y(point.hi) })),
+					curve,
+				),
 			)
 			.join(" ");
 		const area = runs
 			.filter((run) => run.length > 1)
 			.map((run) => {
-				const first = run[0];
-				const last = run[run.length - 1];
-				if (first === undefined || last === undefined) return "";
-				const path = run
-					.map(
-						(point, at) =>
-							`${at === 0 ? "M" : "L"}${clean(point.index + 0.5)},${clean(y(point.value))}`,
-					)
-					.join(" ");
-				return `${path} L${clean(last.index + 0.5)},${clean(baseline)} L${clean(first.index + 0.5)},${clean(baseline)} Z`;
+				const upper = curvePath(
+					run.map((point) => ({ x: ux(point.index), y: y(point.hi) })),
+					curve,
+				);
+				const lower = curvePath(
+					[...run]
+						.reverse()
+						.map((point) => ({ x: ux(point.index), y: y(point.lo) })),
+					curve,
+					false,
+				);
+				return `${upper} ${lower} Z`;
 			})
 			.join(" ");
 		return html`<g data-series="${entry.key}">
 			${
 				type === "area" && area !== ""
-					? html`<path d="${area}" fill="${color}" fill-opacity="0.15" />`
+					? html`<path d="${area}" fill="${color}" fill-opacity="${stacked ? 0.4 : 0.15}" />`
 					: null
 			}
-			<path
+			${
+				type === "area" && stacked
+					? null
+					: html`<path
 				d="${line}"
 				fill="none"
 				stroke="${color}"
@@ -652,43 +614,62 @@ export const Chart = component<ChartProps>((props) => {
 				stroke-linecap="round"
 				stroke-linejoin="round"
 				vector-effect="non-scaling-stroke"
-			/>
+			/>`
+			}
+			${
+				type === "area" && stacked
+					? html`<path
+				d="${line}"
+				fill="none"
+				stroke="${color}"
+				stroke-width="1.5"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				vector-effect="non-scaling-stroke"
+			/>`
+					: null
+			}
 		</g>`;
 	}
 
 	/**
-	 * A value with a gap on both sides has no segment to be part of; drawn as a
-	 * line it would be invisible. A dot shows it exists.
+	 * With `dots`, a dot on every value; otherwise only on a value with a gap
+	 * on both sides, which has no segment to be part of and, drawn as a line,
+	 * would be invisible.
 	 */
-	function renderLonePoints(entry: ChartSeries, index: number): TemplateResult {
-		const lone = runsOf(entry).filter((run) => run.length === 1);
-		return html`<g data-lone="${entry.key}" fill="${colorFor(entry, index)}">${lone.map(
-			(run) => {
-				const point = run[0];
-				if (point === undefined) return null;
-				return html`<circle
-					cx="${percent(centre(point.index))}"
-					cy="${y(point.value)}"
-					r="2.5"
-				/>`;
-			},
+	function renderPoints(entry: ChartSeries, index: number): TemplateResult {
+		const points =
+			props.dots === true
+				? runsOf(index).flat()
+				: runsOf(index)
+						.filter((run) => run.length === 1)
+						.flat();
+		return html`<g data-lone="${entry.key}" fill="${colorOf(index)}">${points.map(
+			(point) => html`<circle
+				cx="${percent(centre(point.index))}"
+				cy="${y(point.hi)}"
+				r="${props.dots === true ? 3 : 2.5}"
+			/>`,
 		)}</g>`;
 	}
 
 	function renderBars(entry: ChartSeries, seriesIndex: number): TemplateResult {
 		// Share each slot between the series so grouped bars sit side by side,
-		// with a quarter of the slot left as the gap between groups.
-		const barWidth = 0.75 / Math.max(series.length, 1);
-		return html`<g data-series="${entry.key}" fill="${colorFor(entry, seriesIndex)}">
-			${data.map((datum, index) => {
-				const value = numberAt(datum, entry.key);
-				if (value === null) return null;
-				const tip = y(value);
+		// with a quarter of the slot left as the gap between groups. Stacked
+		// bars share the slot's whole bar instead.
+		const barWidth = stacked ? 0.75 : 0.75 / Math.max(series.length, 1);
+		const offset = stacked ? 0 : barWidth * seriesIndex;
+		return html`<g data-series="${entry.key}" fill="${colorOf(seriesIndex)}">
+			${data.map((_, index) => {
+				const layer = layers[seriesIndex]?.[index];
+				if (layer === null || layer === undefined) return null;
+				const from = y(layer.lo);
+				const to = y(layer.hi);
 				return html`<rect
-					x="${clean(index + 0.125 + barWidth * seriesIndex)}"
-					y="${clean(Math.min(tip, baseline))}"
+					x="${clean(index + 0.125 + offset)}"
+					y="${clean(Math.min(from, to))}"
 					width="${clean(barWidth)}"
-					height="${clean(Math.abs(baseline - tip))}"
+					height="${clean(Math.abs(from - to))}"
 				/>`;
 			})}
 		</g>`;
@@ -726,13 +707,14 @@ export const Chart = component<ChartProps>((props) => {
 				stroke-width="1"
 			/>
 			${series.map((entry, seriesIndex) => {
-				const value = numberAt(datum, entry.key);
-				if (value === null) return null;
+				const layer = layers[seriesIndex]?.[index];
+				if (layer === null || layer === undefined) return null;
+				if (numberAt(datum, entry.key) === null) return null;
 				return html`<circle
 					cx="${x}"
-					cy="${y(value)}"
+					cy="${y(layer.hi)}"
 					r="4"
-					fill="${colorFor(entry, seriesIndex)}"
+					fill="${colorOf(seriesIndex)}"
 					stroke="var(--background)"
 					stroke-width="2"
 				/>`;
@@ -740,51 +722,28 @@ export const Chart = component<ChartProps>((props) => {
 		</g>`;
 	}
 
-	/**
-	 * The values at the pointed category. Hidden from assistive technology —
-	 * the live region says the same — and placed through `.style`, which goes
-	 * through the CSSOM: a `style` attribute would be blocked by a strict CSP.
-	 */
+	/** The values at the pointed category, in a shadcn tooltip. */
 	function renderTooltip(index: number | undefined): TemplateResult | null {
 		const datum = index === undefined ? undefined : data[index];
 		if (index === undefined || datum === undefined) return null;
-		const share = centre(index);
-		const side =
-			share < 0.2
-				? "translate-x-2"
-				: share > 0.8
-					? "-translate-x-full -ml-2"
-					: "-translate-x-1/2";
-		return html`<div
-			data-slot="chart-tooltip"
-			aria-hidden="true"
-			class="${cn(
-				"grid min-w-32 items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl",
-				"pointer-events-none absolute top-0 z-10",
-				side,
-			)}"
-			.style="${`left:${percent(share)}`}"
-		>
-			<div class="font-medium">${categoryLabels[index]}</div>
-			<div class="grid gap-1.5">
-				${series.map(
-					(
-						entry,
-						seriesIndex,
-					) => html`<div class="flex w-full flex-wrap items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5 [&>svg]:text-muted-foreground items-center">
-						${swatch(colorFor(entry, seriesIndex), "shrink-0 rounded-[2px] h-2.5 w-2.5")}
-						<div class="flex flex-1 justify-between leading-none items-center">
-							<div class="grid gap-1.5">
-								<span class="text-muted-foreground">${entry.label}</span>
-							</div>
-							<span class="font-mono font-medium text-foreground tabular-nums">${valueText(
-								numberAt(datum, entry.key),
-							)}</span>
-						</div>
-					</div>`,
-				)}
-			</div>
-		</div>`;
+		return ChartTooltip({
+			x: centre(index),
+			content: ChartTooltipContent({
+				label: categoryLabels[index],
+				config,
+				formatValue,
+				payload: series.map((entry, seriesIndex) => {
+					const value = numberAt(datum, entry.key);
+					return {
+						name: labelOf(entry),
+						dataKey: entry.key,
+						value: value === null ? "—" : value,
+						color: colorOf(seriesIndex),
+						shape: seriesIndex,
+					};
+				}),
+			}),
+		});
 	}
 
 	/** The same numbers as a real table, for anything that cannot see the SVG. */
@@ -794,7 +753,7 @@ export const Chart = component<ChartProps>((props) => {
 			<thead>
 				<tr>
 					<th scope="col">${props.categoryKey}</th>
-					${series.map((entry) => html`<th scope="col">${entry.label}</th>`)}
+					${series.map((entry) => html`<th scope="col">${labelOf(entry)}</th>`)}
 				</tr>
 			</thead>
 			<tbody>

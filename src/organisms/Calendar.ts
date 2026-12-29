@@ -21,7 +21,7 @@
 
 import { component, html, signal } from "@c9up/aurora";
 import { buttonVariants } from "../atoms/Button.js";
-import type { Child } from "../lib/children.js";
+import { type Child, type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import {
 	ChevronDownIcon,
@@ -57,6 +57,77 @@ export interface CalendarLabels {
 	monthDropdown: string;
 	/** The year dropdown. Default `"Choose the Year"`. */
 	yearDropdown: string;
+	/** The week-number column's header, and each number's prefix. Default `"Week"`. */
+	weekNumber?: string;
+}
+
+/**
+ * A rule picking out days, as react-day-picker's `Matcher`: a boolean, one
+ * `Date`, a list of them, a span (`{ from, to }`, ends included), the days
+ * before or after a date (`{ before }`, `{ after }`), the days strictly
+ * between two dates (`{ after, before }`), the days of the week
+ * (`{ dayOfWeek }`, `0` Sunday) or a function.
+ */
+export type DateMatcher =
+	| boolean
+	| Date
+	| readonly Date[]
+	| { readonly from?: Date; readonly to?: Date }
+	| { readonly before: Date; readonly after?: Date }
+	| { readonly after: Date; readonly before?: Date }
+	| { readonly dayOfWeek: number | readonly number[] }
+	| ((date: Date) => boolean);
+
+/** A day as the calendar draws it. */
+export interface CalendarDay {
+	/** Local midnight. */
+	readonly date: Date;
+	/** The first day of the month whose grid holds this cell. */
+	readonly displayMonth: Date;
+	/** The cell belongs to a neighbouring month. */
+	readonly outside: boolean;
+}
+
+/**
+ * What is true of a day right now, as react-day-picker's `modifiers`. Each
+ * one is read live: read them inside a template accessor and they follow.
+ */
+export interface DayModifiers {
+	readonly selected: boolean;
+	readonly today: boolean;
+	readonly outside: boolean;
+	readonly disabled: boolean;
+	readonly focused: boolean;
+	readonly range_start: boolean;
+	readonly range_middle: boolean;
+	readonly range_end: boolean;
+}
+
+/**
+ * What a day's button receives. Pass it on whole (`{ ...props, children }`)
+ * to `CalendarDayButton` from a replacement `components.DayButton`.
+ */
+export interface CalendarDayButtonProps {
+	day: CalendarDay;
+	modifiers: DayModifiers;
+	locale?: string;
+	class?: Reactive<string>;
+	/** The day's content. Defaults to the day of the month. */
+	children?: Slot;
+	/** The day's full date, its accessible name. */
+	ariaLabel?: string;
+	/** `0` on the one day in the tab order, `-1` elsewhere. */
+	tabIndex?: Reactive<number>;
+	disabled?: Reactive<boolean>;
+	onClick?: () => void;
+	onFocus?: () => void;
+	onBlur?: () => void;
+	onPointerEnter?: () => void;
+}
+
+/** Parts of the calendar a caller may replace, as react-day-picker's `components`. */
+export interface CalendarComponents {
+	DayButton?: (props: CalendarDayButtonProps) => Child;
 }
 
 export interface CalendarProps {
@@ -69,10 +140,21 @@ export interface CalendarProps {
 	 * differ — a range handler that receives a bare `Date` has no way to say
 	 * which end moved.
 	 */
-	mode?: "single" | "range";
+	mode?: "single" | "range" | "multiple";
 	/** Selected day, in `"single"` mode. Local midnight. */
 	value?: Reactive<Date | undefined>;
 	defaultValue?: Date;
+	/** Selected days, in `"multiple"` mode. Click order. */
+	values?: Reactive<readonly Date[] | undefined>;
+	defaultValues?: readonly Date[];
+	/**
+	 * Fewest and most days in `"multiple"` mode. react-day-picker calls these
+	 * `min` and `max`; here those two are the first and last day of the
+	 * calendar, as they are for DatePicker. At the most, the other days are
+	 * disabled; at the fewest, a selected day cannot be removed.
+	 */
+	minSelected?: number;
+	maxSelected?: number;
 	/** Selected span, in `"range"` mode. */
 	range?: Reactive<DateRange | undefined>;
 	defaultRange?: DateRange;
@@ -80,8 +162,19 @@ export interface CalendarProps {
 	defaultMonth?: Date;
 	min?: Date;
 	max?: Date;
-	/** Rule out individual days — weekends, holidays, taken slots. */
-	disabled?: (date: Date) => boolean;
+	/**
+	 * Rule out days — weekends, holidays, taken slots — by a matcher or a list
+	 * of them. A plain `(date) => boolean` is still a matcher.
+	 */
+	disabled?: DateMatcher | readonly DateMatcher[];
+	/** How many months sit side by side (stacked on a small screen). Default `1`. */
+	numberOfMonths?: number;
+	/** Draw the days of the neighbouring months in the grid's edges. Default `true`. */
+	showOutsideDays?: boolean;
+	/** A column of week numbers (ISO weeks, counted on each row's Thursday). Default `false`. */
+	showWeekNumber?: boolean;
+	/** Replace parts of the calendar, such as the day's button. */
+	components?: CalendarComponents;
 	/** `0` Sunday, `1` Monday. Defaults to the locale's own first day. */
 	weekStartsOn?: number;
 	/**
@@ -97,6 +190,8 @@ export interface CalendarProps {
 	class?: Reactive<string>;
 	/** `"single"` mode. */
 	onValueChange?: (date: Date) => void;
+	/** `"multiple"` mode. The selection after each click. */
+	onValuesChange?: (dates: Date[]) => void;
 	/** `"range"` mode. Fires on both clicks — `to` is absent after the first. */
 	onRangeChange?: (range: DateRange) => void;
 }
@@ -197,6 +292,71 @@ function localeWeekStart(locale: string | undefined): number {
 	return resolved.getWeekInfo().firstDay % 7;
 }
 
+// ─── matchers (pure) ─────────────────────────────────────────────────
+
+function isDayOfWeek(
+	matcher: object,
+): matcher is { dayOfWeek: number | readonly number[] } {
+	return "dayOfWeek" in matcher;
+}
+
+function isList<T>(value: object): value is readonly T[] {
+	return Array.isArray(value);
+}
+
+/** Whether a matcher, or any of a list of them, picks out a day. */
+export function matchesDate(
+	date: Date,
+	matcher: DateMatcher | readonly DateMatcher[] | undefined,
+): boolean {
+	if (matcher === undefined) return false;
+	if (typeof matcher === "boolean") return matcher;
+	if (typeof matcher === "function") return matcher(date) === true;
+	if (matcher instanceof Date) return isSameDay(matcher, date);
+	if (isList(matcher)) {
+		// A list of matchers; a `Date` among them is a matcher too.
+		return matcher.some((item) => matchesDate(date, item));
+	}
+	if (isDayOfWeek(matcher)) {
+		const days =
+			typeof matcher.dayOfWeek === "number"
+				? [matcher.dayOfWeek]
+				: matcher.dayOfWeek;
+		return days.includes(date.getDay());
+	}
+	if ("from" in matcher || "to" in matcher) {
+		const { from, to } = matcher;
+		if (from !== undefined && to !== undefined) {
+			return date >= startOfDay(from) && date <= startOfDay(to);
+		}
+		if (from !== undefined) return isSameDay(from, date);
+		if (to !== undefined) return isSameDay(to, date);
+		return false;
+	}
+	const before = "before" in matcher ? matcher.before : undefined;
+	const after = "after" in matcher ? matcher.after : undefined;
+	if (before !== undefined && after !== undefined) {
+		// Both: the days strictly between the two.
+		return after < before
+			? date > startOfDay(after) && date < startOfDay(before)
+			: date < startOfDay(before) || date > startOfDay(after);
+	}
+	if (before !== undefined) return date < startOfDay(before);
+	if (after !== undefined) return date > startOfDay(after);
+	return false;
+}
+
+/**
+ * The ISO week number of the week whose Thursday is `thursday`. Counting on
+ * the Thursday is what makes a week belong to the year holding most of it.
+ */
+export function weekNumberOf(thursday: Date): number {
+	const day = startOfDay(thursday);
+	const jan1 = new Date(day.getFullYear(), 0, 1);
+	const index = Math.round((day.getTime() - jan1.getTime()) / 86_400_000);
+	return Math.floor(index / 7) + 1;
+}
+
 // ─── range logic (pure) ──────────────────────────────────────────────
 
 /** Where a day sits within a span. `"single"` is a span of one day. */
@@ -262,9 +422,12 @@ export const Calendar = component<CalendarProps>((props) => {
 	const weekStartsOn = props.weekStartsOn ?? safeWeekStart(locale);
 
 	const isRange = props.mode === "range";
+	const isMultiple = props.mode === "multiple";
+	const count = Math.max(1, Math.floor(props.numberOfMonths ?? 1));
 	const today = startOfDay(new Date());
 	const initial =
 		props.defaultValue ??
+		props.defaultValues?.[0] ??
 		props.defaultRange?.from ??
 		props.defaultMonth ??
 		today;
@@ -279,6 +442,19 @@ export const Calendar = component<CalendarProps>((props) => {
 		initial: props.defaultValue,
 	});
 	const selected = (): Date | undefined => selection.current();
+
+	/** The days held in `"multiple"` mode, in click order. */
+	const multiple = controllable<readonly Date[] | undefined>({
+		value: props.values,
+		initial: props.defaultValues,
+	});
+	const selectedList = (): readonly Date[] => multiple.current() ?? [];
+	const isPicked = (date: Date): boolean =>
+		selectedList().some((day) => isSameDay(day, date));
+	/** At the most days: the others cannot be added. */
+	const atMost = (): boolean =>
+		props.maxSelected !== undefined &&
+		selectedList().length >= props.maxSelected;
 
 	/** The span being built, when the caller does not control it. */
 	const draft = signal<DateRange | undefined>(props.defaultRange);
@@ -339,8 +515,16 @@ export const Calendar = component<CalendarProps>((props) => {
 	function isDisabled(date: Date): boolean {
 		if (props.min !== undefined && date < startOfDay(props.min)) return true;
 		if (props.max !== undefined && date > startOfDay(props.max)) return true;
-		return props.disabled?.(date) === true;
+		return matchesDate(date, props.disabled);
 	}
+
+	const monthIndex = (date: Date): number =>
+		date.getFullYear() * 12 + date.getMonth();
+	/** The first day of the month `offset` months after the first one shown. */
+	const shown = (offset: number): Date => {
+		const first = month();
+		return new Date(first.getFullYear(), first.getMonth() + offset, 1);
+	};
 
 	/**
 	 * Show the month containing `date`, if it is not already showing.
@@ -351,14 +535,15 @@ export const Calendar = component<CalendarProps>((props) => {
 	 * focus that was on it.
 	 */
 	function showMonthOf(date: Date): void {
-		const current = month();
-		if (
-			current.getFullYear() === date.getFullYear() &&
-			current.getMonth() === date.getMonth()
-		) {
-			return;
-		}
-		month(new Date(date.getFullYear(), date.getMonth(), 1));
+		const first = monthIndex(month());
+		const at = monthIndex(date);
+		// Already on screen, in any of the months shown: leave it alone.
+		if (at >= first && at < first + count) return;
+		month(
+			at < first
+				? new Date(date.getFullYear(), date.getMonth(), 1)
+				: new Date(date.getFullYear(), date.getMonth() - (count - 1), 1),
+		);
 	}
 
 	function choose(date: Date): void {
@@ -369,12 +554,33 @@ export const Calendar = component<CalendarProps>((props) => {
 			chooseInRange(date);
 			return;
 		}
+		if (isMultiple) {
+			chooseInMultiple(date);
+			return;
+		}
 		// NAMED DEVIATION — react-day-picker clears the selection when the
 		// selected day is clicked again (unless `required`). Here the day stays:
 		// `onValueChange` hands back a `Date`, DatePicker relies on that type,
 		// and a cleared value would need `Date | undefined` across its callers.
 		selection.set(date);
 		props.onValueChange?.(date);
+	}
+
+	function chooseInMultiple(date: Date): void {
+		const list = selectedList();
+		const picked = list.some((day) => isSameDay(day, date));
+		let next: Date[];
+		if (picked) {
+			if (props.minSelected !== undefined && list.length <= props.minSelected) {
+				return;
+			}
+			next = list.filter((day) => !isSameDay(day, date));
+		} else {
+			if (atMost()) return;
+			next = [...list, date];
+		}
+		multiple.set(next);
+		props.onValuesChange?.(next);
 	}
 
 	function chooseInRange(date: Date): void {
@@ -388,21 +594,18 @@ export const Calendar = component<CalendarProps>((props) => {
 
 	function moveCursor(next: Date): void {
 		cursor(next);
-		// Follow the cursor across a month boundary, otherwise arrowing off the
+		// Follow the cursor out of the months shown, otherwise arrowing off the
 		// end of the grid moves focus to a cell that is not on screen.
-		if (
-			next.getMonth() !== month().getMonth() ||
-			next.getFullYear() !== month().getFullYear()
-		) {
-			month(new Date(next.getFullYear(), next.getMonth(), 1));
-		}
+		showMonthOf(next);
 		focusCursor();
 	}
 
 	function focusCursor(): void {
 		// After the signal write, so the new cell exists and carries tabindex 0.
 		queueMicrotask(() => {
-			const grid = document.getElementById(gridId);
+			const grid = document
+				.getElementById(gridId)
+				?.closest("[data-slot=calendar]");
 			grid
 				?.querySelector<HTMLElement>("[data-cursor]")
 				?.focus({ preventScroll: true });
@@ -464,12 +667,19 @@ export const Calendar = component<CalendarProps>((props) => {
 		(yearDropdown ? new Date(today.getFullYear(), 11, 1) : undefined);
 	// The arrows stop at those months.
 	const atStart = (): boolean => navStart !== undefined && month() <= navStart;
-	const atEnd = (): boolean => navEnd !== undefined && month() >= navEnd;
+	const atEnd = (): boolean =>
+		navEnd !== undefined && shown(count - 1) >= navEnd;
 
-	/** `month`, kept between the first and the last month there is. */
+	/**
+	 * The first month to show, kept so that every month shown lies between the
+	 * first and the last month there is.
+	 */
 	function clampMonth(next: Date): Date {
+		if (navEnd !== undefined) {
+			const last = addMonths(navEnd, -(count - 1));
+			if (next > last) next = last;
+		}
 		if (navStart !== undefined && next < navStart) return navStart;
-		if (navEnd !== undefined && next > navEnd) return navEnd;
 		return next;
 	}
 
@@ -480,11 +690,9 @@ export const Calendar = component<CalendarProps>((props) => {
 	 */
 	const tabStop = (): Date => {
 		const day = cursor();
-		const shown = month();
-		return day.getFullYear() === shown.getFullYear() &&
-			day.getMonth() === shown.getMonth()
-			? day
-			: shown;
+		const first = monthIndex(month());
+		const at = monthIndex(day);
+		return at >= first && at < first + count ? day : month();
 	};
 
 	/**
@@ -527,12 +735,16 @@ export const Calendar = component<CalendarProps>((props) => {
 			>${() => options.find((option) => option.value === current())?.text}${ChevronDownIcon({ class: "size-4" })}</span></span>`;
 	}
 
-	function monthDropdown(): Child {
+	/** The first month to show so that month `offset` shows `target`. */
+	const firstFor = (target: Date, offset: number): Date =>
+		clampMonth(new Date(target.getFullYear(), target.getMonth() - offset, 1));
+
+	function monthDropdown(offset: number): Child {
 		const options = Array.from({ length: 12 }, (_unused, index) => ({
 			value: index,
 			text: monthShort.format(new Date(2024, index, 1)),
 			disabled: (): boolean => {
-				const first = new Date(month().getFullYear(), index, 1);
+				const first = new Date(shown(offset).getFullYear(), index, 1);
 				return (
 					(navStart !== undefined && first < navStart) ||
 					(navEnd !== undefined && first > navEnd)
@@ -542,14 +754,17 @@ export const Calendar = component<CalendarProps>((props) => {
 		return dropdown(
 			props.labels?.monthDropdown ?? "Choose the Month",
 			options,
-			() => month().getMonth(),
-			(index) => month(clampMonth(new Date(month().getFullYear(), index, 1))),
+			() => shown(offset).getMonth(),
+			(index) =>
+				month(
+					firstFor(new Date(shown(offset).getFullYear(), index, 1), offset),
+				),
 		);
 	}
 
-	function yearsDropdown(): Child {
-		const from = (navStart ?? month()).getFullYear();
-		const to = (navEnd ?? month()).getFullYear();
+	function yearsDropdown(offset: number): Child {
+		const from = (navStart ?? shown(offset)).getFullYear();
+		const to = (navEnd ?? shown(offset)).getFullYear();
 		const options = Array.from({ length: to - from + 1 }, (_unused, index) => ({
 			value: from + index,
 			text: yearLabel.format(new Date(from + index, 0, 1)),
@@ -558,30 +773,31 @@ export const Calendar = component<CalendarProps>((props) => {
 		return dropdown(
 			props.labels?.yearDropdown ?? "Choose the Year",
 			options,
-			() => month().getFullYear(),
-			(year) => month(clampMonth(new Date(year, month().getMonth(), 1))),
+			() => shown(offset).getFullYear(),
+			(year) =>
+				month(firstFor(new Date(year, shown(offset).getMonth(), 1), offset)),
 		);
 	}
 
-	/** The month's title: a label, or react-day-picker's dropdowns. */
-	function caption(): Child {
+	/** The title of the month `offset` places after the first: a label, or dropdowns. */
+	function caption(offset: number): Child {
 		const title = html`<span
-			id="${labelId}"
+			id="${labelId}-${offset}"
 			aria-live="polite"
 			class="${layout === "label" ? "font-medium select-none text-sm" : "sr-only"}"
-		>${() => monthLabel.format(month())}</span>`;
+		>${() => monthLabel.format(shown(offset))}</span>`;
 		if (layout === "label") return title;
 		return html`${title}<div
 			data-slot="calendar-dropdowns"
 			class="flex h-(--cell-size) w-full items-center justify-center gap-1.5 text-sm font-medium"
 		>${
 			layout === "dropdown-years"
-				? html`<span>${() => monthShort.format(month())}</span>`
-				: monthDropdown()
+				? html`<span>${() => monthShort.format(shown(offset))}</span>`
+				: monthDropdown(offset)
 		}${
 			layout === "dropdown-months"
-				? html`<span>${() => yearLabel.format(month())}</span>`
-				: yearsDropdown()
+				? html`<span>${() => yearLabel.format(shown(offset))}</span>`
+				: yearsDropdown(offset)
 		}</div>`;
 	}
 
@@ -590,6 +806,48 @@ export const Calendar = component<CalendarProps>((props) => {
 			buttonVariants({ variant: "ghost" }),
 			"size-(--cell-size) p-0 select-none aria-disabled:opacity-50",
 		);
+
+	const weekWord = props.labels?.weekNumber ?? "Week";
+	const showWeeks = props.showWeekNumber === true;
+	const showOutside = props.showOutsideDays !== false;
+	// The Thursday of a row, which gives the row its ISO week.
+	const thursdayAt = (4 - weekStartsOn + 7) % 7;
+
+	function renderMonth(offset: number): Child {
+		return html`<div data-slot="calendar-month" class="flex w-full flex-col gap-4">
+			<div class="flex h-(--cell-size) w-full items-center justify-center px-(--cell-size)">${caption(offset)}</div>
+			<div
+				role="grid"
+				id="${offset === 0 ? gridId : `${gridId}-${offset}`}"
+				aria-labelledby="${labelId}-${offset}"
+				class="w-full border-collapse"
+				@keydown="${onKeyDown}"
+			>
+				<div role="row" class="flex">
+					${
+						showWeeks
+							? html`<div
+								role="columnheader"
+								aria-label="${weekWord}"
+								class="w-(--cell-size) shrink-0"
+							></div>`
+							: null
+					}
+					${weekdays.map(
+						(day) => html`<div
+							role="columnheader"
+							aria-label="${weekdayName.format(day)}"
+							class="flex-1 rounded-(--cell-radius) text-center text-[0.8rem] font-normal text-muted-foreground select-none"
+						>${twoLetters(weekdayLabel.format(day))}</div>`,
+					)}
+				</div>
+				${() =>
+					weeksOf(
+						monthGrid(shown(offset), weekStartsOn, props.fixedWeeks === true),
+					).map((days) => renderWeek(days, offset))}
+			</div>
+		</div>`;
+	}
 
 	return html`<div
 		data-slot="calendar"
@@ -621,35 +879,22 @@ export const Calendar = component<CalendarProps>((props) => {
 					}}"
 				>${ChevronRightIcon({ class: "rtl:rotate-180 size-4" })}</button>
 			</div>
-			<div class="flex w-full flex-col gap-4">
-				<div class="flex h-(--cell-size) w-full items-center justify-center px-(--cell-size)">${caption()}</div>
-				<div
-					role="grid"
-					id="${gridId}"
-					aria-labelledby="${labelId}"
-					class="w-full border-collapse"
-					@keydown="${onKeyDown}"
-				>
-					<div role="row" class="flex">
-						${weekdays.map(
-							(day) => html`<div
-								role="columnheader"
-								aria-label="${weekdayName.format(day)}"
-								class="flex-1 rounded-(--cell-radius) text-center text-[0.8rem] font-normal text-muted-foreground select-none"
-							>${twoLetters(weekdayLabel.format(day))}</div>`,
-						)}
-					</div>
-					${() =>
-						weeksOf(
-							monthGrid(month(), weekStartsOn, props.fixedWeeks === true),
-						).map(renderWeek)}
-				</div>
-			</div>
+			${Array.from({ length: count }, (_unused, offset) => renderMonth(offset))}
 		</div>
 	</div>`;
 
-	function renderWeek(days: Date[]): Child {
-		return html`<div role="row" class="mt-2 flex w-full">${days.map(renderDay)}</div>`;
+	function renderWeek(days: Date[], offset: number): Child {
+		const thursday = days[thursdayAt];
+		const week = thursday === undefined ? undefined : weekNumberOf(thursday);
+		return html`<div role="row" class="mt-2 flex w-full">${
+			showWeeks
+				? html`<div
+					role="rowheader"
+					aria-label="${weekWord} ${week}"
+					class="flex w-(--cell-size) shrink-0 items-center justify-center text-[0.8rem] text-muted-foreground select-none"
+				>${week}</div>`
+				: null
+		}${days.map((date) => renderDay(date, offset))}</div>`;
 	}
 
 	/**
@@ -659,13 +904,25 @@ export const Calendar = component<CalendarProps>((props) => {
 	 * and the range band; the button carries focus and the filled look. The
 	 * band lives on the cell so it runs under the gap between two buttons.
 	 */
-	function renderDay(date: Date): Child {
-		const outside = date.getMonth() !== month().getMonth();
+	function renderDay(date: Date, offset: number): Child {
+		const displayMonth = shown(offset);
+		const outside = date.getMonth() !== displayMonth.getMonth();
+		// An outside day that the neighbouring month on screen already shows, or
+		// that the caller turned off, leaves an empty cell: the same date twice
+		// would be two buttons for one day.
+		const repeated =
+			outside &&
+			((date < displayMonth && offset > 0) ||
+				(date > displayMonth && offset < count - 1));
+		if (outside && (!showOutside || repeated)) {
+			return html`<div role="gridcell" aria-hidden="true" class="aspect-square w-full"></div>`;
+		}
 		const isToday = isSameDay(date, today);
 		const position = (): RangePosition =>
 			isRange ? rangePositionOf(date) : "none";
 		const chosen = (): boolean => {
 			if (isRange) return position() !== "none";
+			if (isMultiple) return isPicked(date);
 			const current = selected();
 			return current !== undefined && isSameDay(current, date);
 		};
@@ -674,8 +931,52 @@ export const Calendar = component<CalendarProps>((props) => {
 			const day = focused();
 			return day !== undefined && isSameDay(day, date);
 		};
-		const disabled = isDisabled(date);
+		const fixedOff = isDisabled(date);
+		// At the most days, the ones not picked are out of reach.
+		const disabled = (): boolean =>
+			fixedOff || (isMultiple && atMost() && !isPicked(date));
 		const flag = (on: boolean): string | undefined => (on ? "true" : undefined);
+
+		const modifiers: DayModifiers = {
+			get selected() {
+				return chosen();
+			},
+			today: isToday,
+			outside,
+			get disabled() {
+				return disabled();
+			},
+			get focused() {
+				return hasFocus();
+			},
+			get range_start() {
+				return position() === "start";
+			},
+			get range_middle() {
+				return position() === "middle";
+			},
+			get range_end() {
+				return position() === "end";
+			},
+		};
+		const buttonProps: CalendarDayButtonProps = {
+			day: { date, displayMonth, outside },
+			modifiers,
+			locale,
+			ariaLabel: fullDate.format(date),
+			tabIndex: () => (onCursor() ? 0 : -1),
+			disabled,
+			onClick: () => choose(date),
+			onFocus: () => focused(date),
+			onBlur: () => {
+				const day = focused();
+				if (day !== undefined && isSameDay(day, date)) focused(undefined);
+			},
+			onPointerEnter: () => {
+				if (isRange && !disabled()) hovered(date);
+			},
+		};
+		const DayButton = props.components?.DayButton ?? CalendarDayButton;
 
 		return html`<div
 			role="gridcell"
@@ -683,7 +984,7 @@ export const Calendar = component<CalendarProps>((props) => {
 			data-selected="${() => flag(chosen())}"
 			data-today="${flag(isToday)}"
 			data-outside="${flag(outside)}"
-			data-disabled="${flag(disabled)}"
+			data-disabled="${() => flag(disabled())}"
 			data-focused="${() => flag(hasFocus())}"
 			class="${() =>
 				cn(
@@ -695,43 +996,62 @@ export const Calendar = component<CalendarProps>((props) => {
 					outside
 						? "text-muted-foreground aria-selected:text-muted-foreground"
 						: "",
-					disabled ? "text-muted-foreground opacity-50" : "",
+					disabled() ? "text-muted-foreground opacity-50" : "",
 				)}"
-		><button
-			type="button"
-			data-slot="calendar-day"
-			data-day="${date.toLocaleDateString(locale)}"
-			data-cursor="${() => (onCursor() ? "" : undefined)}"
-			data-outside="${outside ? "" : undefined}"
-			data-today="${isToday ? "" : undefined}"
-			data-range="${() => {
-				const at = position();
-				return at === "none" ? undefined : at;
-			}}"
-			data-selected-single="${() =>
-				flag(isRange ? position() === "single" : chosen())}"
-			data-range-start="${() => flag(position() === "start")}"
-			data-range-end="${() => flag(position() === "end")}"
-			data-range-middle="${() => flag(position() === "middle")}"
-			aria-label="${fullDate.format(date)}"
-			aria-current="${isToday ? "date" : undefined}"
-			tabindex="${() => (onCursor() ? 0 : -1)}"
-			?disabled="${disabled}"
-			class="${cn(
+		>${DayButton(buttonProps)}</div>`;
+	}
+});
+
+/**
+ * A day's button, as shadcn's `CalendarDayButton`: the ghost icon button that
+ * `Calendar` puts in every cell, drawn from the day's modifiers. Put it in a
+ * replacement `components.DayButton` to add content under the number:
+ *
+ *     DayButton: (props) =>
+ *       CalendarDayButton({ ...props, children: [props.day.date.getDate(), price] })
+ */
+export const CalendarDayButton = component<CalendarDayButtonProps>((props) => {
+	const modifiers = props.modifiers;
+	const flag = (on: boolean): string | undefined => (on ? "true" : undefined);
+	const onCursor = (): boolean => read(props.tabIndex) === 0;
+	return html`<button
+		type="button"
+		data-slot="calendar-day"
+		data-day="${props.day.date.toLocaleDateString(props.locale)}"
+		data-cursor="${() => (onCursor() ? "" : undefined)}"
+		data-outside="${props.day.outside ? "" : undefined}"
+		data-today="${modifiers.today ? "" : undefined}"
+		data-range="${() => {
+			if (modifiers.range_start) return "start";
+			if (modifiers.range_end) return "end";
+			if (modifiers.range_middle) return "middle";
+			return modifiers.selected ? "single" : undefined;
+		}}"
+		data-selected-single="${() =>
+			flag(
+				modifiers.selected &&
+					!modifiers.range_start &&
+					!modifiers.range_end &&
+					!modifiers.range_middle,
+			)}"
+		data-range-start="${() => flag(modifiers.range_start)}"
+		data-range-end="${() => flag(modifiers.range_end)}"
+		data-range-middle="${() => flag(modifiers.range_middle)}"
+		aria-label="${props.ariaLabel}"
+		aria-current="${modifiers.today ? "date" : undefined}"
+		tabindex="${() => read(props.tabIndex) ?? -1}"
+		?disabled="${() => read(props.disabled) === true}"
+		class="${() =>
+			cn(
 				buttonVariants({ variant: "ghost", size: "icon" }),
 				"relative isolate z-10 flex aspect-square size-auto w-full min-w-(--cell-size) flex-col gap-1 border-0 leading-none font-normal group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 group-data-[focused=true]/day:border-ring group-data-[focused=true]/day:ring-[3px] group-data-[focused=true]/day:ring-ring/50 data-[range-end=true]:rounded-(--cell-radius) data-[range-end=true]:rounded-r-(--cell-radius) data-[range-end=true]:bg-primary data-[range-end=true]:text-primary-foreground data-[range-middle=true]:rounded-none data-[range-middle=true]:bg-muted data-[range-middle=true]:text-foreground data-[range-start=true]:rounded-(--cell-radius) data-[range-start=true]:rounded-l-(--cell-radius) data-[range-start=true]:bg-primary data-[range-start=true]:text-primary-foreground data-[selected-single=true]:bg-primary data-[selected-single=true]:text-primary-foreground dark:hover:text-foreground [&>span]:text-xs [&>span]:opacity-70",
+				read(props.class),
 			)}"
-			@click="${() => choose(date)}"
-			@focus="${() => focused(date)}"
-			@blur="${() => {
-				const day = focused();
-				if (day !== undefined && isSameDay(day, date)) focused(undefined);
-			}}"
-			@pointerenter="${() => {
-				if (isRange && !disabled) hovered(date);
-			}}"
-		>${date.getDate()}</button></div>`;
-	}
+		@click="${() => props.onClick?.()}"
+		@focus="${() => props.onFocus?.()}"
+		@blur="${() => props.onBlur?.()}"
+		@pointerenter="${() => props.onPointerEnter?.()}"
+	>${slot(props.children ?? props.day.date.getDate())}</button>`;
 });
 
 /**

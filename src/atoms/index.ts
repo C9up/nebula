@@ -78,7 +78,10 @@ export {
 } from "./Marker.js";
 export {
 	NativeSelect,
-	type NativeSelectOption,
+	NativeSelectOptGroup,
+	type NativeSelectOptGroupProps,
+	NativeSelectOption,
+	type NativeSelectOptionProps,
 	type NativeSelectProps,
 	nativeSelectClasses,
 } from "./NativeSelect.js";
@@ -100,6 +103,10 @@ export {
 export {
 	ScrollArea,
 	type ScrollAreaProps,
+	type ScrollAreaType,
+	ScrollBar,
+	type ScrollBarOrientation,
+	type ScrollBarProps,
 	scrollAreaClasses,
 } from "./ScrollArea.js";
 export { Separator, type SeparatorProps } from "./Separator.js";

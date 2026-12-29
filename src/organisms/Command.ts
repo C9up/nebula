@@ -33,6 +33,7 @@ import {
 	component,
 	createContext,
 	each,
+	effect,
 	html,
 	inject,
 	memo,
@@ -45,6 +46,12 @@ import {
 import type { Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
+import {
+	matchedIndices,
+	prepareScoreText,
+	type ScoreText,
+	scorePrepared,
+} from "../lib/commandScore.js";
 import { CheckIcon, SearchIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
@@ -65,11 +72,9 @@ export interface CommandCandidate {
 }
 
 /**
- * NAMED DEVIATION — cmdk scores items with `command-score`, a fuzzy match, and
- * moves the best ones to the top. This filter keeps a plain substring match on
- * the text and the keywords, and the items keep their order: what matches is
- * predictable, and the list is filtered by hiding items, never by moving the
- * DOM the highlight and the scroll position live in.
+ * The plain substring match on the text and the keywords: what `Command` uses
+ * with `matching="substring"`. By default `Command` scores items with the
+ * fuzzy `commandScore` instead, as cmdk, and sorts the best to the top.
  */
 export function defaultFilter(
 	candidate: CommandCandidate,
@@ -98,6 +103,18 @@ interface CommandSource {
 	matches(): readonly RegisteredItem[];
 	/** Scroll so the option is built and in view. */
 	reveal(value: string): void;
+	/** The id of the element that holds its options. */
+	readonly elementId: string;
+}
+
+/** What sorts together: a group, a lone item or a `CommandItems`. */
+interface Unit {
+	readonly kind: "group" | "item" | "source";
+	/** The id of the element the unit shows as. */
+	readonly id: string;
+	readonly score: number;
+	/** Its items the query keeps, in the order they show. */
+	readonly items: readonly RegisteredItem[];
 }
 
 type Entry =
@@ -126,6 +143,12 @@ interface CommandApi {
 	registerSource(source: CommandSource): () => void;
 	/** Does the query keep this candidate? */
 	accepts(candidate: CommandCandidate): boolean;
+	/** How well the query matches: 0 keeps nothing, the higher the better. */
+	score(candidate: CommandCandidate): number;
+	/** Does the query reorder what it keeps? */
+	sorting(): boolean;
+	/** Mark the letters of this text the query matches. */
+	readonly highlight: boolean;
 	/** This palette's element id for a value. Per instance: ids are page-wide. */
 	itemId(value: string): string;
 	/** Does this item survive the current query? */
@@ -156,8 +179,35 @@ const CommandGroupContext = createContext<CommandGroupApi | undefined>(
 );
 
 export interface CommandProps {
-	/** Replace the built-in substring filter. */
-	filter?: (candidate: CommandCandidate, query: string) => boolean;
+	/**
+	 * Replace the built-in filter. It returns a score, as cmdk's `filter`: 0
+	 * hides the item and the higher the better, the items being sorted by it.
+	 * A boolean keeps or hides the item and leaves the order alone.
+	 * `commandScore` is the built-in scorer.
+	 */
+	filter?: (candidate: CommandCandidate, query: string) => boolean | number;
+	/**
+	 * Filter and sort by the query. Default `true`; `false` leaves the list as
+	 * given, for a palette that filters its own options, as cmdk's
+	 * `shouldFilter`.
+	 */
+	shouldFilter?: boolean;
+	/**
+	 * Move the best matches to the top. Default `true`; `false` filters only.
+	 * Groups sort by their best item.
+	 */
+	shouldSort?: boolean;
+	/**
+	 * How the built-in filter matches. `"fuzzy"` (default) is cmdk's: the
+	 * letters in order, anywhere, scored. `"substring"` keeps the items whose
+	 * text or keywords hold the query, in their order.
+	 */
+	matching?: "fuzzy" | "substring";
+	/**
+	 * Mark the letters the query matched in an item's text (a string child, or
+	 * `CommandItems`' text). The accessible name stays the item's text.
+	 */
+	highlight?: boolean;
 	/**
 	 * The arrows wrap from the last item to the first and back. Default
 	 * `false`, as cmdk's `loop`.
@@ -220,16 +270,18 @@ export const Command = component<CommandProps>((props) => {
 	function changed(): void {
 		if (scheduled) return;
 		scheduled = true;
-		queueMicrotask(() => {
-			scheduled = false;
-			// The highlighted item left: back to "the first match", as cmdk
-			// re-selects the first item when the selected one unmounts.
-			const chosen = explicitActive();
-			if (chosen !== undefined && find(chosen) === undefined) {
-				explicitActive(undefined);
-			}
-			revision(revision() + 1);
-		});
+		queueMicrotask(settle);
+	}
+	function settle(): void {
+		if (!scheduled) return;
+		scheduled = false;
+		// The highlighted item left: back to "the first match", as cmdk
+		// re-selects the first item when the selected one unmounts.
+		const chosen = explicitActive();
+		if (chosen !== undefined && find(chosen) === undefined) {
+			explicitActive(undefined);
+		}
+		revision(revision() + 1);
 	}
 
 	function active(): string | undefined {
@@ -238,18 +290,115 @@ export const Command = component<CommandProps>((props) => {
 		return firstReachable()?.value;
 	}
 
+	/** The built-in scores of the current query: one pass per query. */
+	/** Each candidate's text, lower-cased once rather than once per keystroke. */
+	const readied = new WeakMap<object, ScoreText>();
+	let scored = { query: "", scores: new WeakMap<object, number>() };
+
+	function score(candidate: CommandCandidate): number {
+		const text = query();
+		if (props.shouldFilter === false || text === "") return 1;
+		if (props.filter !== undefined) {
+			const result = props.filter(candidate, text);
+			if (typeof result === "number") return result;
+			return result ? 1 : 0;
+		}
+		if (props.matching === "substring")
+			return defaultFilter(candidate, text) ? 1 : 0;
+		if (scored.query !== text) scored = { query: text, scores: new WeakMap() };
+		const known = scored.scores.get(candidate);
+		if (known !== undefined) return known;
+		const search = text.trim();
+		let prepared = readied.get(candidate);
+		if (prepared === undefined) {
+			prepared = prepareScoreText(candidate.textValue, candidate.keywords);
+			readied.set(candidate, prepared);
+		}
+		const value = search === "" ? 1 : scorePrepared(prepared, search);
+		scored.scores.set(candidate, value);
+		return value;
+	}
+
 	function accepts(candidate: CommandCandidate): boolean {
-		return (props.filter ?? defaultFilter)(candidate, query());
+		return score(candidate) > 0;
+	}
+
+	function sorting(): boolean {
+		return (
+			props.shouldFilter !== false &&
+			props.shouldSort !== false &&
+			query() !== "" &&
+			(props.filter !== undefined || props.matching !== "substring")
+		);
+	}
+
+	/** The items by score, best first, ties in their order. */
+	function byScore(list: readonly RegisteredItem[]): RegisteredItem[] {
+		return list
+			.map((item) => ({ item, score: score(item) }))
+			.sort((a, b) => b.score - a.score)
+			.map((entry) => entry.item);
 	}
 
 	/**
-	 * The items the query keeps, disabled ones included: cmdk shows a disabled
-	 * item that matches, and counts it, so it keeps its group and the empty
-	 * state away. A source's options come from the source, which filters them
-	 * once per query rather than once per call.
+	 * What shows, as units sorted by their best item: a group with its items
+	 * sorted inside, a lone item, a `CommandItems`. Only while sorting.
 	 */
-	function matches(): readonly RegisteredItem[] {
+	const units = memo((): readonly Unit[] => {
 		revision();
+		if (!sorting()) return [];
+		const built: Unit[] = [];
+		const groups = new Map<string, RegisteredItem[]>();
+		for (const entry of entries) {
+			if ("source" in entry) {
+				const list = entry.source.matches();
+				const first = list[0];
+				if (first !== undefined) {
+					built.push({
+						kind: "source",
+						id: entry.source.elementId,
+						score: score(first),
+						items: list,
+					});
+				}
+				continue;
+			}
+			const item = entry.item;
+			if (!accepts(item)) continue;
+			if (item.groupId === undefined) {
+				built.push({
+					kind: "item",
+					id: item.id,
+					score: score(item),
+					items: [item],
+				});
+				continue;
+			}
+			const members = groups.get(item.groupId);
+			if (members !== undefined) {
+				members.push(item);
+				continue;
+			}
+			const created = [item];
+			groups.set(item.groupId, created);
+			// The placeholder takes the group's place; filled below.
+			built.push({ kind: "group", id: item.groupId, score: 0, items: created });
+		}
+		const sorted = built.map((unit) => {
+			if (unit.kind !== "group") return unit;
+			const items = byScore(unit.items);
+			const first = items[0];
+			return first === undefined
+				? unit
+				: { ...unit, items, score: score(first) };
+		});
+		return sorted.sort((a, b) => b.score - a.score);
+	});
+
+	/** Every item the query keeps, in the order they show. */
+	const ordered = memo((): readonly RegisteredItem[] => {
+		revision();
+		if (sorting()) return units().flatMap((unit) => unit.items);
 		const kept: RegisteredItem[] = [];
 		for (const entry of entries) {
 			if ("item" in entry) {
@@ -259,20 +408,78 @@ export const Command = component<CommandProps>((props) => {
 			}
 		}
 		return kept;
+	});
+
+	// The sorted order is shown by the CSS `order` of the elements, so the DOM
+	// the highlight and the scroll position live in is never moved.
+	onMount(() =>
+		effect(() => {
+			const shown = sorting() ? units() : [];
+			const next = new Set<HTMLElement>();
+			const place = (id: string, order: number): HTMLElement | null => {
+				const element = document.getElementById(id);
+				if (element === null) return null;
+				element.style.order = String(order);
+				next.add(element);
+				return element;
+			};
+			// A screen reader counts an option's place from the DOM, which the
+			// sort leaves alone: the place shown is given to it by
+			// aria-posinset, among the options of its group or the lone ones.
+			const ranked = new Set<HTMLElement>();
+			const rank = (
+				element: HTMLElement | null,
+				at: number,
+				size: number,
+			): void => {
+				if (element === null) return;
+				element.setAttribute("aria-posinset", String(at));
+				element.setAttribute("aria-setsize", String(size));
+				ranked.add(element);
+			};
+			const lone = shown.filter((unit) => unit.kind === "item").length;
+			let loneAt = 0;
+			shown.forEach((unit, index) => {
+				const element = place(unit.id, index + 1);
+				if (unit.kind === "item") {
+					loneAt += 1;
+					rank(element, loneAt, lone);
+				}
+				if (unit.kind === "group") {
+					unit.items.forEach((item, at) => {
+						rank(place(item.id, at + 1), at + 1, unit.items.length);
+					});
+				}
+			});
+			for (const element of placed) {
+				if (!next.has(element)) element.style.order = "";
+			}
+			for (const element of rankedBefore) {
+				if (!ranked.has(element)) {
+					element.removeAttribute("aria-posinset");
+					element.removeAttribute("aria-setsize");
+				}
+			}
+			placed = next;
+			rankedBefore = ranked;
+		}),
+	);
+	let placed = new Set<HTMLElement>();
+	let rankedBefore = new Set<HTMLElement>();
+
+	/**
+	 * The items the query keeps, disabled ones included: cmdk shows a disabled
+	 * item that matches, and counts it, so it keeps its group and the empty
+	 * state away. A source's options come from the source, which filters them
+	 * once per query rather than once per call.
+	 */
+	function matches(): readonly RegisteredItem[] {
+		return ordered();
 	}
 
 	/** The first match the highlight can land on, without listing them all. */
 	function firstReachable(): RegisteredItem | undefined {
-		revision();
-		for (const entry of entries) {
-			if ("item" in entry) {
-				if (!entry.item.disabled && accepts(entry.item)) return entry.item;
-			} else {
-				const found = entry.source.matches().find((item) => !item.disabled);
-				if (found !== undefined) return found;
-			}
-		}
-		return undefined;
+		return ordered().find((item) => !item.disabled);
 	}
 
 	/** Any item with this value, matching or not. */
@@ -331,16 +538,7 @@ export const Command = component<CommandProps>((props) => {
 	}
 
 	function firstMatch(): RegisteredItem | undefined {
-		revision();
-		for (const entry of entries) {
-			if ("item" in entry) {
-				if (accepts(entry.item)) return entry.item;
-			} else {
-				const found = entry.source.matches()[0];
-				if (found !== undefined) return found;
-			}
-		}
-		return undefined;
+		return ordered()[0];
 	}
 
 	provide<CommandApi>(CommandContext, {
@@ -380,6 +578,9 @@ export const Command = component<CommandProps>((props) => {
 			};
 		},
 		accepts,
+		score,
+		sorting,
+		highlight: props.highlight === true,
 		// The parts' own bindings read only the items written as parts: a
 		// mounted item asking about itself does not walk a long list.
 		isVisible(value) {
@@ -393,6 +594,9 @@ export const Command = component<CommandProps>((props) => {
 		hasMatches: () => firstMatch() !== undefined,
 		run,
 		onInput(event) {
+			// The memoized lists wait a microtask for items that just mounted:
+			// a key pressed before then must see them.
+			settle();
 			const target = event.target;
 			if (!(target instanceof HTMLInputElement)) return;
 			query(target.value);
@@ -407,6 +611,7 @@ export const Command = component<CommandProps>((props) => {
 		onKeyDown(event) {
 			// A key that is composing a character (an IME) is not a command.
 			if (event.isComposing || event.keyCode === 229) return;
+			settle();
 			if (event.key === "ArrowDown") {
 				event.preventDefault();
 				move(1);
@@ -496,6 +701,9 @@ export interface CommandListProps {
 	class?: Reactive<string>;
 }
 
+/** What a container needs for its children to be placed by `order`. */
+const sortedClasses = "grid grid-cols-[minmax(0,1fr)]";
+
 export const CommandList = component<CommandListProps>((props) => {
 	const command = inject(CommandContext);
 	return html`<div
@@ -506,6 +714,9 @@ export const CommandList = component<CommandListProps>((props) => {
 		class="${() =>
 			cn(
 				"no-scrollbar max-h-72 scroll-py-1 overflow-x-hidden overflow-y-auto outline-none",
+				// A grid, not a flex column, while sorted: the sorted order is the
+				// children's CSS `order`, and a grid never shrinks them.
+				command.sorting() && sortedClasses,
 				read(props.class),
 			)}"
 	>${props.children?.()}</div>`;
@@ -540,10 +751,12 @@ export const CommandGroup = component<CommandGroupProps>((props) => {
 	const rows = props.children?.();
 	return html`<div
 		data-slot="command-group"
+		id="${groupId}"
 		role="group"
 		?hidden="${() => !command.groupHasMatches(groupId)}"
 		class="${() =>
 			cn(
+				command.sorting() && sortedClasses,
 				"overflow-hidden p-1 text-foreground **:[[cmdk-group-heading]]:px-2 **:[[cmdk-group-heading]]:py-1.5 **:[[cmdk-group-heading]]:text-xs **:[[cmdk-group-heading]]:font-medium **:[[cmdk-group-heading]]:text-muted-foreground",
 				read(props.class),
 			)}"
@@ -593,6 +806,10 @@ export const CommandItem = component<CommandItemProps>((props) => {
 	onUnmount(() => registration.unregister());
 
 	const chosen = (): boolean => command.active() === props.value;
+	const content =
+		command.highlight && typeof children === "string"
+			? () => highlighted(children, command.query())
+			: slot(children);
 	// `in-data-[slot=command-dialog]:rounded-lg!` is nova's
 	// `in-data-[slot=dialog-content]` rule for nebula's palette, whose panel
 	// keeps its own `command-dialog` slot.
@@ -612,7 +829,7 @@ export const CommandItem = component<CommandItemProps>((props) => {
 		@pointermove="${() => {
 			if (command.active() !== props.value) command.setActive(props.value);
 		}}"
-	>${slot(children)}${checkMark()}</div>`;
+	>${content}${checkMark()}</div>`;
 });
 
 /**
@@ -625,6 +842,29 @@ const itemClasses =
 	"group/command-item relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-lg! in-data-[slot=command-dialog]:rounded-lg! data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-muted data-selected:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-foreground";
 
 const headingClasses = "px-2 py-1.5 text-xs font-medium text-muted-foreground";
+
+/**
+ * The text with the letters the query matched in a span of their own. One
+ * wrapper holds the runs, so the item's flex gap never falls between them and
+ * the accessible name stays the text.
+ */
+function highlighted(text: string, search: string): string | TemplateResult {
+	const at = matchedIndices(text, search);
+	if (at.length === 0) return text;
+	const hit = new Set(at);
+	const runs: { text: string; hit: boolean }[] = [];
+	for (let index = 0; index < text.length; index++) {
+		const on = hit.has(index);
+		const last = runs.at(-1);
+		if (last !== undefined && last.hit === on) last.text += text.charAt(index);
+		else runs.push({ text: text.charAt(index), hit: on });
+	}
+	return html`<span data-slot="command-highlight">${runs.map((run) =>
+		run.hit
+			? html`<span data-slot="command-match" class="font-semibold text-foreground underline decoration-1 underline-offset-2">${run.text}</span>`
+			: run.text,
+	)}</span>`;
+}
 
 function checkMark(): TemplateResult {
 	return CheckIcon({
@@ -742,6 +982,7 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 	// lists below only when called.
 	let list: VirtualList | undefined;
 	const source: CommandSource = {
+		elementId: containerId,
 		matches: () => keptItems(),
 		reveal(value) {
 			const index = rows().findIndex(
@@ -772,9 +1013,29 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 			};
 		}),
 	);
-	const kept = memo((): readonly OptionRow<T>[] =>
-		options().filter((option) => command.accepts(option.item)),
-	);
+	const kept = memo((): readonly OptionRow<T>[] => {
+		const scored: { option: OptionRow<T>; score: number }[] = [];
+		for (const option of options()) {
+			const score = command.score(option.item);
+			if (score > 0) scored.push({ option, score });
+		}
+		if (!command.sorting()) return scored.map((entry) => entry.option);
+		// Best first; a group sits where its best option does, its options
+		// together, and an option with no group stands alone.
+		const buckets = new Map<string, typeof scored>();
+		scored.forEach((entry, index) => {
+			const group = props.group?.(entry.option.data);
+			const key = group === undefined ? `option:${index}` : `group:${group}`;
+			const bucket = buckets.get(key);
+			if (bucket === undefined) buckets.set(key, [entry]);
+			else bucket.push(entry);
+		});
+		return [...buckets.values()]
+			.map((bucket) => bucket.sort((a, b) => b.score - a.score))
+			.sort((a, b) => (b[0]?.score ?? 0) - (a[0]?.score ?? 0))
+			.flat()
+			.map((entry) => entry.option);
+	});
 	const keptItems = memo(() => kept().map((option) => option.item));
 
 	/** The headings and the options kept, in the order they show. */
@@ -877,7 +1138,12 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 			@pointermove="${() => {
 				if (command.active() !== item().value) command.setActive(item().value);
 			}}"
-		>${() => (props.render === undefined ? item().textValue : slot(props.render(option().data))())}${checkMark()}</div>`;
+		>${() =>
+			props.render === undefined
+				? command.highlight
+					? highlighted(item().textValue, command.query())
+					: item().textValue
+				: slot(props.render(option().data))()}${checkMark()}</div>`;
 	}
 
 	/**

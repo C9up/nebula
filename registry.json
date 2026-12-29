@@ -341,12 +341,60 @@
       "title": "Chart",
       "layer": "organisms",
       "files": [
+        "lib/chart-math.ts",
         "lib/cn.ts",
         "lib/id.ts",
         "lib/props.ts",
         "organisms/Chart.ts"
       ],
+      "dependencies": [
+        "chart-horizontal",
+        "chart-parts"
+      ]
+    },
+    {
+      "name": "chart-horizontal",
+      "title": "ChartHorizontal",
+      "layer": "organisms",
+      "files": [
+        "lib/chart-math.ts",
+        "lib/cn.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/ChartHorizontal.ts"
+      ],
+      "dependencies": [
+        "chart-parts"
+      ]
+    },
+    {
+      "name": "chart-parts",
+      "title": "ChartParts",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/ChartParts.ts"
+      ],
       "dependencies": []
+    },
+    {
+      "name": "chart-polar",
+      "title": "ChartPolar",
+      "layer": "organisms",
+      "files": [
+        "lib/chart-math.ts",
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/ChartPolar.ts"
+      ],
+      "dependencies": [
+        "chart-parts"
+      ]
     },
     {
       "name": "chat",
@@ -484,6 +532,7 @@
       "files": [
         "lib/children.ts",
         "lib/cn.ts",
+        "lib/commandScore.ts",
         "lib/icons.ts",
         "lib/id.ts",
         "lib/props.ts",
@@ -651,11 +700,13 @@
         "primitives/virtualList.ts"
       ],
       "dependencies": [
+        "badge",
         "button",
         "checkbox",
         "dropdown-menu",
         "input",
         "pagination",
+        "popover",
         "table"
       ]
     },
@@ -809,6 +860,7 @@
       "files": [
         "lib/children.ts",
         "lib/cn.ts",
+        "lib/drawerSnap.ts",
         "lib/id.ts",
         "lib/motion.ts",
         "lib/props.ts",
@@ -1364,6 +1416,7 @@
       "layer": "atoms",
       "files": [
         "atoms/NativeSelect.ts",
+        "lib/children.ts",
         "lib/cn.ts",
         "lib/props.ts"
       ],
@@ -1621,7 +1674,6 @@
       ],
       "dependencies": [
         "button",
-        "input",
         "progress",
         "textarea"
       ]
@@ -1733,6 +1785,7 @@
         "atoms/ScrollArea.ts",
         "lib/children.ts",
         "lib/cn.ts",
+        "lib/id.ts",
         "lib/props.ts"
       ],
       "dependencies": []
@@ -2128,6 +2181,8 @@
         "lib/id.ts",
         "lib/props.ts",
         "organisms/Toast.ts",
+        "primitives/direction.ts",
+        "primitives/floating.ts",
         "primitives/portal.ts"
       ],
       "dependencies": [

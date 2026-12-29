@@ -288,6 +288,48 @@ describe("Command", () => {
 		view.dispose();
 	});
 
+	it("gives a sorted item its shown place for a screen reader", async () => {
+		const view = mount(
+			Command({
+				children: () =>
+					html`${CommandInput({})}${CommandList({
+						children: () =>
+							html`${["Open folder", "Open", "Quit"].map((label) =>
+								CommandItem({ value: label, children: label }),
+							)}`,
+					})}`,
+			}),
+		);
+		const input = document.querySelector<HTMLInputElement>(
+			"[data-slot='command-input']",
+		);
+		if (input === null) throw new Error("no input");
+		input.value = "open";
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		await Promise.resolve();
+		const shown = [
+			...document.querySelectorAll<HTMLElement>("[data-slot='command-item']"),
+		]
+			.filter((item) => item.style.order !== "")
+			.sort((a, b) => Number(a.style.order) - Number(b.style.order));
+		expect(shown.map((item) => item.textContent)).toEqual([
+			"Open",
+			"Open folder",
+		]);
+		expect(shown.map((item) => item.getAttribute("aria-posinset"))).toEqual([
+			"1",
+			"2",
+		]);
+		expect(shown[0]?.getAttribute("aria-setsize")).toBe("2");
+		input.value = "";
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		await Promise.resolve();
+		expect(
+			document.querySelector("[data-slot='command-item'][aria-posinset]"),
+		).toBeNull();
+		view.dispose();
+	});
+
 	it("keeps focus in the search field while arrowing", () => {
 		const view = mount(palette());
 		const input = document.querySelector<HTMLInputElement>(

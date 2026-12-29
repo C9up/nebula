@@ -30,15 +30,19 @@ export interface TableRootProps extends StyledProps {
 	 * included, when only some of them are in the DOM.
 	 */
 	"aria-rowcount"?: Reactive<number | undefined>;
+	/** Reflected as `aria-busy="true"` while it is `true`: rows being loaded. */
+	"aria-busy"?: Reactive<boolean | undefined>;
 }
 
 export interface TableCellProps extends StyledProps {
 	colspan?: number;
 	rowspan?: number;
-	/** `col` for a column header, `row` for a row header. */
-	scope?: "col" | "row";
+	/** `col` for a column header, `row` for a row header, `colgroup` for a header over several columns. */
+	scope?: "col" | "row" | "colgroup" | "rowgroup";
 	/** Reflected as `aria-sort` — set it on the column currently sorted. */
 	sort?: Reactive<"ascending" | "descending" | "none" | undefined>;
+	/** Names the column the cell belongs to, for script that lays columns out. */
+	"data-column"?: Reactive<string | undefined>;
 	onClick?: (event: MouseEvent) => void;
 }
 
@@ -51,6 +55,7 @@ export const Table = component<TableRootProps>((props) => {
 			id="${props.id}"
 			data-slot="table"
 			aria-rowcount="${() => read(props["aria-rowcount"])}"
+			aria-busy="${() => (read(props["aria-busy"]) === true ? "true" : undefined)}"
 			class="${() => cn("w-full caption-bottom text-sm", read(props.class))}"
 		>${slot(props.children)}</table>
 	</div>`;
@@ -109,6 +114,7 @@ export const TableHead = component<TableCellProps>((props) => {
 		colspan="${props.colspan}"
 		rowspan="${props.rowspan}"
 		aria-sort="${() => read(props.sort)}"
+		data-column="${() => read(props["data-column"])}"
 		class="${() =>
 			cn(
 				"h-10 px-2 text-left align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0",
@@ -123,6 +129,7 @@ export const TableCell = component<TableCellProps>((props) => {
 		data-slot="table-cell"
 		colspan="${props.colspan}"
 		rowspan="${props.rowspan}"
+		data-column="${() => read(props["data-column"])}"
 		class="${() =>
 			cn(
 				"p-2 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0",

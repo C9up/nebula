@@ -44,9 +44,9 @@
  * - **`toast.promise` returns `{ id, unwrap }`**, not the id with `unwrap`
  *   grafted on: a number or a string cannot carry a method without being
  *   boxed into something that is no longer equal to the id.
- * - **No swipe to dismiss, no `getHistory`, no focus hand-back on blur.**
- *   The close button, the timer and `Alt+T` remain; an app that needs a swipe
- *   gesture has the `data-*` attributes sonner's own CSS reads.
+ * - **No focus hand-back on blur.** Swipe to dismiss, `toast.getHistory()`
+ *   and `toast.getToasts()` are sonner's. A swipe has a keyboard equivalent
+ *   sonner does not offer: Escape or Delete on a focused toast dismisses it.
  * - `action` and `cancel` take `{ label, onClick }` only, not an arbitrary
  *   element; `toast.custom` is the way to render something of your own.
  */
@@ -99,6 +99,9 @@ export type Position =
 
 /** A number when `toast` minted it, the caller's own when one was given. */
 export type ToastId = number | string;
+
+/** The edges a toast may be swiped towards. */
+export type SwipeDirection = "top" | "right" | "bottom" | "left";
 
 export interface Action {
 	label: Child;
@@ -214,6 +217,12 @@ const TOAST_LIFETIME = 4000;
 const TOAST_WIDTH = 356;
 const GAP = 14;
 const TIME_BEFORE_UNMOUNT = 200;
+/** Distance in pixels past which a released swipe dismisses. */
+const SWIPE_THRESHOLD = 45;
+/** Pixels per millisecond past which a released swipe dismisses. */
+const SWIPE_VELOCITY = 0.11;
+/** Toasts `toast.getHistory()` keeps once dismissed. */
+const MAX_HISTORY_SIZE = 100;
 /** How long an announcement stays in its live region once read. */
 const ANNOUNCEMENT_LIFETIME = 7000;
 
@@ -230,6 +239,24 @@ type ToastInput = Omit<ToastT, "id"> & { id?: ToastId };
 const records = signal<readonly ToastRecord[]>([]);
 let counter = 1;
 let serials = 0;
+
+/** Every toast raised, in order, as sonner's `getHistory` lists them. */
+let history: ToastT[] = [];
+const dismissedIds = new Set<ToastId>();
+
+/** Keeps the history bounded without dropping a toast still on screen. */
+function trimHistory(): void {
+	let surplus = history.length - MAX_HISTORY_SIZE;
+	if (surplus <= 0) return;
+	history = history.filter((entry) => {
+		if (surplus > 0 && dismissedIds.has(entry.id)) {
+			dismissedIds.delete(entry.id);
+			surplus -= 1;
+			return false;
+		}
+		return true;
+	});
+}
 
 function idFor(data: { id?: ToastId }): ToastId {
 	if (typeof data.id === "number") return data.id;
@@ -260,6 +287,9 @@ function create(data: ToastInput): ToastId {
 				entry === existing ? { ...entry, ...data, id } : entry,
 			),
 		);
+		history = history.map((entry) =>
+			entry.id === id ? { ...entry, ...data, id } : entry,
+		);
 		return id;
 	}
 	// One still leaving under the same id is gone: this is a new toast, not
@@ -267,6 +297,9 @@ function create(data: ToastInput): ToastId {
 	serials += 1;
 	const fresh: ToastRecord = { ...data, id, serial: serials, removing: false };
 	records([fresh, ...list.filter((entry) => entry.id !== id)]);
+	dismissedIds.delete(id);
+	history = [...history.filter((entry) => entry.id !== id), { ...data, id }];
+	trimHistory();
 	return id;
 }
 
@@ -296,6 +329,7 @@ function notify(
 function remove(id: ToastId, reason: "dismiss" | "autoClose" | "silent"): void {
 	const target = records().find((entry) => entry.id === id && !entry.removing);
 	if (target === undefined) return;
+	dismissedIds.add(id);
 	records(
 		records().map((entry) =>
 			entry === target ? { ...entry, removing: true } : entry,
@@ -493,6 +527,13 @@ export const toast = Object.assign(typed(undefined), {
 	getToasts(): ToastT[] {
 		return records().filter((entry) => !entry.removing);
 	},
+	/**
+	 * Every toast raised, dismissed ones included, oldest first, as sonner's
+	 * `getHistory`. Keeps the last 100 once dismissed.
+	 */
+	getHistory(): ToastT[] {
+		return [...history];
+	},
 });
 
 // ─── Toaster ─────────────────────────────────────────────────────────
@@ -533,6 +574,12 @@ export interface ToasterProps {
 	/** `KeyboardEvent` keys and codes that reach the region. Default Alt+T. */
 	hotkey?: string[];
 	richColors?: boolean;
+	/**
+	 * The edges a toast can be swiped towards to dismiss it. Default: the
+	 * edges of its corner, so `bottom-right` takes `["bottom", "right"]` and
+	 * `top-center` takes `["top"]`. An empty list turns swiping off.
+	 */
+	swipeDirections?: SwipeDirection[];
 	/** Keep the stack fanned out instead of piled up. */
 	expand?: boolean;
 	/** Milliseconds on screen. Default 4000. */
@@ -661,7 +708,7 @@ const CLOSE_HOVER: Themed = {
 };
 
 const TOAST_LAYOUT =
-	"absolute box-border outline-none touch-none [overflow-wrap:anywhere] transition-[transform,opacity,height,box-shadow] duration-400 motion-reduce:transition-none";
+	"absolute box-border outline-none touch-none [overflow-wrap:anywhere] transition-[transform,opacity,height,box-shadow] duration-400 data-[swiping=true]:transition-none motion-reduce:transition-none";
 
 /**
  * sonner's styled toast, with shadcn's colours in place of its own. nova
@@ -706,6 +753,7 @@ interface ToasterState {
 	readonly closeButton: boolean | undefined;
 	readonly richColors: boolean;
 	readonly invert: boolean;
+	readonly swipeDirections: readonly SwipeDirection[] | undefined;
 	readonly theme: ThemeMode;
 	readonly icons: ToastIcons | undefined;
 	readonly options: ToastOptions;
@@ -788,6 +836,7 @@ export const Toaster = component<ToasterProps>((props) => {
 		closeButton: props.toastOptions?.closeButton ?? props.closeButton,
 		richColors: props.richColors ?? false,
 		invert: props.invert ?? false,
+		swipeDirections: props.swipeDirections,
 		theme: props.theme ?? "system",
 		icons: props.icons,
 		options: props.toastOptions ?? {},
@@ -943,6 +992,7 @@ export const Toaster = component<ToasterProps>((props) => {
 				interacting(true);
 			}}"
 			@pointerup="${() => interacting(false)}"
+			@pointercancel="${() => interacting(false)}"
 		>${each(
 			toasts,
 			(entry) => entry.serial,
@@ -988,12 +1038,28 @@ interface ToastRowProps {
 const ToastRow = component<ToastRowProps>((props) => {
 	const { state } = props;
 	const rowId = uid("sonner-toast");
+	const swipeAmount = signal({ x: 0, y: 0 });
+	const swiping = signal(false);
+	/** The way a released swipe sent it out; its exit follows that way. */
+	const swipeOut = signal<SwipeDirection | null>(null);
+	let swipeOrigin: { x: number; y: number } | null = null;
+	let swipeAxis: "x" | "y" | null = null;
+	let swipeStart = 0;
 	const mounted = signal(false);
 	const initialHeight = signal(0);
 	/** Where it stood when it was dismissed, so its exit starts from there. */
 	let offsetBeforeRemove = 0;
 
 	const { x, y } = axesOf(props.corner);
+	const swipeDirections = (): readonly SwipeDirection[] =>
+		state.swipeDirections ??
+		[y, x].filter(
+			(side): side is SwipeDirection =>
+				side === "top" ||
+				side === "bottom" ||
+				side === "left" ||
+				side === "right",
+		);
 	const lift = y === "top" ? 1 : -1;
 	const record = props.entry;
 	const isFront = (): boolean => props.index() === 0;
@@ -1054,7 +1120,13 @@ const ToastRow = component<ToastRowProps>((props) => {
 		let height: string | undefined;
 		if (record().removing) {
 			opacity = 0;
-			if (isFront()) transform = `translateY(${lift * -100}%)`;
+			const out = swipeOut();
+			const moved = swipeAmount();
+			if (out === "left" || out === "right")
+				transform = `translateX(calc(${moved.x}px ${out === "left" ? "-" : "+"} 100%))`;
+			else if (out === "top" || out === "bottom")
+				transform = `translateY(calc(${moved.y}px ${out === "top" ? "-" : "+"} 100%))`;
+			else if (isFront()) transform = `translateY(${lift * -100}%)`;
 			else if (isExpanded())
 				transform = `translateY(calc(${lift * offsetBeforeRemove}px + ${lift * -100}%))`;
 			else {
@@ -1078,6 +1150,9 @@ const ToastRow = component<ToastRowProps>((props) => {
 			opacity = 0;
 			rules.push("pointer-events:none");
 		}
+		const dragged = swipeAmount();
+		if (!record().removing && (dragged.x !== 0 || dragged.y !== 0))
+			transform = `translate(${dragged.x}px, ${dragged.y}px) ${transform}`;
 		rules.push(`transform:${transform}`, `opacity:${opacity}`);
 		if (height !== undefined) rules.push(`height:${height}`);
 		return rules.join(";");
@@ -1111,6 +1186,112 @@ const ToastRow = component<ToastRowProps>((props) => {
 			.map((part) => part.trim())
 			.filter((part) => part !== "")
 			.join(". ");
+	}
+
+	/** Movement against the allowed edges is held back, not refused. */
+	function dampen(delta: number): number {
+		const damped = delta / (1.5 + Math.abs(delta) / 20);
+		return Math.abs(damped) < Math.abs(delta) ? damped : delta;
+	}
+
+	function endSwipe(event: PointerEvent): void {
+		swipeOrigin = null;
+		swipeAxis = null;
+		swiping(false);
+		const node = element();
+		if (node?.hasPointerCapture(event.pointerId) === true)
+			node.releasePointerCapture(event.pointerId);
+	}
+
+	function swipeDown(event: PointerEvent): void {
+		if (event.button !== 0 || !dismissible() || record().removing) return;
+		const target = event.target;
+		if (
+			target instanceof Element &&
+			target.closest("button, a, input, select, textarea") !== null
+		)
+			return;
+		swipeOrigin = { x: event.clientX, y: event.clientY };
+		swipeAxis = null;
+		swipeStart = performance.now();
+	}
+
+	function swipeMove(event: PointerEvent): void {
+		if (swipeOrigin === null || !dismissible()) return;
+		if ((window.getSelection()?.toString().length ?? 0) > 0) return;
+		const dx = event.clientX - swipeOrigin.x;
+		const dy = event.clientY - swipeOrigin.y;
+		if (swipeAxis === null) {
+			if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) return;
+			swipeAxis = Math.abs(dx) > Math.abs(dy) ? "x" : "y";
+			// Captured only once it is a swipe, so a plain click keeps its target.
+			try {
+				element()?.setPointerCapture(event.pointerId);
+			} catch {
+				// The pointer is already gone.
+			}
+			swiping(true);
+		}
+		const allowed = swipeDirections();
+		const next = { x: 0, y: 0 };
+		if (swipeAxis === "y") {
+			if (allowed.includes("top") || allowed.includes("bottom")) {
+				const towards =
+					(allowed.includes("top") && dy < 0) ||
+					(allowed.includes("bottom") && dy > 0);
+				next.y = towards ? dy : dampen(dy);
+			}
+		} else if (allowed.includes("left") || allowed.includes("right")) {
+			const towards =
+				(allowed.includes("left") && dx < 0) ||
+				(allowed.includes("right") && dx > 0);
+			next.x = towards ? dx : dampen(dx);
+		}
+		swipeAmount(next);
+	}
+
+	function swipeUp(event: PointerEvent): void {
+		const axis = swipeAxis;
+		if (swipeOrigin === null || axis === null) {
+			swipeOrigin = null;
+			return;
+		}
+		const moved = swipeAmount();
+		const amount = axis === "x" ? moved.x : moved.y;
+		const elapsed = Math.max(performance.now() - swipeStart, 1);
+		const side: SwipeDirection =
+			axis === "x"
+				? moved.x > 0
+					? "right"
+					: "left"
+				: moved.y > 0
+					? "bottom"
+					: "top";
+		const quick = Math.abs(amount) / elapsed > SWIPE_VELOCITY;
+		endSwipe(event);
+		if (
+			swipeDirections().includes(side) &&
+			(Math.abs(amount) >= SWIPE_THRESHOLD || quick)
+		) {
+			swipeOut(side);
+			remove(record().id, "dismiss");
+			return;
+		}
+		swipeAmount({ x: 0, y: 0 });
+	}
+
+	function swipeCancel(event: PointerEvent): void {
+		if (swipeOrigin === null) return;
+		endSwipe(event);
+		swipeAmount({ x: 0, y: 0 });
+	}
+
+	/** The keyboard's swipe: Escape or Delete on a focused toast dismisses it. */
+	function keyDown(event: KeyboardEvent): void {
+		if (event.key !== "Escape" && event.key !== "Delete") return;
+		if (!dismissible() || record().removing) return;
+		event.preventDefault();
+		remove(record().id, "dismiss");
 	}
 
 	onMount(() => {
@@ -1350,6 +1531,15 @@ const ToastRow = component<ToastRowProps>((props) => {
 		data-index="${() => String(props.index())}"
 		data-front="${() => String(isFront())}"
 		data-dismissible="${() => String(dismissible())}"
+		data-swiping="${() => String(swiping())}"
+		data-swiped="${() => String(swipeAmount().x !== 0 || swipeAmount().y !== 0)}"
+		data-swipe-out="${() => String(swipeOut() !== null)}"
+		data-swipe-direction="${() => swipeOut() ?? undefined}"
+		@pointerdown="${swipeDown}"
+		@pointermove="${swipeMove}"
+		@pointerup="${swipeUp}"
+		@pointercancel="${swipeCancel}"
+		@keydown="${keyDown}"
 		data-invert="${() => String(inverted())}"
 		data-expanded="${() => String(isExpanded())}"
 		data-testid="${() => record().testId}"

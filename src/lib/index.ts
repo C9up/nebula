@@ -36,6 +36,13 @@ export {
 	sameColor,
 } from "./color.js";
 export {
+	commandScore,
+	matchedIndices,
+	prepareScoreText,
+	type ScoreText,
+	scorePrepared,
+} from "./commandScore.js";
+export {
 	type CommitEdge,
 	type CommitNode,
 	type CommitRow,
@@ -70,6 +77,7 @@ export {
 	parseUnifiedDiff,
 	splitLines,
 } from "./diff.js";
+export type { SnapPoint } from "./drawerSnap.js";
 export { byId, resetIds, uid } from "./id.js";
 export {
 	allSizes,

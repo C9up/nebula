@@ -5,3 +5,6 @@ coverage/
 .DS_Store
 # Workstream: the maintainer's local tracking, never published
 .workstream/
+# Vitest browser mode: screenshots of failed tests
+__screenshots__/
+.vitest-attachments/

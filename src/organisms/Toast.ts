@@ -55,9 +55,17 @@
  *   user's pages.
  * - **`actionProps` is `{ children, onClick, class, disabled, label }`**, not
  *   every prop of a React button. `class` where React says `className`.
- * - **No anchored toasts.** `positionerProps`, `ToastPositioner` and
- *   `ToastArrow` are not ported: shadcn's file does not use them.
- * - **`data` is `unknown`**: narrow it where you read it.
+ * - **Anchored toasts** (`positionerProps`, `ToastPositioner`) are Base UI's,
+ *   placed with nebula's popover positioning (flip, shift, follows the
+ *   anchor on scroll and resize). shadcn's file does not use them, Sonner has
+ *   no equivalent. `anchor` also takes a function; `ToastArrow`, `sticky`,
+ *   `collisionBoundary`, `collisionAvoidance` and `positionMethod` are not
+ *   ported (a toast is always `fixed`, kept `collisionPadding` from the
+ *   viewport). A toast with `positionerProps` is not part of the stack: give
+ *   it a manager of its own, as Base UI asks.
+ * - **`data` is typed by the manager**: `createToastManager<Data>()` types
+ *   `data` of `add`, `update` and `promise`. Without a type argument it is
+ *   `any`, as in Base UI, so existing code keeps compiling.
  * - **The props of a provider are read once**, at setup.
  * - **`Toaster` takes `label` and `closeLabel`**, the region's and the close
  *   button's accessible names, so they can be translated. shadcn's list is
@@ -96,6 +104,12 @@ import {
 } from "../lib/icons.js";
 import { byId, uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
+import {
+	type Align,
+	autoPosition,
+	type Placement,
+	type Side,
+} from "../primitives/floating.js";
 import { portalOnMount } from "../primitives/portal.js";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -115,8 +129,36 @@ export interface ToastActionOptions {
 	label?: string;
 }
 
-/** A toast as the provider holds it. */
-export interface ToastObject {
+/** Base UI's default for a manager with no type argument: `data` is not checked. */
+// biome-ignore lint/suspicious/noExplicitAny: that is the point
+export type UntypedData = any;
+
+/** The element an anchored toast sits next to. A function is read on mount. */
+export type ToastAnchor = Element | null | (() => Element | null);
+
+export type ToastPositionerSide = Side | "inline-start" | "inline-end";
+
+/** Where an anchored toast goes, as Base UI's `positionerProps`. */
+export interface ToastManagerPositionerProps {
+	/** The element to sit next to. Without one the toast sits at the bottom centre. */
+	anchor?: ToastAnchor;
+	/** Preferred side; it flips when it does not fit. Default `top`. */
+	side?: ToastPositionerSide;
+	/** Default `center`. */
+	align?: Align;
+	/** Gap between the anchor and the toast, in px. Default `0`. */
+	sideOffset?: number;
+	/** Slide along the alignment axis, in px. Default `0`. */
+	alignOffset?: number;
+	/** Clearance kept from the viewport edge, in px. Default `5`. */
+	collisionPadding?: number;
+}
+
+/**
+ * A toast as the provider holds it. `Data` is the type of `data`; Base UI's
+ * default, `any`, keeps code that never typed it compiling.
+ */
+export interface ToastObject<Data = UntypedData> {
 	id: string;
 	title?: Child;
 	/** Styles the toast and picks `ToastIcon`'s glyph. */
@@ -138,62 +180,65 @@ export interface ToastObject {
 	/** Called once its exit animation has finished and it has left the list. */
 	onRemove?: () => void;
 	actionProps?: ToastActionOptions;
-	data?: unknown;
+	/** Placed next to an element, out of the stack. See `ToastPositioner`. */
+	positionerProps?: ToastManagerPositionerProps;
+	data?: Data;
 }
 
-export interface ToastManagerAddOptions
+export interface ToastManagerAddOptions<Data = UntypedData>
 	extends Omit<
-		ToastObject,
+		ToastObject<Data>,
 		"id" | "height" | "limited" | "updateKey" | "transitionStatus"
 	> {
 	/** Adding under an id already shown updates that toast and restarts its timer. */
 	id?: string;
 }
 
-export type ToastManagerUpdateOptions = Partial<
+export type ToastManagerUpdateOptions<Data = UntypedData> = Partial<
 	Omit<
-		ToastObject,
+		ToastObject<Data>,
 		"id" | "height" | "transitionStatus" | "limited" | "updateKey"
 	>
 >;
 
 /** The new values, or a function of the toast as it is. */
-export type ToastUpdate =
-	| ToastManagerUpdateOptions
-	| ((previous: ToastObject) => ToastManagerUpdateOptions);
+export type ToastUpdate<Data = UntypedData> =
+	| ToastManagerUpdateOptions<Data>
+	| ((previous: ToastObject<Data>) => ToastManagerUpdateOptions<Data>);
 
 /** A string is the description. */
-export interface ToastManagerPromiseOptions<Value> {
-	loading: string | ToastManagerUpdateOptions;
+export interface ToastManagerPromiseOptions<Value, Data = UntypedData> {
+	loading: string | ToastManagerUpdateOptions<Data>;
 	success:
 		| string
-		| ToastManagerUpdateOptions
-		| ((result: Value) => string | ToastManagerUpdateOptions);
+		| ToastManagerUpdateOptions<Data>
+		| ((result: Value) => string | ToastManagerUpdateOptions<Data>);
 	error:
 		| string
-		| ToastManagerUpdateOptions
-		| ((error: unknown) => string | ToastManagerUpdateOptions);
+		| ToastManagerUpdateOptions<Data>
+		| ((error: unknown) => string | ToastManagerUpdateOptions<Data>);
 }
 
-export interface ToastManager {
+export interface ToastManager<Data = UntypedData> {
 	/** Show a toast. Returns its id. */
-	add(options: ToastManagerAddOptions): string;
+	add(options: ToastManagerAddOptions<Data>): string;
 	/** Close one toast, or every toast when no id is given. */
 	close(toastId?: string): void;
-	update(toastId: string, updates: ToastUpdate): void;
+	update(toastId: string, updates: ToastUpdate<Data>): void;
 	/**
 	 * One toast from `loading` to `success` or `error`. Returns a promise that
 	 * settles as `promise` does, once the toast has been updated.
 	 */
 	promise<Value>(
 		promise: Promise<Value>,
-		options: ToastManagerPromiseOptions<Value>,
+		options: ToastManagerPromiseOptions<Value, Data>,
 	): Promise<Value>;
 }
 
-export interface UseToastManagerReturnValue extends ToastManager {
+export interface UseToastManagerReturnValue<Data = UntypedData>
+	extends ToastManager<Data> {
 	/** The toasts, newest first. */
-	readonly toasts: ReadSignal<readonly ToastObject[]>;
+	readonly toasts: ReadSignal<readonly ToastObject<Data>[]>;
 }
 
 // ─── Store ───────────────────────────────────────────────────────────
@@ -715,7 +760,7 @@ function subscribe(manager: ToastManager, store: ToastStore): () => void {
  * A manager: `add`, `close`, `update` and `promise`, callable from anywhere.
  * Give it to a `Toaster` (or a `ToastProvider`) as `toastManager`.
  */
-export function createToastManager(): ToastManager {
+export function createToastManager<Data = UntypedData>(): ToastManager<Data> {
 	const channel: Channel = { stores: new Set(), pending: [] };
 
 	function emit(event: ToastEvent): void {
@@ -730,7 +775,7 @@ export function createToastManager(): ToastManager {
 		if (channel.pending.length > PENDING_LIMIT) channel.pending.shift();
 	}
 
-	const manager: ToastManager = {
+	const manager: ToastManager<Data> = {
 		add(options) {
 			const id = options.id || nextToastId();
 			emit((store) => {
@@ -808,7 +853,9 @@ export const ToastProvider = component<ToastProviderProps>((props) => {
  * The provider's toasts and its methods, for a list of your own. Call it in
  * the setup of a component inside the provider.
  */
-export function useToastManager(): UseToastManagerReturnValue {
+export function useToastManager<
+	Data = UntypedData,
+>(): UseToastManagerReturnValue<Data> {
 	const store = inject(ToastContext);
 	return {
 		toasts: store.toasts,
@@ -1106,6 +1153,9 @@ interface ToastRootApi {
 
 const ToastRootContext = createContext<ToastRootApi>("Toast");
 
+/** Whether a `Toast` sits in a `ToastPositioner`, and so is not part of the stack. */
+const ToastPositionerContext = createContext<boolean>("ToastPositioner", false);
+
 interface Point {
 	readonly x: number;
 	readonly y: number;
@@ -1207,6 +1257,16 @@ const toastClasses = [
 	"data-expanded:data-ending-style:data-[swipe-direction=up]:[transform:translateY(calc(var(--toast-swipe-movement-y)-150%))]",
 ];
 
+/**
+ * An anchored toast is its own box: no stack to fan out, so no variables and
+ * no swipe offset, only a fade and a small zoom out of the anchor.
+ */
+const anchoredToastClasses = [
+	"rounded-2xl group/toast pointer-events-auto relative w-max max-w-sm origin-(--nebula-transform-origin) border bg-popover text-popover-foreground shadow-lg outline-none select-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50",
+	"[transition:opacity_150ms,transform_150ms]",
+	"data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0",
+];
+
 export interface ToastProps {
 	/** The toast to render: a row of `useToastManager().toasts`. */
 	toast: Reactive<ToastObject>;
@@ -1226,6 +1286,7 @@ export interface ToastProps {
  */
 export const Toast = component<ToastProps>((props) => {
 	const store = inject(ToastContext);
+	const anchored = inject(ToastPositionerContext);
 	const record = (): ToastObject => read(props.toast);
 	const rootId = uid("toast");
 	const directions: readonly ToastSwipeDirection[] =
@@ -1467,7 +1528,7 @@ export const Toast = component<ToastProps>((props) => {
 		titleId,
 		descriptionId,
 		recalculateHeight,
-		visibleIndex: () => store.visibleIndex(record().id),
+		visibleIndex: () => (anchored ? 0 : store.visibleIndex(record().id)),
 		expanded: store.expanded,
 	});
 
@@ -1571,12 +1632,104 @@ export const Toast = component<ToastProps>((props) => {
 		data-starting-style="${() => flag(starting())}"
 		data-ending-style="${() => flag(ending())}"
 		inert="${() => flag(record().limited === true)}"
-		class="${() => cn(...toastClasses, read(props.class))}"
+		class="${() => cn(...(anchored ? anchoredToastClasses : toastClasses), read(props.class))}"
 		@pointerdown="${onPointerDown}"
 		@pointermove="${swipeEnabled ? onPointerMove : undefined}"
 		@pointerup="${swipeEnabled ? onSwipeEnd : undefined}"
 		@pointercancel="${swipeEnabled ? onSwipeEnd : undefined}"
 		@keydown="${onKeyDown}"
+	>${props.children?.()}</div>`;
+});
+
+// ─── Positioner ──────────────────────────────────────────────────────
+
+const POSITIONER_PADDING = 5;
+
+function resolveAnchor(anchor: ToastAnchor | undefined): HTMLElement | null {
+	const element = typeof anchor === "function" ? anchor() : anchor;
+	return element instanceof HTMLElement ? element : null;
+}
+
+function placementFor(side: ToastPositionerSide, align: Align): Placement {
+	// `autoPosition` mirrors a physical side for a right-to-left anchor, so the
+	// inline sides are the physical ones of a left-to-right page.
+	const physical: Side =
+		side === "inline-end" ? "right" : side === "inline-start" ? "left" : side;
+	return align === "center" ? physical : `${physical}-${align}`;
+}
+
+export interface ToastPositionerProps
+	extends Omit<ToastManagerPositionerProps, never> {
+	/** The toast to place: a row of `useToastManager().toasts`. */
+	toast: Reactive<ToastObject>;
+	class?: Reactive<string>;
+	/** A `Toast` (or `ToastContent`) of this same toast. */
+	children?: Parts;
+}
+
+/**
+ * Places an anchored toast next to its anchor: Base UI's `Toast.Positioner`.
+ * Each placement prop falls back to the toast's `positionerProps`, so
+ * `toast.add({ positionerProps: { anchor: button } })` is enough. The toast
+ * flips to the other side when its own does not fit, slides to stay on screen
+ * and follows the anchor on scroll and resize, with the popover positioning of
+ * nebula. The box is `fixed` and placed by script, so the markup carries no
+ * `style` attribute.
+ *
+ * Timers, close, the `onClose` callback and the exit transition are the
+ * provider's, the same as for a stacked toast.
+ */
+export const ToastPositioner = component<ToastPositionerProps>((props) => {
+	const record = (): ToastObject => read(props.toast);
+	const positionerId = uid("toast-positioner");
+	const setting = <K extends keyof ToastManagerPositionerProps>(
+		key: K,
+	): ToastManagerPositionerProps[K] =>
+		props[key] !== undefined ? props[key] : record().positionerProps?.[key];
+	provide(ToastPositionerContext, true);
+
+	onMount(() => {
+		const node = byId(positionerId);
+		if (node === null) return;
+		let placed: ReturnType<typeof autoPosition> | undefined;
+		const stop = effect(() => {
+			const anchor = resolveAnchor(setting("anchor"));
+			const placement = placementFor(
+				setting("side") ?? "top",
+				setting("align") ?? "center",
+			);
+			const offset = setting("sideOffset") ?? 0;
+			const alignOffset = setting("alignOffset") ?? 0;
+			const padding = setting("collisionPadding") ?? POSITIONER_PADDING;
+			if (anchor === null || !anchor.isConnected) {
+				// Nothing to sit next to: the bottom centre, where a toast is seen.
+				node.style.position = "fixed";
+				node.style.left = "50%";
+				node.style.top = "";
+				node.style.bottom = "1rem";
+				node.style.transform = "translateX(-50%)";
+				return;
+			}
+			node.style.bottom = "";
+			node.style.transform = "";
+			placed = autoPosition(anchor, node, {
+				placement,
+				offset,
+				alignOffset,
+				padding,
+			});
+			return () => {
+				placed?.stop();
+				placed = undefined;
+			};
+		});
+		return stop;
+	});
+
+	return html`<div
+		id="${positionerId}"
+		data-slot="toast-positioner"
+		class="${() => cn("pointer-events-none z-50 w-max max-w-[calc(100vw-1rem)]", read(props.class))}"
 	>${props.children?.()}</div>`;
 });
 
@@ -1833,16 +1986,22 @@ const ToastList = component<{ closeLabel?: string }>((props) => {
 	return html`${each(
 		toasts,
 		(entry) => entry.id,
-		(entry) =>
-			Toast({
-				toast: entry,
-				children: () =>
-					ToastContent({
-						children: html`${ToastIcon({ type: () => entry().type })}<div
-								class="flex min-w-0 flex-1 flex-col gap-1"
-							>${ToastTitle({})}${ToastDescription({})}</div>${ToastAction({})}${ToastClose({ label: props.closeLabel })}`,
-					}),
-			}),
+		(entry) => {
+			const row = (): Child =>
+				Toast({
+					toast: entry,
+					children: () =>
+						ToastContent({
+							children: html`${ToastIcon({ type: () => entry().type })}<div
+										class="flex min-w-0 flex-1 flex-col gap-1"
+									>${ToastTitle({})}${ToastDescription({})}</div>${ToastAction({})}${ToastClose({ label: props.closeLabel })}`,
+						}),
+				});
+			// Chosen when the row is made: a toast is anchored or stacked for its life.
+			return untrack(() => entry().positionerProps) === undefined
+				? row()
+				: ToastPositioner({ toast: entry, children: row });
+		},
 	)}`;
 });
 

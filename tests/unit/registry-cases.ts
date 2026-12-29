@@ -522,6 +522,37 @@ export const cases: readonly Case[] = [
 			}),
 	},
 	{
+		name: "chart-horizontal",
+		slot: "chart",
+		build: () =>
+			organisms.ChartHorizontalBars({
+				label: "Revenue",
+				categoryKey: "month",
+				data: [{ month: "Jan", value: 10 }],
+				series: [{ key: "value", label: "Value" }],
+			}),
+	},
+	{
+		name: "chart-parts",
+		slot: "chart-container",
+		build: () =>
+			organisms.ChartContainer({
+				config: { value: { label: "Value", color: "var(--chart-1)" } },
+				children: "chart",
+			}),
+	},
+	{
+		name: "chart-polar",
+		slot: "chart",
+		build: () =>
+			organisms.PieChart({
+				label: "Share",
+				dataKey: "value",
+				nameKey: "name",
+				data: [{ name: "A", value: 1 }],
+			}),
+	},
+	{
 		name: "combobox",
 		slot: "combobox",
 		build: () => organisms.Combobox({ options: OPTIONS }),

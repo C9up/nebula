@@ -49,10 +49,12 @@ function palette(
 		onSelect?: (value: string) => void;
 		chosen?: (country: Country) => void;
 		before?: boolean;
+		matching?: "fuzzy" | "substring";
 	} = {},
 ) {
 	return mount(
 		Command({
+			matching: options.matching,
 			onSelect: options.onSelect,
 			children: () =>
 				html`${CommandInput({})}${CommandList({
@@ -122,7 +124,7 @@ describe("CommandItems", () => {
 	});
 
 	it("filters every option, built or not, and drops the empty headings", async () => {
-		palette();
+		palette({ matching: "substring" });
 		await tick();
 		search("country 4999");
 		await tick();

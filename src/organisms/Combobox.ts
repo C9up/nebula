@@ -163,7 +163,47 @@ interface ComboboxSource {
 	reveal(value: string): void;
 }
 
+/**
+ * An element the popup anchors to instead of the input: what nova's
+ * `useComboboxAnchor` hands to `ComboboxContent`'s `anchor`. Put its `id` on
+ * the element (`ComboboxChips` takes it as `anchor`).
+ */
+export interface ComboboxAnchor {
+	readonly id: string;
+	/** The element wearing the id, once it is in the document. */
+	element(): HTMLElement | null;
+}
+
+/** What `ComboboxContent`'s `anchor` takes: an anchor, an id or an element. */
+export type ComboboxAnchorTarget =
+	| ComboboxAnchor
+	| string
+	| HTMLElement
+	| (() => HTMLElement | null);
+
+/**
+ * The anchor of nova's `useComboboxAnchor`. In React it is a ref; Aurora has
+ * none, so it is an id to put on the element, which `ComboboxChips`' `anchor`
+ * does for the chips.
+ *
+ *   const anchor = useComboboxAnchor();
+ *   ComboboxChips({ anchor, children: ... })
+ *   ComboboxContent({ anchor, children: ... })
+ */
+export function useComboboxAnchor(): ComboboxAnchor {
+	const id = uid("combobox-anchor");
+	return { id, element: () => document.getElementById(id) };
+}
+
+function resolveAnchor(target: ComboboxAnchorTarget): HTMLElement | null {
+	if (typeof target === "string") return document.getElementById(target);
+	if (typeof target === "function") return target();
+	if (target instanceof HTMLElement) return target;
+	return target.element();
+}
+
 interface RegisteredContent {
+	readonly anchor?: ComboboxAnchorTarget;
 	readonly body: Child;
 	readonly side: Side;
 	readonly align: Align;
@@ -184,7 +224,12 @@ interface ComboboxApi {
 	readonly triggerId: () => string;
 	readonly inputInsidePopup: () => boolean;
 	/** The chips container takes the anchor; returns its id. */
-	claimChipsAnchor(): string;
+	claimChipsAnchor(id?: string): string;
+	/**
+	 * A key typed on the closed trigger: selects the next item that starts
+	 * with what was typed, without opening. True when it was taken.
+	 */
+	typeAhead(event: KeyboardEvent): boolean;
 	readonly open: () => boolean;
 	readonly disabled: () => boolean;
 	readonly invalid: () => boolean;
@@ -220,7 +265,12 @@ const ComboboxContext = createContext<ComboboxApi>("Combobox");
 /** True for what `ComboboxContent` builds: an input there is inside the popup. */
 const InsidePopupContext = createContext<boolean>("ComboboxContent", false);
 const GroupContext = createContext<
-	{ readonly groupId: string; readonly labelId: string } | undefined
+	| {
+			readonly groupId: string;
+			readonly labelId: string;
+			readonly items: Reactive<readonly unknown[]> | undefined;
+	  }
+	| undefined
 >("ComboboxGroup", undefined);
 
 /** The naming props the root passes down to the input it names. */
@@ -476,11 +526,66 @@ export const Combobox = component<ComboboxProps>((props) => {
 	}
 
 	function anchor(): HTMLElement | null {
+		if (content?.anchor !== undefined) {
+			const given = resolveAnchor(content.anchor);
+			if (given !== null) return given;
+		}
 		if (insidePopup) return document.getElementById(triggerId());
 		if (chipsId !== undefined) return document.getElementById(chipsId);
 		const field = input();
 		const group = field?.closest("[data-slot=input-group]");
 		return group instanceof HTMLElement ? group : field;
+	}
+
+	/** Keys typed on the closed trigger build one search, for a second. */
+	let ahead = "";
+	let aheadTimer: ReturnType<typeof setTimeout> | undefined;
+
+	/** The enabled items in the order they were written, open or not. */
+	function itemsInOrder(): string[] {
+		const out: string[] = [];
+		for (const item of registry.values()) {
+			if (!item.disabled) out.push(item.value);
+		}
+		for (const source of sources) {
+			for (const item of source.matches()) {
+				if (!item.disabled && !out.includes(item.value)) out.push(item.value);
+			}
+		}
+		return out;
+	}
+
+	function typeAhead(event: KeyboardEvent): boolean {
+		if (disabled() || open() || multiple) return false;
+		if (event.ctrlKey || event.metaKey || event.altKey) return false;
+		if (event.isComposing || event.keyCode === 229) return false;
+		if (event.key.length !== 1) return false;
+		// A space opens the button, unless it continues a search.
+		if (event.key === " " && ahead === "") return false;
+		ahead += event.key.toLowerCase();
+		if (aheadTimer !== undefined) clearTimeout(aheadTimer);
+		aheadTimer = setTimeout(() => {
+			ahead = "";
+		}, 1000);
+		const items = itemsInOrder();
+		if (items.length === 0) return true;
+		// One letter repeated cycles through the items it starts: the next one
+		// after the chosen. A longer search keeps the chosen one eligible.
+		const first = ahead.charAt(0);
+		const repeated = [...ahead].every((char) => char === first);
+		const query = repeated ? first : ahead;
+		const skip = repeated && ahead.length > 1 ? 1 : 0;
+		const chosen = selection.current()[0];
+		const from = chosen === undefined ? 0 : Math.max(0, items.indexOf(chosen));
+		for (let step = 0; step < items.length; step += 1) {
+			const value = items[(from + step + skip) % items.length];
+			if (value === undefined) continue;
+			if (labelOf(value).trim().toLowerCase().startsWith(query)) {
+				selection.set([value]);
+				break;
+			}
+		}
+		return true;
 	}
 
 	function openWith(reason: OpenReason): void {
@@ -639,10 +744,11 @@ export const Combobox = component<ComboboxProps>((props) => {
 		},
 		triggerId,
 		inputInsidePopup: () => insidePopup,
-		claimChipsAnchor() {
-			chipsId ??= uid("combobox-chips");
+		claimChipsAnchor(id) {
+			chipsId ??= id ?? uid("combobox-chips");
 			return chipsId;
 		},
+		typeAhead,
 		open: () => open(),
 		disabled,
 		invalid: () => read(props.invalid) === true,
@@ -742,7 +848,7 @@ export const Combobox = component<ComboboxProps>((props) => {
 				data-slot="combobox-content"
 				id="${popupId}"
 				role="${insidePopup ? "dialog" : "presentation"}"
-				data-chips="${chipsId === undefined ? "false" : "true"}"
+				data-chips="${chipsId === undefined && registered.anchor === undefined ? "false" : "true"}"
 				data-empty="${() => (emptyNow() ? "" : undefined)}"
 				class="${() => cn(contentClasses, read(registered.class))}"
 			>${registered.body}</div>`,
@@ -1076,7 +1182,11 @@ function triggerButton(
 			if (!isControl()) combobox.focusInput();
 		}}"
 		@keydown="${(event: KeyboardEvent) => {
-			if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+			if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+				// The trigger that is the control picks by type-ahead while closed.
+				if (isControl() && combobox.typeAhead(event)) event.preventDefault();
+				return;
+			}
 			event.preventDefault();
 			combobox.openWith(event.key === "ArrowDown" ? "first" : "last");
 			if (!isControl()) combobox.focusInput();
@@ -1127,9 +1237,10 @@ export interface ComboboxTriggerProps {
  *   ComboboxTrigger({ class: buttonVariants({ variant: "outline" }),
  *     children: ComboboxValue({ placeholder: "Select country" }) })
  *
- * NAMED DEVIATION — Base UI's closed trigger picks an item by type-ahead;
- * this one does not. Opening it and typing in the search field does the same
- * with the filter.
+ * Closed, a letter typed on it picks the next item that starts with it,
+ * without opening, as Base UI's trigger and a `Select` do: typed together,
+ * letters make one search, and the same letter again goes on to the next item.
+ * A `multiple` combobox has no such pick.
  */
 export const ComboboxTrigger = component<ComboboxTriggerProps>((props) => {
 	const combobox = inject(ComboboxContext);
@@ -1170,6 +1281,11 @@ export interface ComboboxContentProps {
 	align?: Align;
 	/** Gap to the anchor in pixels. Default `6`. */
 	sideOffset?: number;
+	/**
+	 * Anchor the popup to this element instead of the input group: a
+	 * `useComboboxAnchor()`, an id or an element. Its width is the popup's.
+	 */
+	anchor?: ComboboxAnchorTarget;
 	class?: Reactive<string>;
 }
 
@@ -1183,6 +1299,7 @@ export const ComboboxContent = component<ComboboxContentProps>((props) => {
 	provide(InsidePopupContext, true);
 	const body = props.children?.();
 	combobox.registerContent({
+		anchor: props.anchor,
 		body,
 		side: props.side ?? "bottom",
 		align: props.align ?? "start",
@@ -1276,6 +1393,8 @@ export const ComboboxItem = component<ComboboxItemProps>((props) => {
 
 export interface ComboboxGroupProps {
 	children?: Parts;
+	/** The group's items, which a `ComboboxCollection` inside it renders. */
+	items?: Reactive<readonly unknown[]>;
 	class?: Reactive<string>;
 }
 
@@ -1284,7 +1403,7 @@ export const ComboboxGroup = component<ComboboxGroupProps>((props) => {
 	const combobox = inject(ComboboxContext);
 	const groupId = uid("combobox-group");
 	const labelId = uid("combobox-label");
-	provide(GroupContext, { groupId, labelId });
+	provide(GroupContext, { groupId, labelId, items: props.items });
 	return html`<div
 		data-slot="combobox-group"
 		role="group"
@@ -1293,6 +1412,54 @@ export const ComboboxGroup = component<ComboboxGroupProps>((props) => {
 		class="${() => cn(read(props.class))}"
 	>${props.children?.()}</div>`;
 });
+
+export interface ComboboxCollectionProps<T = unknown> {
+	/** The items to render. Default: the `items` of the group it is in. */
+	items?: Reactive<readonly T[]>;
+	/**
+	 * Renders one item, usually a `ComboboxItem`. `index` is the item's place
+	 * in `items` (Base UI counts in the filtered list; items here are hidden
+	 * by the query, never removed).
+	 */
+	children: (item: T, index: number) => Child;
+}
+
+/**
+ * Renders a list of items by a function, as Base UI's `Combobox.Collection`
+ * and nova's `ComboboxCollection`: inside a `ComboboxGroup` it takes the
+ * group's `items`, so each group maps its own.
+ *
+ *   ComboboxGroup({ items: group.items, children: () => html`
+ *     ${ComboboxLabel({ children: group.name })}
+ *     ${ComboboxCollection<string>({
+ *       children: (item) => ComboboxItem({ value: item, children: item }),
+ *     })}
+ *   ` })
+ *
+ * The items it renders are built, so they register with the combobox like any
+ * written one: the filter, the arrows and the field's label reach them, and
+ * they share a list with a `ComboboxItems` of the same combobox. A long list
+ * is still `ComboboxItems`', as data: this builds every item it is given.
+ */
+export function ComboboxCollection<T = unknown>(
+	props: ComboboxCollectionProps<T>,
+): TemplateResult {
+	return component(() => {
+		const group = inject(GroupContext);
+		const source = props.items ?? group?.items ?? [];
+		const draw = (list: readonly unknown[]) =>
+			list.map((item, index) =>
+				// The group's items are whatever the caller gave it: the function
+				// is the caller's, and asks for the type it wrote.
+				// biome-ignore lint/nursery/noUnsafeTypeAssertion: see above
+				props.children(item as T, index),
+			);
+		// A written list is built now, in setup, so its items register in
+		// order before the popup ever opens; an accessor is followed.
+		if (Array.isArray(source)) return html`${draw(source)}`;
+		return html`${() => draw(read(source))}`;
+	})();
+}
 
 export interface ComboboxLabelProps {
 	children?: Slot;
@@ -1664,6 +1831,8 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 
 export interface ComboboxChipsProps {
 	children?: Slot;
+	/** A `useComboboxAnchor()`: the chips take its id, and the popup its place. */
+	anchor?: ComboboxAnchor;
 	class?: Reactive<string>;
 }
 
@@ -1673,7 +1842,7 @@ export interface ComboboxChipsProps {
  */
 export const ComboboxChips = component<ComboboxChipsProps>((props) => {
 	const combobox = inject(ComboboxContext);
-	const id = combobox.claimChipsAnchor();
+	const id = combobox.claimChipsAnchor(props.anchor?.id);
 	return html`<div
 		data-slot="combobox-chips"
 		id="${id}"

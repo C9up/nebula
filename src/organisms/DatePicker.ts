@@ -56,6 +56,8 @@ export interface DatePickerProps {
 	 * month and a year. `"dropdown"` suits a date of birth.
 	 */
 	captionLayout?: CalendarProps["captionLayout"];
+	/** Months shown side by side in the popup, stacked on a small screen. Default `1`. */
+	numberOfMonths?: number;
 	locale?: string;
 	labels?: Partial<DatePickerLabels>;
 	class?: Reactive<string>;
@@ -132,6 +134,7 @@ export const DatePicker = component<DatePickerProps>((props) => {
 					max: props.max,
 					locale: props.locale,
 					captionLayout: props.captionLayout,
+					numberOfMonths: props.numberOfMonths,
 					labels: props.labels,
 					onValueChange: choose,
 				})}

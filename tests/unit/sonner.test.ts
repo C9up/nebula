@@ -413,3 +413,287 @@ describe("Sonner > announcements", () => {
 		);
 	});
 });
+
+function firstToast(): HTMLElement {
+	const node = toasts()[0];
+	if (node === undefined) throw new Error("no toast");
+	return node;
+}
+function actionButton(): HTMLElement {
+	const node = one("[data-action]");
+	if (node === null) throw new Error("no action button");
+	return node;
+}
+
+/** A pointer event; jsdom has no PointerEvent, a mouse event carries the same fields. */
+function pointer(
+	node: Element,
+	type: string,
+	x: number,
+	y: number,
+	button = 0,
+): void {
+	node.dispatchEvent(
+		new MouseEvent(type, {
+			bubbles: true,
+			cancelable: true,
+			clientX: x,
+			clientY: y,
+			button,
+		}),
+	);
+}
+
+/** Press, move through `path`, release, `step` milliseconds apart. */
+async function drag(
+	node: Element,
+	path: [number, number][],
+	step: number,
+): Promise<void> {
+	const [first, ...rest] = path;
+	if (first === undefined) return;
+	pointer(node, "pointerdown", first[0], first[1]);
+	for (const [x, y] of rest) {
+		await advance(step);
+		pointer(node, "pointermove", x, y);
+	}
+	pointer(
+		node,
+		"pointerup",
+		path[path.length - 1]?.[0] ?? 0,
+		path[path.length - 1]?.[1] ?? 0,
+	);
+}
+
+describe("Sonner > swipe to dismiss", () => {
+	beforeEach(() => {
+		// jsdom has no pointer capture; the row only asks for it.
+		Element.prototype.setPointerCapture ??= () => {};
+		Element.prototype.releasePointerCapture ??= () => {};
+		Element.prototype.hasPointerCapture ??= () => false;
+	});
+
+	it("dismisses past the threshold, towards the position's edge", async () => {
+		view = mount(Toaster({}));
+		const onDismiss = vi.fn();
+		toast("Away", { onDismiss });
+		await advance(0);
+		const row = firstToast();
+		await drag(
+			row,
+			[
+				[0, 0],
+				[30, 0],
+				[80, 0],
+			],
+			100,
+		);
+		expect(row.getAttribute("data-swipe-out")).toBe("true");
+		expect(row.getAttribute("data-swipe-direction")).toBe("right");
+		await advance(300);
+		expect(toasts()).toHaveLength(0);
+		expect(onDismiss).toHaveBeenCalledTimes(1);
+	});
+
+	it("dismisses a short, fast flick by its velocity", async () => {
+		view = mount(Toaster({}));
+		toast("Flick");
+		await advance(0);
+		const row = firstToast();
+		await drag(
+			row,
+			[
+				[0, 0],
+				[20, 0],
+			],
+			50,
+		);
+		await advance(300);
+		expect(toasts()).toHaveLength(0);
+	});
+
+	it("snaps back a short, slow swipe", async () => {
+		view = mount(Toaster({}));
+		toast("Stay");
+		await advance(0);
+		const row = firstToast();
+		await drag(
+			row,
+			[
+				[0, 0],
+				[10, 0],
+				[20, 0],
+			],
+			1000,
+		);
+		await advance(300);
+		expect(toasts()).toHaveLength(1);
+		expect(row.getAttribute("data-swiped")).toBe("false");
+	});
+
+	it("does not dismiss towards an edge the position does not own", async () => {
+		view = mount(Toaster({ position: "bottom-right" }));
+		toast("Wrong way");
+		await advance(0);
+		const row = firstToast();
+		await drag(
+			row,
+			[
+				[0, 0],
+				[-40, 0],
+				[-90, 0],
+			],
+			100,
+		);
+		await advance(300);
+		expect(toasts()).toHaveLength(1);
+	});
+
+	it("follows swipeDirections", async () => {
+		view = mount(Toaster({ swipeDirections: ["left"] }));
+		toast("Left only");
+		await advance(0);
+		const row = firstToast();
+		await drag(
+			row,
+			[
+				[0, 0],
+				[-40, 0],
+				[-90, 0],
+			],
+			100,
+		);
+		expect(row.getAttribute("data-swipe-direction")).toBe("left");
+		await advance(300);
+		expect(toasts()).toHaveLength(0);
+	});
+
+	it("swipes vertically towards the top in a top position", async () => {
+		view = mount(Toaster({ position: "top-center" }));
+		toast("Up");
+		await advance(0);
+		const row = firstToast();
+		await drag(
+			row,
+			[
+				[0, 0],
+				[0, -30],
+				[0, -80],
+			],
+			100,
+		);
+		expect(row.getAttribute("data-swipe-direction")).toBe("top");
+		await advance(300);
+		expect(toasts()).toHaveLength(0);
+	});
+
+	it("keeps a toast that is not dismissible", async () => {
+		view = mount(Toaster({}));
+		toast("Pinned", { dismissible: false, duration: Number.POSITIVE_INFINITY });
+		await advance(0);
+		const row = firstToast();
+		await drag(
+			row,
+			[
+				[0, 0],
+				[40, 0],
+				[120, 0],
+			],
+			100,
+		);
+		await advance(300);
+		expect(toasts()).toHaveLength(1);
+		expect(row.getAttribute("data-swiping")).toBe("false");
+	});
+
+	it("does not start a swipe from a button", async () => {
+		view = mount(Toaster({}));
+		toast("Undo?", { action: { label: "Undo", onClick: () => {} } });
+		await advance(0);
+		const button = actionButton();
+		await drag(
+			button,
+			[
+				[0, 0],
+				[40, 0],
+				[120, 0],
+			],
+			100,
+		);
+		await advance(300);
+		expect(toasts()).toHaveLength(1);
+	});
+
+	it("writes no style attribute on the server", () => {
+		// The row sets its transform as a property; nothing reaches the markup.
+		view = mount(Toaster({}));
+		expect(document.querySelector("section")?.hasAttribute("style")).toBe(
+			false,
+		);
+	});
+});
+
+describe("Sonner > keyboard dismissal", () => {
+	it("dismisses a focused toast with Escape or Delete", async () => {
+		view = mount(Toaster({}));
+		toast("One");
+		toast("Two");
+		await advance(0);
+		const [two, one2] = toasts();
+		two?.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+		);
+		one2?.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Delete", bubbles: true }),
+		);
+		await advance(300);
+		expect(toasts()).toHaveLength(0);
+	});
+
+	it("leaves a toast that is not dismissible", async () => {
+		view = mount(Toaster({}));
+		toast("Pinned", { dismissible: false, duration: Number.POSITIVE_INFINITY });
+		await advance(0);
+		toasts()[0]?.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+		);
+		await advance(300);
+		expect(toasts()).toHaveLength(1);
+	});
+});
+
+describe("Sonner > history", () => {
+	it("lists every toast, dismissed ones included, and updates in place", async () => {
+		view = mount(Toaster({}));
+		const before = toast.getHistory().length;
+		const first = toast("First", { id: "h-1" });
+		toast("Second", { id: "h-2" });
+		toast.success("First, done", { id: first });
+		await advance(0);
+		toast.dismiss("h-2");
+		await advance(300);
+		const added = toast.getHistory().slice(before);
+		expect(added.map((entry) => entry.id)).toEqual(["h-1", "h-2"]);
+		expect(added[0]?.title).toBe("First, done");
+		expect(toast.getToasts().map((entry) => entry.id)).toEqual(["h-1"]);
+	});
+
+	it("keeps at most 100 once they are dismissed", async () => {
+		// No Toaster: a dismissed toast still leaves, and 130 mounted rows
+		// would only slow the test down.
+		for (let at = 0; at < 130; at += 1) {
+			toast("Bulk", { id: `bulk-${at}`, duration: Number.POSITIVE_INFINITY });
+		}
+		// All on screen: none of them is trimmed.
+		expect(toast.getHistory().length).toBeGreaterThanOrEqual(130);
+		for (let at = 0; at < 130; at += 1) toast.dismiss(`bulk-${at}`);
+		await advance(500);
+		toast("Live", { id: "live", duration: Number.POSITIVE_INFINITY });
+		const kept = toast.getHistory();
+		expect(kept.length).toBe(100);
+		expect(kept.at(-1)?.id).toBe("live");
+		// The oldest dismissed ones went first.
+		expect(kept.some((entry) => entry.id === "bulk-0")).toBe(false);
+		expect(kept.some((entry) => entry.id === "bulk-129")).toBe(true);
+	});
+});

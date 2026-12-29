@@ -289,7 +289,7 @@ describe("Resizable", () => {
 		const first = document.querySelector<HTMLElement>(
 			"[data-slot='resizable-panel']",
 		);
-		expect(first?.style.flex).toBe("0 0 25%");
+		expect(first?.style.flex).toBe("25 1 0px");
 		expect(
 			document
 				.querySelector("[data-slot='resizable-panel-group']")

@@ -71,17 +71,17 @@ shadcn's radix-nova components stand on Radix, `class-variance-authority`, `luci
 | Radix's positioning (Floating UI) | `primitives/floating.ts` — offset, flip, shift, arrow, available height |
 | `@tanstack/react-virtual` | `primitives/virtualList.ts` — fixed or measured sizes, anchoring, `scrollToIndex`, the active item by index |
 | `lucide-react` | `lib/icons.ts` — the seventy-four Lucide icons the components and their examples use, inlined and exported |
-| `cmdk` | `organisms/Command.ts` — `CommandItems` builds only the options in view |
+| `cmdk` | `organisms/Command.ts`, `lib/commandScore.ts` — the fuzzy score; `CommandItems` builds only the options in view |
 | `sonner` | `organisms/Sonner.ts` |
 | Base UI | `organisms/Combobox.ts`, `organisms/Toast.ts` |
 | `@shadcn/react` | `organisms/MessageScroller.ts`, `organisms/Questionnaire.ts` |
-| `vaul` | `organisms/Drawer.ts` |
+| `vaul` | `organisms/Drawer.ts`, `lib/drawerSnap.ts` |
 | `embla-carousel-react` | `organisms/Carousel.ts` — CSS scroll-snap |
 | `input-otp` | `molecules/InputOTP.ts` |
-| `react-resizable-panels` | `molecules/Resizable.ts` — two panes, one handle |
+| `react-resizable-panels` | `molecules/Resizable.ts` — any number of panels, nested groups, collapse, persisted layouts |
 | `react-day-picker` + `date-fns` | `organisms/Calendar.ts` — `Date` and `Intl` |
-| `@tanstack/react-table` (shadcn's data table example) | `organisms/DataTable.ts` — sort, filter, page, select, hide columns; virtual without `pageSize` |
-| `recharts` | `organisms/Chart.ts` — line, area and bar, as inline SVG |
+| `@tanstack/react-table` (shadcn's data table example) | `organisms/DataTable.ts` — sort, filter, page, select, hide and pin columns, grouped headers, facets, server mode; virtual without `pageSize` |
+| `recharts` | `organisms/Chart.ts`, `ChartParts.ts`, `ChartPolar.ts`, `lib/chart-math.ts` — cartesian, pie, radar and radial charts, as inline SVG |
 | `react-hook-form` (shadcn's form examples) | `form()` from `@c9up/aurora`, bound by `organisms/Form.ts` |
 | `tw-animate-css` | **not replaced** — an optional peer dependency, imported by the `tailwind` adapter, see below |
 
@@ -95,24 +95,24 @@ Checked against the radix-nova registry, not from memory. The components that sh
 
 | Component | shadcn | nebula |
 | --- | --- | --- |
-| Chart | Recharts, in full, with `ChartContainer`, `ChartTooltip`, `ChartLegend` and their contents | one `Chart` that takes `data` and `series`: line, area and bar over one categorical axis |
-| DataTable | TanStack Table (column grouping, pinning, faceted filters, server-side) | sort, filter, page, select and hide columns, in memory; without `pageSize`, only the rows in view are built |
-| Carousel | embla (loop, autoplay, plugins, `setApi`) | scroll-snap; several slides in view through `basis-*` classes, the arrows move one slide; no loop, no autoplay, no `useCarousel` |
-| Command | cmdk, which scores items with a fuzzy match and moves the best ones up | a substring match on the text and the keywords; the items keep their order; `filter` replaces the match; a long list goes to `CommandItems`, as data, which builds only the options in view |
-| Combobox | Base UI's Combobox | one value or several (chips), groups, a clear button, the input in the field or in the popup; no `ComboboxCollection`, no `useComboboxAnchor`, no type-ahead on a closed trigger; a long list goes to `ComboboxItems`, as data, which builds only the options in view — `options` does so past 100 |
+| Chart | Recharts, in full, with `ChartContainer`, `ChartTooltip`, `ChartLegend` and their contents | `ChartContainer`, `ChartTooltip`, `ChartTooltipContent`, `ChartLegend` and `ChartLegendContent` under the same names; line, area and bar (grouped, stacked, 100%, horizontal) over a category, number or time axis, `PieChart` (pie, donut with centre text), `RadarChart`, `RadialChart`; an SVG drawn on the server with no `style` attribute, an equivalent table and the keyboard; no gradients, no custom labels per point, and `config` is passed to each part rather than read from a context |
+| DataTable | TanStack Table (row grouping with aggregates, expandable rows) | sort, filter, page, select and hide columns, grouped headers, pinned columns (up to eight a side), faceted filters, in memory or by the server (manual sorting, filtering and paging, `rowCount`, `loading`); without `pageSize`, only the rows in view are built |
+| Carousel | embla (plugins) | scroll-snap; several slides in view through `basis-*` classes, `loop`, autoplay with `CarouselPlayPause`, `setApi` and `useCarousel`; no embla plugins |
+| Command | cmdk | a fuzzy match scored like cmdk that moves the best items up (`commandScore`), `shouldFilter`, `shouldSort`, a `filter` that returns a score, `matching: "substring"` and an optional `highlight` of the matched letters; a long list goes to `CommandItems`, as data, which builds only the options in view |
+| Combobox | Base UI's Combobox | one value or several (chips), groups, a clear button, the input in the field or in the popup, `ComboboxCollection`, `useComboboxAnchor` and type-ahead on a closed trigger (one value); a long list goes to `ComboboxItems`, as data, which builds only the options in view — `options` does so past 100 |
 | Select | Radix Select, which builds every item | every `SelectItem` is built; a long list goes to `SelectItems`, as data, which builds only the options in view, with the keyboard, type-ahead and the item-aligned position over every option |
 | MessageScroller | `@shadcn/react`'s message scroller, which builds every turn | every `MessageScrollerItem` is built; a long conversation goes to `MessageScrollerItems`, as data, which builds only the turns in view, with the opening position, the anchored turns, following the end and `scrollToMessage` over every turn |
-| Calendar | react-day-picker, every selection mode, several months side by side, `CalendarDayButton` | one month, a single date or a range, month and year dropdowns; clicking the chosen day again keeps it |
-| Drawer | vaul, in full (snap points, nested drawers) | the four edges and vaul's drag, timings and thresholds; no snap points, no nested drawers |
-| Sonner | sonner, in full | sonner's `toast` API and Toaster props, six positions, the stack that fans out on hover, rich colours, `Alt+T`; no swipe to dismiss, no `getHistory`, and `toast.promise` returns `{ id, unwrap }` |
-| Toast | Base UI's Toast, in full (anchored toasts included) | the manager and its four methods, the stack that fans out on hover, `limit`, timers held on hover, focus and window blur, swipe to dismiss, F6, priority; no anchored toasts (`positionerProps`), and `data` is `unknown` |
-| Resizable | react-resizable-panels: any number of panels, nesting, persisted layouts, collapse to zero | two panes, one handle |
-| ScrollArea | scrollbars redrawn by Radix, `ScrollBar` | native scrollbars, styled; no `ScrollBar` part |
-| Questionnaire | fifteen parts over `@shadcn/react`'s questionnaire | one component that takes a `questions` array: linear steps; single choice, multiple choice and free text; required and skippable questions |
+| Calendar | react-day-picker, every selection mode, several months side by side, `CalendarDayButton` | a single date, several dates or a range, several months side by side (`numberOfMonths`), month and year dropdowns, `CalendarDayButton` and date matchers; clicking the chosen day again keeps it |
+| Drawer | vaul, in full (snap points, nested drawers) | the four edges, vaul's drag, timings and thresholds, snap points (fractions or pixels, active point, fade index, sequential snapping, a slider handle that moves by key) and nested drawers; no non-modal mode, no `dismissible`, no custom container |
+| Sonner | sonner, in full | sonner's `toast` API and Toaster props, six positions, the stack that fans out on hover, rich colours, `Alt+T`, swipe to dismiss (`swipeDirections`), `getHistory`; `toast.promise` returns `{ id, unwrap }` |
+| Toast | Base UI's Toast, in full | the manager and its four methods, the stack that fans out on hover, `limit`, timers held on hover, focus and window blur, swipe to dismiss, F6, priority, anchored toasts (`ToastPositioner`); `data` is `unknown` unless typed |
+| Resizable | react-resizable-panels | any number of panels, nested groups, collapse, layouts kept in storage or a cookie read on the server |
+| ScrollArea | Radix ScrollArea | scrollbars redrawn over native scrolling, `ScrollBar`, the four `type` modes; touch scrolling stays native |
+| Questionnaire | fifteen parts over `@shadcn/react`'s questionnaire | the fifteen parts under shadcn's names, and the `questions` array on top of them: conditional steps (`when`, `next`), number, date, email and scale questions; without script it is a form that posts |
 
 `primitives/virtualList.ts` stands in for `@tanstack/react-virtual`'s core: fixed or measured sizes keyed by item, anchoring when something above the viewport grows or is inserted, `scrollToIndex` with four alignments, a container, an ancestor or `window` as the scroller, either axis, and a first window rendered on the server. A horizontal list works right to left too: the negative `scrollLeft` of a right-to-left page is read as the distance from the start. Sticky items, such as group headings, stay at the top while their group is in view and are pushed out by the next one. `VirtualGrid` lays a gallery of any length out in rows of as many cells as the width holds, its rows one virtual list; a sheet virtualized on both axes, with thousands of columns, is still yours to compose from two instances.
 
-`NativeSelect` takes an `options` array where shadcn has `NativeSelectOption` and `NativeSelectOptGroup`, and `Marker` takes `icon` and `label` where shadcn has `MarkerIcon` and `MarkerContent`.
+`NativeSelect` takes `NativeSelectOption` and `NativeSelectOptGroup` parts, as shadcn does, or an `options` array; `Marker` has `MarkerIcon` and `MarkerContent`.
 
 The radix-nova registry keeps a `form` entry with no files: shadcn folded it into `Field`. nebula ships both, with `Form` binding Aurora's own form controller.
 
@@ -124,7 +124,7 @@ There is no `asChild`, a consequence of the runtime: a compiled template has no 
 
 The direction is read from the page: `<html dir>`, a `dir` attribute, or a stylesheet that sets `direction`, through the computed style. `DirectionProvider` sets it for part of a page by writing `dir` on a wrapper with no box, and `useDirection(element)` reads it. Neither holds a context.
 
-The left and right arrows of `Tabs`, `Toolbar`, `ToggleGroup` and a horizontal `Accordion` follow it, as do the chip arrow of `Combobox` and the item-aligned `Select` popup. Submenus, `Menubar`, `Calendar`, `InputOTP`, `Carousel`, `ResizableHandle` and `Chart` still read their arrows physically.
+The left and right arrows of `Tabs`, `Toolbar`, `ToggleGroup` and a horizontal `Accordion` follow it, as do the chip arrow of `Combobox` and the item-aligned `Select` popup. Submenus, `Menubar`, `Calendar`, `InputOTP`, `Carousel` and `Chart` still read their arrows physically.
 
 The placement engine mirrors itself. Placements are written physically —
 `"right-start"` for a submenu — because that is what reads clearly at the call

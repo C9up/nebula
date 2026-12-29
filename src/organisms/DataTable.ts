@@ -1,15 +1,20 @@
 /**
- * DataTable — a table with sorting, filtering, paging and row selection.
+ * DataTable — a table with sorting, filtering, paging and row selection, and
+ * the parts of `@tanstack/react-table` that shadcn's examples draw from it:
+ * grouped column headers, pinned columns, faceted filters and a server mode.
  *
- * shadcn wraps `@tanstack/react-table`, a headless engine with column
- * grouping, virtualisation, pinning and faceted filters. nebula implements the
- * four features its own examples actually use, over the `Table` molecule.
+ * By default everything operates on an in-memory array: sorting compares
+ * values, filtering scans rows, paging slices. Building only the rows in
+ * view, that holds tens of thousands of rows. Past that the work belongs on
+ * the server: `manualSorting`, `manualFiltering` and `manualPagination` hand
+ * each step to the caller, who loads the rows for the state the table reports
+ * (`onStateChange`) and says how many there are (`rowCount`).
  *
- * The scope line is drawn where the data does. Everything here operates on an
- * in-memory array: sorting compares values, filtering scans rows, paging
- * slices. Building only the rows in view, that holds tens of thousands of
- * rows; beyond, loading them all is the cost, and the work belongs on the
- * server — so rather than growing a half-server-side mode, the component stays client-side and honest about it.
+ * Pinned columns are `position: sticky` cells. Their offsets are the widths of
+ * the pinned columns before them, measured by script and handed to the cells
+ * as custom properties on the table (`--pin-l-0`, `--pin-r-0`, ...) — never as
+ * a `style` attribute in the server's HTML. Before the script runs the table
+ * is a plain table that scrolls natively.
  *
  * A generic function rather than `component<P>`: `component` needs a concrete
  * prop type, and `Row` has to stay open so `cell` receives the caller's own
@@ -31,6 +36,7 @@
 import {
 	component,
 	each,
+	effect,
 	html,
 	memo,
 	onMount,
@@ -39,6 +45,7 @@ import {
 	signal,
 	type TemplateResult,
 } from "@c9up/aurora";
+import { Badge } from "../atoms/Badge.js";
 import { Button, buttonVariants } from "../atoms/Button.js";
 import { Checkbox } from "../atoms/Checkbox.js";
 import { Input } from "../atoms/Input.js";
@@ -46,9 +53,14 @@ import type { Child } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { type Column, cellOf, propertyOf } from "../lib/column.js";
 import {
+	ArrowLeftIcon,
+	ArrowRightIcon,
 	ChevronDownIcon,
 	ChevronsUpDownIcon,
 	ChevronUpIcon,
+	MoreHorizontalIcon,
+	PlusIcon,
+	XIcon,
 } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
@@ -78,13 +90,112 @@ import {
 	DropdownMenuCheckboxItem,
 	DropdownMenuContent,
 	DropdownMenuGroup,
+	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "./DropdownMenu.js";
+import { Popover, PopoverContent, PopoverTrigger } from "./Popover.js";
 
 export type { Column };
 
+/** The sort: a column and a direction. */
+export interface DataTableSort {
+	key: string;
+	direction: "asc" | "desc";
+}
+
+/** What the filters hold: the text of the filter box and the facets chosen. */
+export interface DataTableFilters {
+	/** The filter box. */
+	query: string;
+	/** The values chosen per faceted column, by column key. */
+	facets: Readonly<Record<string, readonly string[]>>;
+}
+
+/** The pinned columns, by key, in the order they are laid out. */
+export interface DataTableColumnPinning {
+	left: readonly string[];
+	right: readonly string[];
+}
+
+/** The state a server needs to load the rows. */
+export interface DataTableState {
+	sorting: DataTableSort | null;
+	filters: DataTableFilters;
+	/** From 1. */
+	page: number;
+	pageSize: number | undefined;
+}
+
+export interface DataTableFacetOption {
+	value: string;
+	/** What the list shows. Defaults to the value. */
+	label?: Child;
+}
+
+/** A faceted filter: a list of a column's values, each with its row count. */
+export interface DataTableFacet<Row> {
+	/** The filter button's name. Defaults to the column's `menuLabel` or key. */
+	title?: string;
+	/**
+	 * The values a row has in this column. Defaults to the row's property of
+	 * the column's key; return several for a row with several tags.
+	 */
+	value?: (row: Row) => string | readonly string[];
+	/**
+	 * The values listed. Default: every value found in the rows, sorted. Give
+	 * them to choose their order and labels, or to list values no row has yet.
+	 */
+	options?: readonly DataTableFacetOption[];
+	/**
+	 * The row count per value, for a table whose rows are only a page of the
+	 * whole (`manualFiltering`): the server knows, the table cannot. Default:
+	 * counted in the rows, over the other filters.
+	 */
+	counts?: Reactive<Readonly<Record<string, number>>>;
+}
+
+export interface DataTableColumn<Row> extends Column<Row> {
+	/**
+	 * The header over this column, or the headers over it from the outermost to
+	 * the innermost. Neighbouring columns with the same group share a header
+	 * cell that spans them.
+	 */
+	group?: string | readonly string[];
+	/** Pinned to the left or the right edge at first. */
+	pin?: "left" | "right";
+	/**
+	 * Lists a menu in the column's header that pins it left or right, or
+	 * unpins it. Default `false`.
+	 */
+	pinnable?: boolean;
+	/** A faceted filter over this column's values. */
+	facet?: true | DataTableFacet<Row>;
+}
+
+/** The words the table adds, for translation. */
+export interface DataTableLabels {
+	pinLeft: string;
+	pinRight: string;
+	unpin: string;
+	/** The pin menu button's name, followed by the column's name. */
+	columnMenu: string;
+	clearFilters: string;
+	reset: string;
+	selected: (count: number) => string;
+}
+
+const defaultLabels: DataTableLabels = {
+	pinLeft: "Pin left",
+	pinRight: "Pin right",
+	unpin: "Unpin",
+	columnMenu: "Column options:",
+	clearFilters: "Clear filters",
+	reset: "Reset",
+	selected: (count) => `${count} selected`,
+};
+
 export interface DataTableProps<Row> {
-	columns: readonly Column<Row>[];
+	columns: readonly DataTableColumn<Row>[];
 	/**
 	 * The rows, or an accessor for rows that change. An accessor must return the
 	 * same array until the data changes — a new one per read counts as new data
@@ -155,28 +266,115 @@ export interface DataTableProps<Row> {
 	 */
 	pagination?: "numbered" | "simple";
 	emptyMessage?: Child;
+	/** The words the table adds — see `DataTableLabels`. */
+	labels?: Partial<DataTableLabels>;
 	class?: string;
+
+	/**
+	 * Server mode: the rows come sorted. The table reports the sort and does
+	 * not apply it. As TanStack's `manualSorting`.
+	 */
+	manualSorting?: boolean;
+	/**
+	 * Server mode: the rows come filtered. The table reports the filters (the
+	 * filter box, the facets) and does not apply them. The filter box shows
+	 * when `filterPlaceholder` is given. As TanStack's `manualFiltering`.
+	 */
+	manualFiltering?: boolean;
+	/**
+	 * Server mode: the rows are the current page. The table reports the page
+	 * and does not slice. Needs `pageSize` and `rowCount`. As TanStack's
+	 * `manualPagination`.
+	 */
+	manualPagination?: boolean;
+	/**
+	 * How many rows the server holds for the current filters: it sets the page
+	 * count, `aria-rowcount` and the total of `selectionSummary`.
+	 */
+	rowCount?: Reactive<number>;
+	/**
+	 * Rows are being loaded: the table reads `aria-busy` and dims. Keep the
+	 * rows in place until the new ones arrive.
+	 */
+	loading?: Reactive<boolean>;
+
+	/** The sort, controlled: `null` for none. Omit to let the table own it. */
+	sorting?: Reactive<DataTableSort | null>;
+	defaultSorting?: DataTableSort | null;
+	onSortingChange?: (sorting: DataTableSort | null) => void;
+	/** The filters, controlled. Omit to let the table own them. */
+	filters?: Reactive<DataTableFilters>;
+	defaultFilters?: DataTableFilters;
+	onFiltersChange?: (filters: DataTableFilters) => void;
+	/** The page, from 1, controlled. Omit to let the table own it. */
+	page?: Reactive<number>;
+	onPageChange?: (page: number) => void;
+	/** The pinned columns, controlled. Omit to let the table own them. */
+	columnPinning?: Reactive<DataTableColumnPinning>;
+	onColumnPinningChange?: (pinning: DataTableColumnPinning) => void;
+	/**
+	 * Called with the whole state after the user changes the sort, the filters
+	 * or the page: the place to load rows in server mode.
+	 */
+	onStateChange?: (state: DataTableState) => void;
 }
 
-type SortDirection = "asc" | "desc";
+/** Columns pinned per edge that get a sticky offset. */
+const PIN_LEFT = [
+	"left-(--pin-l-0)",
+	"left-(--pin-l-1)",
+	"left-(--pin-l-2)",
+	"left-(--pin-l-3)",
+	"left-(--pin-l-4)",
+	"left-(--pin-l-5)",
+	"left-(--pin-l-6)",
+	"left-(--pin-l-7)",
+] as const;
+const PIN_RIGHT = [
+	"right-(--pin-r-0)",
+	"right-(--pin-r-1)",
+	"right-(--pin-r-2)",
+	"right-(--pin-r-3)",
+	"right-(--pin-r-4)",
+	"right-(--pin-r-5)",
+	"right-(--pin-r-6)",
+	"right-(--pin-r-7)",
+] as const;
+const SELECT_COLUMN = "__select__";
+
+interface PinInfo {
+	side: "left" | "right";
+	/** From the table's edge inward. */
+	ordinal: number;
+	/** The column next to the unpinned ones. */
+	edge: boolean;
+}
+
+const emptyFilters: DataTableFilters = { query: "", facets: {} };
+
+function pathOf<Row>(column: DataTableColumn<Row>): readonly string[] {
+	const group = column.group;
+	if (group === undefined) return [];
+	return typeof group === "string" ? [group] : group;
+}
 
 export function DataTable<Row>(props: DataTableProps<Row>): TemplateResult {
-	if (props.pageSize !== undefined || props.virtual === false)
-		return body(props, false);
+	const virtual = props.pageSize === undefined && props.virtual !== false;
 	// A component around the body: the list attaches on mount and detaches on
-	// unmount, and those hooks only run inside one. `component` needs a
-	// concrete prop type, which a generic `Row` is not, so the props are
-	// closed over rather than passed.
-	return component(() => body(props, true))();
+	// unmount, and the pinned columns are measured on mount; those hooks only
+	// run inside one. `component` needs a concrete prop type, which a generic
+	// `Row` is not, so the props are closed over rather than passed.
+	return component(() => body(props, virtual))();
 }
 
 function body<Row>(
 	props: DataTableProps<Row>,
 	virtual: boolean,
 ): TemplateResult {
-	const sortKey = signal<string | undefined>(undefined);
-	const sortDirection = signal<SortDirection>("asc");
-	const query = signal("");
+	const sortState = signal<DataTableSort | null>(props.defaultSorting ?? null);
+	const filterState = signal<DataTableFilters>(
+		props.defaultFilters ?? emptyFilters,
+	);
 	/**
 	 * The page, and the rows it was chosen in. Derived rather than reset by an
 	 * effect: when the rows are no longer those, the page reads as the first.
@@ -187,10 +385,106 @@ function body<Row>(
 	const selected = signal<readonly string[]>([]);
 	/** The keys of the columns hidden from the columns menu. */
 	const hidden = signal<readonly string[]>([]);
-	const shownColumns = memo(() =>
-		props.columns.filter((column) => !hidden().includes(column.key)),
-	);
+	const pinState = signal<DataTableColumnPinning>({
+		left: props.columns
+			.filter((column) => column.pin === "left")
+			.map((column) => column.key),
+		right: props.columns
+			.filter((column) => column.pin === "right")
+			.map((column) => column.key),
+	});
+	const pinning = (): DataTableColumnPinning =>
+		props.columnPinning !== undefined ? read(props.columnPinning) : pinState();
+	const currentSort = (): DataTableSort | null =>
+		props.sorting !== undefined ? read(props.sorting) : sortState();
+	const filters = (): DataTableFilters =>
+		props.filters !== undefined ? read(props.filters) : filterState();
+	const word = <K extends keyof DataTableLabels>(key: K): DataTableLabels[K] =>
+		props.labels?.[key] ?? defaultLabels[key];
+
+	const manualSorting = props.manualSorting === true;
+	const manualFiltering = props.manualFiltering === true;
+	const manualPagination = props.manualPagination === true;
 	const hideable = props.columns.filter((column) => column.hideable === true);
+	const facetColumns = props.columns.filter(
+		(column) => column.facet !== undefined,
+	);
+	const canPin =
+		props.columnPinning !== undefined ||
+		props.columns.some(
+			(column) => column.pin !== undefined || column.pinnable === true,
+		);
+	const hasFilterBox =
+		props.filterMatch !== undefined ||
+		(manualFiltering && props.filterPlaceholder !== undefined);
+
+	/** Visible columns, the pinned ones moved to their edge, as TanStack does. */
+	const shownColumns = memo((): readonly DataTableColumn<Row>[] => {
+		const shown = props.columns.filter(
+			(column) => !hidden().includes(column.key),
+		);
+		const { left, right } = pinning();
+		const byKey = (keys: readonly string[]): DataTableColumn<Row>[] =>
+			keys.flatMap((key) => shown.filter((column) => column.key === key));
+		const pinned = new Set([...left, ...right]);
+		return [
+			...byKey(left),
+			...shown.filter((column) => !pinned.has(column.key)),
+			...byKey(right),
+		];
+	});
+
+	/** Where each pinned column sticks. */
+	const pinInfo = memo((): ReadonlyMap<string, PinInfo> => {
+		const { left, right } = pinning();
+		const shown = shownColumns();
+		const leftKeys = shown
+			.filter((column) => left.includes(column.key))
+			.map((column) => column.key);
+		const rightKeys = shown
+			.filter(
+				(column) => right.includes(column.key) && !left.includes(column.key),
+			)
+			.map((column) => column.key);
+		const info = new Map<string, PinInfo>();
+		leftKeys.forEach((key, index) => {
+			info.set(key, {
+				side: "left",
+				ordinal: index,
+				edge: index === leftKeys.length - 1,
+			});
+		});
+		rightKeys.forEach((key, index) => {
+			const ordinal = rightKeys.length - 1 - index;
+			info.set(key, { side: "right", ordinal, edge: index === 0 });
+		});
+		return info;
+	});
+	/** The checkbox column sticks when a column is pinned to its side. */
+	const selectionSticky = memo(
+		() =>
+			props.selectable === true &&
+			[...pinInfo().values()].some((entry) => entry.side === "left"),
+	);
+
+	const levels = memo(
+		() =>
+			Math.max(0, ...shownColumns().map((column) => pathOf(column).length)) + 1,
+	);
+
+	function pinClass(
+		info: PinInfo | undefined,
+		header: boolean,
+	): string | undefined {
+		if (info === undefined) return undefined;
+		const offsets = info.side === "left" ? PIN_LEFT : PIN_RIGHT;
+		return cn(
+			"sticky bg-background in-data-[state=selected]:bg-muted",
+			header ? "z-[2]" : "z-[1]",
+			offsets[info.ordinal],
+			info.edge && (info.side === "left" ? "border-r" : "border-l"),
+		);
+	}
 
 	function sortableValue(row: Row, column: Column<Row>): string | number {
 		if (column.sortValue !== undefined) return column.sortValue(row);
@@ -198,34 +492,120 @@ function body<Row>(
 		return typeof value === "number" ? value : String(value ?? "");
 	}
 
-	/** The rows the filter keeps. */
+	/** The values a row has in a faceted column. */
+	function facetValues(row: Row, column: DataTableColumn<Row>): string[] {
+		const facet = column.facet;
+		if (facet !== undefined && facet !== true && facet.value !== undefined) {
+			const value = facet.value(row);
+			return typeof value === "string" ? [value] : [...value];
+		}
+		const value = propertyOf(row, column.key);
+		return value === null ? [] : [String(value)];
+	}
+
+	/**
+	 * Whether the filters keep a row, leaving out the facet of one column: the
+	 * count beside each of its values is what the rest of the filters leave.
+	 */
+	function keeps(
+		row: Row,
+		state: DataTableFilters,
+		except: string | undefined,
+	): boolean {
+		if (manualFiltering) return true;
+		const needle = state.query.trim().toLowerCase();
+		if (
+			needle !== "" &&
+			props.filterMatch !== undefined &&
+			props.filterMatch(row, needle) !== true
+		)
+			return false;
+		for (const column of facetColumns) {
+			if (column.key === except) continue;
+			const chosen = state.facets[column.key];
+			if (chosen === undefined || chosen.length === 0) continue;
+			if (!facetValues(row, column).some((value) => chosen.includes(value)))
+				return false;
+		}
+		return true;
+	}
+
+	/** The rows the filters keep. */
 	const filtered = memo((): readonly Row[] => {
 		const rows = read(props.rows);
-		const needle = query().trim().toLowerCase();
-		if (needle === "" || props.filterMatch === undefined) return rows;
-		return rows.filter((row) => props.filterMatch?.(row, needle) === true);
+		const state = filters();
+		if (manualFiltering) return rows;
+		const active =
+			state.query.trim() !== "" ||
+			Object.values(state.facets).some((values) => values.length > 0);
+		if (!active) return rows;
+		return rows.filter((row) => keeps(row, state, undefined));
 	});
 
+	function currentPage(): number {
+		const number = pageNumber();
+		return manualPagination ? number : Math.min(number, pageCount());
+	}
+
 	function pageNumber(): number {
+		if (props.page !== undefined) return read(props.page);
 		const { number, of } = page();
-		if (props.autoResetPage !== false && of !== read(props.rows)) return 1;
+		if (
+			props.autoResetPage !== false &&
+			!manualPagination &&
+			of !== read(props.rows)
+		)
+			return 1;
 		return number;
 	}
 
+	/**
+	 * Every change the user makes goes through here: the state the table owns
+	 * is set, the callbacks fire, and `onStateChange` gets the whole state, so
+	 * a server mode has one place to load from. A controlled value is not
+	 * set by this; the caller's own state is what shows.
+	 */
+	function change(patch: {
+		sorting?: DataTableSort | null;
+		filters?: DataTableFilters;
+		page?: number;
+	}): void {
+		const before = currentPage();
+		const next: DataTableState = {
+			sorting: patch.sorting !== undefined ? patch.sorting : currentSort(),
+			filters: patch.filters ?? filters(),
+			page: patch.page ?? before,
+			pageSize: props.pageSize,
+		};
+		if (patch.sorting !== undefined) {
+			sortState(patch.sorting);
+			props.onSortingChange?.(patch.sorting);
+		}
+		if (patch.filters !== undefined) {
+			filterState(patch.filters);
+			props.onFiltersChange?.(patch.filters);
+		}
+		if (patch.page !== undefined) {
+			page({ number: patch.page, of: read(props.rows) });
+			if (patch.page !== before) props.onPageChange?.(patch.page);
+		}
+		props.onStateChange?.(next);
+	}
+
 	function goToPage(number: number): void {
-		page({ number, of: read(props.rows) });
+		change({ page: number });
 	}
 
 	/** The rows the filter keeps, in the order sorted. */
 	const sorted = memo((): readonly Row[] => {
-		const key = sortKey();
+		const sort = currentSort();
 		const rows = filtered();
-		if (key === undefined) return rows;
+		if (sort === null || manualSorting) return rows;
 
-		const column = props.columns.find((entry) => entry.key === key);
+		const column = props.columns.find((entry) => entry.key === sort.key);
 		if (column === undefined) return rows;
 
-		const direction = sortDirection() === "asc" ? 1 : -1;
+		const direction = sort.direction === "asc" ? 1 : -1;
 		// A copy: sorting the caller's array in place would reorder their data as
 		// a side effect of rendering it.
 		return [...rows].sort((left, right) => {
@@ -237,18 +617,25 @@ function body<Row>(
 		});
 	});
 
+	/** The rows the filters keep, in the whole: the server's count, if given. */
+	function totalRows(): number {
+		return props.rowCount !== undefined
+			? read(props.rowCount)
+			: sorted().length;
+	}
+
 	function pageCount(): number {
 		if (props.pageSize === undefined) return 1;
-		return Math.max(1, Math.ceil(sorted().length / props.pageSize));
+		const total = manualPagination ? totalRows() : sorted().length;
+		return Math.max(1, Math.ceil(total / props.pageSize));
 	}
 
 	function visible(): readonly Row[] {
 		const rows = sorted();
-		if (props.pageSize === undefined) return rows;
+		if (props.pageSize === undefined || manualPagination) return rows;
 		// Clamp: filtering down to fewer pages while on the last one would
 		// otherwise show an empty table with no way back.
-		const current = Math.min(pageNumber(), pageCount());
-		const from = (current - 1) * props.pageSize;
+		const from = (currentPage() - 1) * props.pageSize;
 		return rows.slice(from, from + props.pageSize);
 	}
 
@@ -274,25 +661,97 @@ function body<Row>(
 				},
 			})
 		: undefined;
-	if (list !== undefined) {
-		onMount(() => {
-			const table = document.getElementById(tableId);
+
+	/**
+	 * Hand each pinned column the width of those before it. The offsets are
+	 * custom properties on the table, set by script: the cells read them by
+	 * class, so a row built later sticks in the right place with no work.
+	 */
+	function layoutPins(): void {
+		const table = document.getElementById(tableId);
+		if (table === null) return;
+		const widths = new Map<string, number>();
+		for (const head of table.querySelectorAll<HTMLElement>(
+			"thead th[data-column]",
+		)) {
+			const key = head.dataset.column;
+			if (key !== undefined)
+				widths.set(key, head.getBoundingClientRect().width);
+		}
+		const lefts: number[] = [];
+		const rights: number[] = [];
+		let before = selectionSticky() ? (widths.get(SELECT_COLUMN) ?? 0) : 0;
+		const leftOrder = [...pinInfo()].filter(([, info]) => info.side === "left");
+		for (const [key] of leftOrder) {
+			lefts.push(before);
+			before += widths.get(key) ?? 0;
+		}
+		const rightOrder = [...pinInfo()]
+			.filter(([, info]) => info.side === "right")
+			.reverse();
+		let after = 0;
+		for (const [key] of rightOrder) {
+			rights.push(after);
+			after += widths.get(key) ?? 0;
+		}
+		for (let index = 0; index < PIN_LEFT.length; index++) {
+			const left = lefts[index];
+			const right = rights[index];
+			if (left === undefined) table.style.removeProperty(`--pin-l-${index}`);
+			else table.style.setProperty(`--pin-l-${index}`, `${left}px`);
+			if (right === undefined) table.style.removeProperty(`--pin-r-${index}`);
+			else table.style.setProperty(`--pin-r-${index}`, `${right}px`);
+		}
+	}
+
+	let stopLayout: (() => void) | undefined;
+	onMount(() => {
+		const table = document.getElementById(tableId);
+		if (list !== undefined) {
 			tableBody = table?.querySelector("tbody") ?? null;
 			scrollBox =
 				table?.closest<HTMLElement>("[data-slot=table-container]") ?? null;
 			list.attach();
+		}
+		if (table === null || !canPin) return;
+		let frame = 0;
+		// After the frame: the cells have been rebuilt by then.
+		const schedule = (): void => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(layoutPins);
+		};
+		const stop = effect(() => {
+			pinInfo();
+			selectionSticky();
+			shownColumns();
+			schedule();
 		});
-		onUnmount(() => list.destroy());
-	}
+		const observer =
+			typeof ResizeObserver === "undefined"
+				? undefined
+				: new ResizeObserver(schedule);
+		observer?.observe(table);
+		stopLayout = () => {
+			stop();
+			observer?.disconnect();
+			cancelAnimationFrame(frame);
+		};
+	});
+	onUnmount(() => {
+		list?.destroy();
+		stopLayout?.();
+	});
 
 	function toggleSort(column: Column<Row>): void {
 		if (column.sortable === false) return;
-		if (sortKey() === column.key) {
-			sortDirection(sortDirection() === "asc" ? "desc" : "asc");
-			return;
-		}
-		sortKey(column.key);
-		sortDirection("asc");
+		const sort = currentSort();
+		change({
+			sorting: {
+				key: column.key,
+				direction:
+					sort?.key === column.key && sort.direction === "asc" ? "desc" : "asc",
+			},
+		});
 	}
 
 	function setSelection(keys: readonly string[]): void {
@@ -331,15 +790,65 @@ function body<Row>(
 		column: Column<Row>,
 	): "ascending" | "descending" | "none" | undefined {
 		if (column.sortable === false) return undefined;
-		if (sortKey() !== column.key) return "none";
-		return sortDirection() === "asc" ? "ascending" : "descending";
+		const sort = currentSort();
+		if (sort?.key !== column.key) return "none";
+		return sort.direction === "asc" ? "ascending" : "descending";
 	}
 
 	function sortIcon(column: Column<Row>): Child {
-		if (sortKey() !== column.key) {
+		const sort = currentSort();
+		if (sort?.key !== column.key) {
 			return ChevronsUpDownIcon({ class: "opacity-50" });
 		}
-		return sortDirection() === "asc" ? ChevronUpIcon() : ChevronDownIcon();
+		return sort.direction === "asc" ? ChevronUpIcon() : ChevronDownIcon();
+	}
+
+	function setPin(key: string, side: "left" | "right" | null): void {
+		const current = pinning();
+		const next: DataTableColumnPinning = {
+			left: current.left.filter((entry) => entry !== key),
+			right: current.right.filter((entry) => entry !== key),
+		};
+		if (side === "left") next.left = [...next.left, key];
+		if (side === "right") next.right = [...next.right, key];
+		pinState(next);
+		props.onColumnPinningChange?.(next);
+	}
+
+	/** A pinnable column's menu: pin it to a side, or unpin it. */
+	function renderPinMenu(column: DataTableColumn<Row>): Child {
+		const name = column.menuLabel ?? column.key;
+		return DropdownMenu({
+			children: () =>
+				html`${DropdownMenuTrigger({
+					class: buttonVariants({ variant: "ghost", size: "icon-xs" }),
+					children: html`<span class="sr-only">${word("columnMenu")} ${name}</span>${MoreHorizontalIcon()}`,
+				})}${DropdownMenuContent({
+					align: "start",
+					children: () => {
+						const side = pinInfo().get(column.key)?.side;
+						return DropdownMenuGroup({
+							children: [
+								DropdownMenuItem({
+									disabled: side === "left",
+									onSelect: () => setPin(column.key, "left"),
+									children: html`${ArrowLeftIcon()}${word("pinLeft")}`,
+								}),
+								DropdownMenuItem({
+									disabled: side === "right",
+									onSelect: () => setPin(column.key, "right"),
+									children: html`${ArrowRightIcon()}${word("pinRight")}`,
+								}),
+								DropdownMenuItem({
+									disabled: side === undefined,
+									onSelect: () => setPin(column.key, null),
+									children: html`${XIcon()}${word("unpin")}`,
+								}),
+							],
+						});
+					},
+				})}`,
+		});
 	}
 
 	/**
@@ -347,14 +856,18 @@ function body<Row>(
 	 * demo draws it, so the sort is reached with Tab and run with Enter or
 	 * Space. A click on a bare `<th>` would leave keyboard users without it.
 	 */
-	function headerOf(column: Column<Row>): Child {
-		if (column.sortable === false) return column.header;
-		return html`<button
+	function headerOf(column: DataTableColumn<Row>): Child {
+		const label: Child =
+			column.sortable === false
+				? column.header
+				: html`<button
 			type="button"
 			data-slot="data-table-sort"
 			class="${buttonVariants({ variant: "ghost" })}"
 			@click="${() => toggleSort(column)}"
 		>${column.header}${() => sortIcon(column)}</button>`;
+		if (column.pinnable !== true) return label;
+		return html`<div class="flex items-center gap-1">${label}${renderPinMenu(column)}</div>`;
 	}
 
 	const columnCount = (): number =>
@@ -366,34 +879,297 @@ function body<Row>(
 		return filtered().filter((row) => keys.has(props.rowKey(row))).length;
 	}
 
+	/**
+	 * One row of the header. With grouped columns the header has one row per
+	 * level: a group cell spans the neighbouring columns that share it
+	 * (`scope="colgroup"`), and a column's own cell sits on the row of its
+	 * depth and spans down to the last one.
+	 */
+	function headerCells(level: number): Child[] {
+		const columns = shownColumns();
+		const cells: Child[] = [];
+		if (level === 0 && props.selectable === true) {
+			cells.push(
+				TableHead({
+					"data-column": SELECT_COLUMN,
+					rowspan: levels() > 1 ? levels() : undefined,
+					class: cn(
+						"w-10",
+						selectionSticky() ? "sticky left-0 z-[2] bg-background" : undefined,
+					),
+					children: Checkbox({
+						label: props.selectAllLabel ?? "Select all rows on this page",
+						checked: () => {
+							const keys = visible().map(props.rowKey);
+							return (
+								keys.length > 0 && keys.every((key) => selected().includes(key))
+							);
+						},
+						indeterminate: () => {
+							const keys = visible().map(props.rowKey);
+							const chosen = keys.filter((key) =>
+								selected().includes(key),
+							).length;
+							return chosen > 0 && chosen < keys.length;
+						},
+						onCheckedChange: toggleAllVisible,
+					}),
+				}),
+			);
+		}
+		let index = 0;
+		while (index < columns.length) {
+			const column = columns[index];
+			if (column === undefined) break;
+			const path = pathOf(column);
+			if (path.length === level) {
+				cells.push(
+					TableHead({
+						"data-column": column.key,
+						rowspan: levels() - level > 1 ? levels() - level : undefined,
+						class: cn(column.class, pinClass(pinInfo().get(column.key), true)),
+						sort: () => ariaSortFor(column),
+						children: headerOf(column),
+					}),
+				);
+				index++;
+			} else if (path.length > level) {
+				const prefix = path.slice(0, level + 1);
+				let end = index + 1;
+				while (end < columns.length) {
+					const next = columns[end];
+					const nextPath = next === undefined ? [] : pathOf(next);
+					if (
+						nextPath.length <= level ||
+						prefix.some((name, depth) => nextPath[depth] !== name)
+					)
+						break;
+					end++;
+				}
+				const spanned = columns.slice(index, end);
+				const sides = new Set(
+					spanned.map((entry) => pinInfo().get(entry.key)?.side),
+				);
+				const side = sides.size === 1 ? [...sides][0] : undefined;
+				const anchor = side === "right" ? spanned.at(-1) : spanned[0];
+				cells.push(
+					TableHead({
+						scope: "colgroup",
+						colspan: end - index,
+						class: cn(
+							"border-b text-center",
+							side === undefined || anchor === undefined
+								? undefined
+								: pinClass(pinInfo().get(anchor.key), true),
+						),
+						children: path[level],
+					}),
+				);
+				index = end;
+			} else {
+				index++;
+			}
+		}
+		return cells;
+	}
+
+	/** The faceted values and the rows each has, for one column. */
+	const facetLists = new Map(
+		facetColumns.map((column) => {
+			const facet = column.facet === true ? undefined : column.facet;
+			const derived = memo((): readonly string[] => {
+				if (facet?.options !== undefined) return [];
+				const values = new Set<string>();
+				for (const row of read(props.rows))
+					for (const value of facetValues(row, column)) values.add(value);
+				return [...values].sort((a, b) => a.localeCompare(b));
+			});
+			const counted = memo((): ReadonlyMap<string, number> => {
+				const counts = new Map<string, number>();
+				const state = filters();
+				for (const row of read(props.rows)) {
+					if (!keeps(row, state, column.key)) continue;
+					for (const value of new Set(facetValues(row, column)))
+						counts.set(value, (counts.get(value) ?? 0) + 1);
+				}
+				return counts;
+			});
+			const options = memo(() => {
+				const given =
+					facet?.counts === undefined ? undefined : read(facet.counts);
+				const chosen = filters().facets[column.key] ?? [];
+				const base: DataTableFacetOption[] =
+					facet?.options !== undefined
+						? [...facet.options]
+						: derived().map((value) => ({ value }));
+				for (const value of chosen)
+					if (!base.some((option) => option.value === value))
+						base.push({ value });
+				return base.map((option) => ({
+					value: option.value,
+					label: option.label ?? option.value,
+					count:
+						given === undefined
+							? (counted().get(option.value) ?? 0)
+							: (given[option.value] ?? 0),
+				}));
+			});
+			return [column.key, options] as const;
+		}),
+	);
+
+	function setFacet(key: string, values: readonly string[]): void {
+		const state = filters();
+		const facets = Object.fromEntries(
+			Object.entries(state.facets).filter(([entry]) => entry !== key),
+		);
+		change({
+			filters: {
+				...state,
+				facets: values.length === 0 ? facets : { ...facets, [key]: values },
+			},
+			page: 1,
+		});
+	}
+
+	function filtersActive(): boolean {
+		const state = filters();
+		return (
+			state.query !== "" ||
+			Object.values(state.facets).some((values) => values.length > 0)
+		);
+	}
+
+	/**
+	 * A faceted filter, as shadcn's "tasks" example: a dashed button over a
+	 * list of the column's values, each with its count, several chosen at once.
+	 * A popover rather than a menu: a menu closes at each choice.
+	 */
+	function renderFacet(column: DataTableColumn<Row>): Child {
+		const facet = column.facet === true ? undefined : column.facet;
+		const title =
+			facet?.title ??
+			column.menuLabel ??
+			(typeof column.header === "string" ? column.header : column.key);
+		const options = facetLists.get(column.key);
+		const chosen = (): readonly string[] => filters().facets[column.key] ?? [];
+		const labelOf = (value: string): Child =>
+			options?.().find((option) => option.value === value)?.label ?? value;
+		const toggle = (value: string): void =>
+			setFacet(
+				column.key,
+				chosen().includes(value)
+					? chosen().filter((entry) => entry !== value)
+					: [...chosen(), value],
+			);
+		return Popover({
+			children: () =>
+				html`${PopoverTrigger({
+					class: cn(
+						buttonVariants({ variant: "outline", size: "sm" }),
+						"border-dashed",
+					),
+					children: html`${PlusIcon()}${title}${() =>
+						chosen().length === 0
+							? null
+							: html`<span class="sr-only">: </span><span class="mx-1 h-4 w-px bg-border" aria-hidden="true"></span>${
+									chosen().length > 2
+										? Badge({
+												variant: "secondary",
+												children: word("selected")(chosen().length),
+											})
+										: chosen().map(
+												(value, index) =>
+													html`${index > 0 ? html`<span class="sr-only">, </span>` : null}${Badge(
+														{
+															variant: "secondary",
+															children: labelOf(value),
+														},
+													)}`,
+											)
+								}`}`,
+				})}${PopoverContent({
+					align: "start",
+					class: "w-56 p-1",
+					children:
+						() => html`<div role="group" aria-label="${title}" class="flex flex-col">
+						${each(
+							() => options?.() ?? [],
+							(option) => option.value,
+							(
+								option,
+							) => html`<label class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent">
+								${Checkbox({
+									checked: () => chosen().includes(option().value),
+									onCheckedChange: () => toggle(option().value),
+								})}
+								<span class="flex-1 truncate">${() => option().label}</span>
+								<span class="sr-only">, </span>
+								<span class="ml-auto text-xs text-muted-foreground tabular-nums">${() => option().count}</span>
+							</label>`,
+						)}
+					</div>
+					${() =>
+						chosen().length === 0
+							? null
+							: html`<div class="border-t p-1">${Button({
+									variant: "ghost",
+									size: "sm",
+									class: "w-full justify-center",
+									onClick: () => setFacet(column.key, []),
+									children: word("clearFilters"),
+								})}</div>`}`,
+				})}`,
+		});
+	}
+
 	const toolbar =
-		props.filterMatch === undefined && hideable.length === 0
+		!hasFilterBox && hideable.length === 0 && facetColumns.length === 0
 			? null
-			: html`<div data-slot="data-table-toolbar" class="flex items-center">${
-					props.filterMatch === undefined
-						? null
-						: Input({
+			: html`<div data-slot="data-table-toolbar" class="flex flex-wrap items-center gap-2">${
+					hasFilterBox
+						? Input({
 								type: "search",
 								placeholder: props.filterPlaceholder ?? "Filter…",
 								label:
 									props.filterLabel ?? props.filterPlaceholder ?? "Filter…",
 								class: "max-w-sm",
-								onInput: (value) => {
-									query(value);
-									goToPage(1);
-								},
+								value:
+									props.filters === undefined
+										? undefined
+										: () => filters().query,
+								onInput: (value) =>
+									change({
+										filters: { ...filters(), query: value },
+										page: 1,
+									}),
 							})
+						: null
+				}${facetColumns.map(renderFacet)}${
+					facetColumns.length === 0 && !hasFilterBox
+						? null
+						: () =>
+								filtersActive()
+									? Button({
+											variant: "ghost",
+											size: "sm",
+											onClick: () => change({ filters: emptyFilters, page: 1 }),
+											children: html`${word("reset")}${XIcon()}`,
+										})
+									: null
 				}${hideable.length === 0 ? null : renderColumnsMenu()}</div>`;
 
 	return html`<div data-slot="data-table" class="${cn("flex flex-col gap-4", props.class)}">
 		${toolbar}
 		<div class="overflow-hidden rounded-lg border">${Table({
 			id: tableId,
+			class: "transition-opacity aria-busy:opacity-60",
 			containerClass: virtual
 				? cn("overflow-y-auto", props.scrollClass ?? "max-h-96")
 				: undefined,
+			"aria-busy": props.loading,
 			"aria-rowcount": virtual
-				? () => (isEmpty() ? undefined : sorted().length + 1)
+				? () => (isEmpty() ? undefined : totalRows() + levels())
 				: undefined,
 			children: [
 				TableHeader({
@@ -402,42 +1178,13 @@ function body<Row>(
 					class: virtual
 						? "sticky top-0 z-10 bg-background shadow-[inset_0_-1px_0_var(--border)]"
 						: undefined,
-					children: TableRow({
-						"aria-rowindex": virtual ? 1 : undefined,
-						children: () => [
-							props.selectable === true
-								? TableHead({
-										class: "w-10",
-										children: Checkbox({
-											label:
-												props.selectAllLabel ?? "Select all rows on this page",
-											checked: () => {
-												const keys = visible().map(props.rowKey);
-												return (
-													keys.length > 0 &&
-													keys.every((key) => selected().includes(key))
-												);
-											},
-											indeterminate: () => {
-												const keys = visible().map(props.rowKey);
-												const chosen = keys.filter((key) =>
-													selected().includes(key),
-												).length;
-												return chosen > 0 && chosen < keys.length;
-											},
-											onCheckedChange: toggleAllVisible,
-										}),
-									})
-								: null,
-							...shownColumns().map((column) =>
-								TableHead({
-									class: column.class,
-									sort: () => ariaSortFor(column),
-									children: headerOf(column),
-								}),
-							),
-						],
-					}),
+					children: () =>
+						Array.from({ length: levels() }, (_, level) =>
+							TableRow({
+								"aria-rowindex": virtual ? level + 1 : undefined,
+								children: () => headerCells(level),
+							}),
+						),
 				}),
 				TableBody({
 					// Rows by key: a re-read, a sort or a page change keeps the rows
@@ -505,7 +1252,10 @@ function body<Row>(
 		if (summary === undefined) return pager;
 		return html`<div data-slot="data-table-footer" class="flex items-center justify-end space-x-2">
 			<div class="flex-1 text-sm text-muted-foreground">${() =>
-				summary(selectedAmongFiltered(), filtered().length)}</div>
+				summary(
+					selectedAmongFiltered(),
+					props.rowCount !== undefined ? totalRows() : filtered().length,
+				)}</div>
 			${pager}
 		</div>`;
 	}
@@ -513,20 +1263,20 @@ function body<Row>(
 	/** Previous and Next, as shadcn's data table demo pages. */
 	function renderSimplePager(): Child {
 		const current = (): number => Math.min(pageNumber(), pageCount());
-		const word = (key: keyof PaginationLabels): string =>
+		const pagerWord = (key: keyof PaginationLabels): string =>
 			props.paginationLabels?.[key] ?? paginationLabels[key];
 		return html`<div data-slot="data-table-pager" class="space-x-2">${Button({
 			variant: "outline",
 			size: "sm",
 			disabled: () => current() <= 1,
 			onClick: () => goToPage(Math.max(current() - 1, 1)),
-			children: word("previous"),
+			children: pagerWord("previous"),
 		})}${Button({
 			variant: "outline",
 			size: "sm",
 			disabled: () => current() >= pageCount(),
 			onClick: () => goToPage(Math.min(current() + 1, pageCount())),
-			children: word("next"),
+			children: pagerWord("next"),
 		})}</div>`;
 	}
 
@@ -542,17 +1292,17 @@ function body<Row>(
 		const go = (target: number) => (): void => {
 			goToPage(Math.min(Math.max(target, 1), pageCount()));
 		};
-		const word = (key: keyof PaginationLabels): string =>
+		const pagerWord = (key: keyof PaginationLabels): string =>
 			props.paginationLabels?.[key] ?? paginationLabels[key];
 		return Pagination({
-			"aria-label": word("navigation"),
+			"aria-label": pagerWord("navigation"),
 			children: () =>
 				PaginationContent({
 					children: [
 						PaginationItem({
 							children: PaginationPrevious({
-								"aria-label": word("previousPage"),
-								children: word("previous"),
+								"aria-label": pagerWord("previousPage"),
+								children: pagerWord("previous"),
 								disabled: () => current() <= 1,
 								onSelect: go(current() - 1),
 							}),
@@ -561,7 +1311,7 @@ function body<Row>(
 							PaginationItem({
 								children:
 									entry === null
-										? PaginationEllipsis({ label: word("morePages") })
+										? PaginationEllipsis({ label: pagerWord("morePages") })
 										: PaginationLink({
 												children: String(entry),
 												isActive: () => current() === entry,
@@ -571,8 +1321,8 @@ function body<Row>(
 						),
 						PaginationItem({
 							children: PaginationNext({
-								"aria-label": word("nextPage"),
-								children: word("next"),
+								"aria-label": pagerWord("nextPage"),
+								children: pagerWord("next"),
 								disabled: () => current() >= pageCount(),
 								onSelect: go(current() + 1),
 							}),
@@ -628,13 +1378,18 @@ function body<Row>(
 	function renderRow(row: ReadSignal<Row>, index?: () => number): Child {
 		const key = props.rowKey(row());
 		return TableRow({
-			"aria-rowindex": index === undefined ? undefined : () => index() + 2,
+			"aria-rowindex":
+				index === undefined ? undefined : () => index() + levels() + 1,
 			"data-index": index,
 			selected: () => selected().includes(key),
 			// Rebuilt when a column is hidden or shown, and only then.
 			children: () => [
 				props.selectable === true
 					? TableCell({
+							"data-column": SELECT_COLUMN,
+							class: selectionSticky()
+								? "sticky left-0 z-[1] bg-background in-data-[state=selected]:bg-muted"
+								: undefined,
 							children: Checkbox({
 								label: () =>
 									props.selectRowLabel?.(row()) ?? `Select row ${key}`,
@@ -645,7 +1400,8 @@ function body<Row>(
 					: null,
 				...shownColumns().map((column) =>
 					TableCell({
-						class: column.class,
+						"data-column": column.key,
+						class: cn(column.class, pinClass(pinInfo().get(column.key), false)),
 						children: () => cellOf(row(), column),
 					}),
 				),

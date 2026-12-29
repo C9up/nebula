@@ -247,6 +247,78 @@ describe("CommandItems in a browser", () => {
 		expectBoxCovered();
 	});
 
+	it("sorts 5,000 options by fuzzy score in under 16 ms a keystroke", async () => {
+		cleanups.push(render(Command({ children: parts() }), host));
+		await settle();
+		list().scrollTop = 40_000;
+		await settle();
+		const typed = [
+			"c",
+			"co",
+			"cou",
+			"coun",
+			"cn 4",
+			"cn 49",
+			"cn 499",
+			"cn 4999",
+		];
+		const times: number[] = [];
+		for (const text of typed) {
+			const start = performance.now();
+			input().value = text;
+			input().dispatchEvent(new Event("input", { bubbles: true }));
+			// What the keystroke costs before the browser can paint: the handler
+			// and the microtasks it queues.
+			await Promise.resolve();
+			await Promise.resolve();
+			times.push(performance.now() - start);
+			await settle(2);
+		}
+		console.info(`keystroke ms: ${times.map((t) => t.toFixed(1)).join(" ")}`);
+		// The median holds the 16 ms budget; the worst keystroke only has to stay
+		// clear of a stall (a garbage collection on a loaded machine).
+		const median = [...times].sort((a, b) => a - b)[times.length >> 1] ?? 0;
+		expect(median).toBeLessThan(16);
+		expect(Math.max(...times)).toBeLessThan(60);
+		// The best match is first, built and in view, and the counts are right.
+		expectHighlightShown("Country 4999");
+		const first = options()[0];
+		expect(first?.textContent).toBe("Country 4999");
+		expect(first?.getAttribute("aria-posinset")).toBe("1");
+		const size = Number(first?.getAttribute("aria-setsize"));
+		expect(size).toBeGreaterThan(1);
+		expect(size).toBeLessThan(5000);
+		expectBoxCovered();
+		expect(errors).toEqual([]);
+	});
+
+	it("keeps the arrows on the sorted order and marks the matched letters", async () => {
+		cleanups.push(
+			render(
+				Command({
+					highlight: true,
+					children: parts(),
+				}),
+				host,
+			),
+		);
+		await settle();
+		input().value = "cn 12";
+		input().dispatchEvent(new Event("input", { bubbles: true }));
+		await settle();
+		const first = options()[0];
+		expect(first?.textContent).toBe("Country 12");
+		expect(
+			first?.querySelectorAll("[data-slot='command-match']").length,
+		).toBeGreaterThan(0);
+		await key("ArrowDown");
+		const id = input().getAttribute("aria-activedescendant") ?? "";
+		expect(document.getElementById(id)?.getAttribute("aria-posinset")).toBe(
+			"2",
+		);
+		expect(errors).toEqual([]);
+	});
+
 	it("measures options of their own heights", async () => {
 		cleanups.push(render(Command({ children: parts(true) }), host));
 		await settle();

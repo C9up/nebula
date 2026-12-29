@@ -18,10 +18,16 @@
  * this one otherwise.
  */
 
-import { component, html } from "@c9up/aurora";
+import { component, createContext, html, inject, provide } from "@c9up/aurora";
+import { type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { accessor, type Reactive, read } from "../lib/props.js";
 
+/**
+ * One entry of the `options` list. It shares its name with the
+ * `NativeSelectOption` part below: a type and a component, as shadcn's names
+ * them both.
+ */
 export interface NativeSelectOption {
 	value: string;
 	label: string;
@@ -37,7 +43,18 @@ export const nativeSelectClasses =
 const optionClasses = "bg-[Canvas] text-[CanvasText]";
 
 export interface NativeSelectProps {
-	options: readonly NativeSelectOption[];
+	/**
+	 * The entries as data. Optional since the parts came: `options` and the
+	 * `NativeSelectOption` / `NativeSelectOptGroup` children can be used
+	 * together, the options first.
+	 */
+	options?: readonly NativeSelectOption[];
+	/**
+	 * shadcn's form: `NativeSelectOption` and `NativeSelectOptGroup` as
+	 * children. Pass a plain value or an accessor; either is called inside the
+	 * select, so the parts follow its `value`.
+	 */
+	children?: Slot;
 	id?: string;
 	name?: string;
 	value?: Reactive<string | undefined>;
@@ -69,6 +86,64 @@ export interface NativeSelectProps {
 	onValueChange?: (value: string, event: Event) => void;
 }
 
+/** The select's current value, for the parts written as its children. */
+const NativeSelectValue = createContext<() => string | undefined>(
+	"NativeSelect",
+	() => undefined,
+);
+
+export interface NativeSelectOptionProps {
+	value?: Reactive<string>;
+	/** What the option shows when it differs from its text. */
+	label?: Reactive<string | undefined>;
+	disabled?: Reactive<boolean>;
+	/** Marks the option chosen, when the select has no `value` of its own. */
+	selected?: Reactive<boolean>;
+	class?: Reactive<string>;
+	children?: Slot;
+}
+
+export interface NativeSelectOptGroupProps {
+	label?: Reactive<string | undefined>;
+	disabled?: Reactive<boolean>;
+	class?: Reactive<string>;
+	children?: Slot;
+}
+
+/** An `<option>`, as shadcn's: `value`, `label`, `disabled`, `selected`. */
+export const NativeSelectOption = component<NativeSelectOptionProps>(
+	(props) => {
+		const chosen = inject(NativeSelectValue);
+		// The select's own value wins; `selected` is for a select that has none.
+		const selected = (): boolean => {
+			const current = chosen();
+			const value = read(props.value);
+			if (current !== undefined && value !== undefined)
+				return current === value;
+			return read(props.selected) === true;
+		};
+		return html`<option
+			data-slot="native-select-option"
+			class="${() => cn(optionClasses, read(props.class))}"
+			value="${() => read(props.value)}"
+			label="${() => read(props.label)}"
+			?disabled="${() => read(props.disabled) === true}"
+			?selected="${selected}"
+		>${slot(props.children)}</option>`;
+	},
+);
+
+/** An `<optgroup>`, as shadcn's: `label`, `disabled`, and options inside. */
+export const NativeSelectOptGroup = component<NativeSelectOptGroupProps>(
+	(props) =>
+		html`<optgroup
+			data-slot="native-select-optgroup"
+			class="${() => cn(optionClasses, read(props.class))}"
+			label="${() => read(props.label)}"
+			?disabled="${() => read(props.disabled) === true}"
+		>${slot(props.children)}</optgroup>`,
+);
+
 function selectedValue(event: Event): string {
 	const target = event.target;
 	return target instanceof HTMLSelectElement ? target.value : "";
@@ -76,6 +151,7 @@ function selectedValue(event: Event): string {
 
 export const NativeSelect = component<NativeSelectProps>((props) => {
 	const size = (): "sm" | "default" => read(props.size) ?? "default";
+	provide(NativeSelectValue, () => read(props.value));
 
 	/**
 	 * Options grouped in source order.
@@ -86,7 +162,7 @@ export const NativeSelect = component<NativeSelectProps>((props) => {
 	 */
 	function runs(): Array<{ group?: string; items: NativeSelectOption[] }> {
 		const out: Array<{ group?: string; items: NativeSelectOption[] }> = [];
-		for (const option of props.options) {
+		for (const option of props.options ?? []) {
 			const last = out[out.length - 1];
 			if (last !== undefined && last.group === option.group)
 				last.items.push(option);
@@ -166,7 +242,7 @@ export const NativeSelect = component<NativeSelectProps>((props) => {
 					?required="${required}"
 					class="${classes}"
 					@change="${onChange}"
-				>${placeholderOption}${options}</select>`
+				>${placeholderOption}${options}${slot(props.children)}</select>`
 			: html`<select
 					data-size="${size}"
 					id="${props.id}"
@@ -178,7 +254,7 @@ export const NativeSelect = component<NativeSelectProps>((props) => {
 					.value="${accessor(props.value, "")}"
 					class="${classes}"
 					@change="${onChange}"
-				>${placeholderOption}${options}</select>`;
+				>${placeholderOption}${options}${slot(props.children)}</select>`;
 
 	return html`<div
 		data-slot="native-select"
