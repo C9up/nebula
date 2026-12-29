@@ -13,6 +13,8 @@ export interface Mounted {
 	dispose(): void;
 }
 
+const mounted = new Set<Mounted>();
+
 /**
  * Render a template into a fresh host attached to the document.
  *
@@ -24,13 +26,27 @@ export function mount(template: TemplateResult): Mounted {
 	const host = document.createElement("div");
 	document.body.appendChild(host);
 	const stop = render(template, host);
-	return {
+	const view: Mounted = {
 		host,
 		dispose(): void {
+			mounted.delete(view);
 			stop();
 			host.remove();
 		},
 	};
+	mounted.add(view);
+	return view;
+}
+
+/**
+ * Unmount every view still in the document.
+ *
+ * Emptying the body is not enough for a component that holds a timer: only
+ * unmounting clears it, and one left behind fires after the test file ended,
+ * when there is no document any more.
+ */
+export function disposeAll(): void {
+	for (const view of [...mounted]) view.dispose();
 }
 
 /**

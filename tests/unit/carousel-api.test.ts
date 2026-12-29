@@ -14,9 +14,10 @@ import {
 	CarouselPrevious,
 	useCarousel,
 } from "../../src/organisms/Carousel.js";
-import { mount, press } from "./helpers.js";
+import { disposeAll, mount, press } from "./helpers.js";
 
 afterEach(() => {
+	disposeAll();
 	document.body.innerHTML = "";
 });
 

@@ -12,9 +12,10 @@ import {
 	CarouselNext,
 	CarouselPrevious,
 } from "../../src/organisms/Carousel.js";
-import { mount } from "./helpers.js";
+import { disposeAll, mount } from "./helpers.js";
 
 afterEach(() => {
+	disposeAll();
 	document.body.innerHTML = "";
 });
 
