@@ -472,6 +472,8 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 		return Math.min(Math.max(current + direction * rows, 0), count() - 1);
 	}
 
+	// Written by hand rather than with key modifiers: every key starts from the
+	// active node, and Left and Right are mirrored in a right-to-left page.
 	function onKeyDown(event: KeyboardEvent): void {
 		if (event.altKey || event.ctrlKey || event.metaKey) return;
 		const flat = untrack(nodes);

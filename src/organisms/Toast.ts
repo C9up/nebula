@@ -72,9 +72,8 @@
  *   fixed inside `Toaster`, with no other way in.
  * - **`data-swipe-ignore`** marks an element a swipe does not start from.
  *   Base UI also reads an attribute named after itself.
- * - **F6 is aurora's `hotkey`**, so it stays quiet while the person types in a
- *   field or an input method composes a character. Base UI's fires from a field
- *   too.
+ * - **F6 is aurora's `hotkey`**, so it stays quiet while an input method
+ *   composes a character. It fires from a text field, as Base UI's does.
  *
  * THE SWIPE STAYS HAND-WRITTEN, not aurora's `@pan` or `@swipe`, because they
  * would not decide the same way as Base UI:

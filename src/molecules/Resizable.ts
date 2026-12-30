@@ -754,6 +754,8 @@ export const ResizablePanelGroup = component<ResizablePanelGroupProps>(
 					},
 				};
 			},
+			// Compared by hand rather than with key modifiers: the arrows depend on
+			// the orientation, and are mirrored in a right-to-left page.
 			keyDown(handle, event) {
 				if (props.disabled === true) return;
 				const rtl = this.rtl();

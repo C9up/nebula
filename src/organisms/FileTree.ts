@@ -129,6 +129,8 @@ export const FileTree = component<FileTreeProps>((props) => {
 	});
 	provide<number>(LevelContext, 1);
 
+	// Written by hand rather than with key modifiers: every key starts from the
+	// focused row, and what it does depends on whether that row is a folder.
 	function onKeyDown(event: KeyboardEvent): void {
 		const tree = event.currentTarget;
 		const target = event.target;

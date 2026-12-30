@@ -257,6 +257,9 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 		if (item !== undefined) props.onActivate?.(item, index);
 	}
 
+	// Written by hand rather than with key modifiers: every key starts from the
+	// active cell, Ctrl changes what some do, and Left and Right are mirrored in
+	// a right-to-left page.
 	function onKeyDown(event: KeyboardEvent): void {
 		if (event.altKey) return;
 		const total = untrack(() => count());

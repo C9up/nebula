@@ -1126,6 +1126,8 @@ export function virtualActive(options: VirtualActiveOptions): VirtualActive {
 		return index;
 	}
 
+	// Compared by hand rather than with key modifiers: the caller hands the event
+	// over and needs to know if it was used, and the arrows depend on the axis.
 	function handleKey(event: KeyboardEvent): boolean {
 		if (event.altKey || event.ctrlKey || event.metaKey) return false;
 		const count = untrack(countOf);
