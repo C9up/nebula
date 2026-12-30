@@ -168,6 +168,36 @@ describe("an unmounted toast region", () => {
 		expect(vi.getTimerCount()).toBe(0);
 	});
 
+	it("leaves nothing behind once its toast has closed: Toast", async () => {
+		const left = watchListeners();
+		dispose = render(Toaster({}), host);
+		const id = toast.add({ title: "One" });
+		await advance();
+		expect(host.querySelector("[data-slot=toast]")).not.toBeNull();
+		toast.close(id);
+		await advance(1000);
+		expect(host.querySelector("[data-slot=toast]")).toBeNull();
+		dispose();
+		dispose = undefined;
+		expect(left()).toEqual([]);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it("leaves nothing behind once its toast has closed: Sonner", async () => {
+		const left = watchListeners();
+		dispose = render(SonnerToaster({}), host);
+		const id = sonner("One");
+		await advance();
+		expect(host.querySelector("[data-sonner-toast]")).not.toBeNull();
+		sonner.dismiss(id);
+		await advance(1000);
+		expect(host.querySelector("[data-sonner-toast]")).toBeNull();
+		dispose();
+		dispose = undefined;
+		expect(left()).toEqual([]);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
 	it("leaves no listener and no timer behind: Sonner", async () => {
 		const left = watchListeners();
 		dispose = render(SonnerToaster({}), host);

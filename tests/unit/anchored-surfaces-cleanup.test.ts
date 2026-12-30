@@ -209,19 +209,34 @@ describe("an unmounted anchored surface", () => {
 		leaves(dispose);
 	});
 
+	const navigation = () =>
+		NavigationMenu({
+			children: () =>
+				NavigationMenuList({
+					children: () =>
+						NavigationMenuItem({
+							children: () =>
+								html`${NavigationMenuTrigger({ children: "Products" })}${NavigationMenuContent({ children: () => "Panel" })}`,
+						}),
+				}),
+		});
+
+	it("NavigationMenu opened, then closed", () => {
+		const dispose = show(navigation);
+		const expanded = () =>
+			document
+				.querySelector("[data-slot=navigation-menu-trigger]")
+				?.getAttribute("aria-expanded");
+		fire("navigation-menu-trigger", "click");
+		expect(expanded()).toBe("true");
+		pressEscape();
+		vi.runAllTimers();
+		expect(expanded()).toBe("false");
+		leaves(dispose);
+	});
+
 	it("NavigationMenu waiting to open", () => {
-		const dispose = show(() =>
-			NavigationMenu({
-				children: () =>
-					NavigationMenuList({
-						children: () =>
-							NavigationMenuItem({
-								children: () =>
-									html`${NavigationMenuTrigger({ children: "Products" })}${NavigationMenuContent({ children: () => "Panel" })}`,
-							}),
-					}),
-			}),
-		);
+		const dispose = show(navigation);
 		fire("navigation-menu-trigger", "pointerenter");
 		expect(vi.getTimerCount()).toBeGreaterThan(0);
 		leaves(dispose);

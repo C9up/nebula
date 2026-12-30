@@ -166,6 +166,60 @@ describe("Sonner > leaving", () => {
 		expect(toasts()).toHaveLength(0);
 	});
 
+	/** One second in, held for twenty, then what was left of the four runs. */
+	async function heldBy(hold: () => void, release: () => void): Promise<void> {
+		view = mount(Toaster({}));
+		toast("Read me");
+		await advance(1000);
+		hold();
+		await advance(20_000);
+		expect(toasts()[0]?.dataset.removed).toBe("false");
+		release();
+		await advance(2800);
+		expect(toasts()[0]?.dataset.removed).toBe("false");
+		await advance(1500);
+		expect(toasts()).toHaveLength(0);
+	}
+
+	it("holds every timer while the hotkey has the focus in the stack", async () => {
+		const outside = document.createElement("button");
+		document.body.appendChild(outside);
+		outside.focus();
+		await heldBy(
+			() => {
+				document.dispatchEvent(
+					new KeyboardEvent("keydown", {
+						altKey: true,
+						key: "t",
+						code: "KeyT",
+						bubbles: true,
+					}),
+				);
+				expect(document.activeElement).toBe(one("[data-sonner-toaster]"));
+			},
+			() => {
+				// Leaving the stack: the pointer's exit is what folds it, as in sonner.
+				outside.focus();
+				one("[data-sonner-toaster]")?.dispatchEvent(
+					new PointerEvent("pointerleave"),
+				);
+			},
+		);
+	});
+
+	it("holds every timer while the tab is hidden", async () => {
+		const hidden = vi.spyOn(document, "hidden", "get");
+		const turn = (value: boolean): void => {
+			hidden.mockReturnValue(value);
+			document.dispatchEvent(new Event("visibilitychange"));
+		};
+		await heldBy(
+			() => turn(true),
+			() => turn(false),
+		);
+		hidden.mockRestore();
+	});
+
 	it("dismisses one by id, or all at once, calling onDismiss", async () => {
 		view = mount(Toaster({}));
 		const onDismiss = vi.fn();
