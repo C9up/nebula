@@ -44,6 +44,8 @@ import {
 	html,
 	inject,
 	provide,
+	type Ref,
+	ref,
 	signal,
 	type TemplateResult,
 } from "@c9up/aurora";
@@ -79,12 +81,14 @@ interface RegisteredContent {
 }
 
 interface DialogApi {
-	readonly triggerId: string;
-	readonly panelId: string;
 	readonly titleId: string;
 	readonly descriptionId: string;
 	readonly open: () => boolean;
 	setOpen(next: boolean): void;
+	/** A trigger announcing its button: where the focus returns. */
+	declareTrigger(button: Ref<HTMLElement>): void;
+	/** Open from one of the triggers, which then gets the focus back. */
+	openFrom(button: Ref<HTMLElement>): void;
 	/** A part announcing it exists, so the panel can point `aria-*` at it. */
 	declareTitle(): void;
 	declareDescription(): void;
@@ -107,12 +111,12 @@ export interface DialogProps {
  * sits on a Radix Root that produces no DOM.
  */
 export const Dialog = component<DialogProps>((props) => {
-	const triggerId = uid("dialog-trigger");
-	const panelId = uid("dialog-panel");
+	const panel = ref<HTMLElement>();
 	const titleId = uid("dialog-title");
 	const descriptionId = uid("dialog-description");
 	let hasTitle = false;
 	let hasDescription = false;
+	let trigger: Ref<HTMLElement> | undefined;
 	let content: RegisteredContent | undefined;
 
 	const state = controllable<boolean>({
@@ -122,12 +126,17 @@ export const Dialog = component<DialogProps>((props) => {
 	});
 
 	provide<DialogApi>(DialogContext, {
-		triggerId,
-		panelId,
 		titleId,
 		descriptionId,
 		open: () => state.current(),
 		setOpen: (next) => state.set(next),
+		declareTrigger(button) {
+			trigger ??= button;
+		},
+		openFrom(button) {
+			trigger = button;
+			state.set(true);
+		},
 		declareTitle() {
 			hasTitle = true;
 		},
@@ -154,13 +163,13 @@ export const Dialog = component<DialogProps>((props) => {
 		modalSurface({
 			open: () => state.current(),
 			onClose: () => state.set(false),
-			panel: (root) => root.querySelector(`#${CSS.escape(panelId)}`),
-			returnFocus: () => document.getElementById(triggerId),
+			panel: () => panel(),
+			returnFocus: () => trigger?.() ?? null,
 			dismissOnOutside: registered.dismissOnOutside,
 			dismissOnEscape: registered.dismissOnEscape,
 			content: () =>
 				renderSurface(registered, {
-					panelId,
+					panel,
 					titleId: hasTitle ? titleId : undefined,
 					descriptionId: hasDescription ? descriptionId : undefined,
 					close: () => state.set(false),
@@ -178,15 +187,17 @@ export interface DialogTriggerProps {
 
 export const DialogTrigger = component<DialogTriggerProps>((props) => {
 	const dialog = inject(DialogContext);
+	const button = ref<HTMLElement>();
+	dialog.declareTrigger(button);
 	return html`<button
 		type="button"
 		data-slot="dialog-trigger"
-		id="${dialog.triggerId}"
+		ref=${button}
 		aria-haspopup="dialog"
 		aria-expanded="${() => (dialog.open() ? "true" : "false")}"
 		data-state="${() => (dialog.open() ? "open" : "closed")}"
 		class="${() => cn(read(props.class))}"
-		@click="${() => dialog.setOpen(true)}"
+		@click="${() => dialog.openFrom(button)}"
 	>${slot(props.children)}</button>`;
 });
 
@@ -351,7 +362,7 @@ export const DialogDescription = component<DialogSectionProps>((props) => {
 });
 
 interface SurfaceIds {
-	readonly panelId: string;
+	readonly panel: Ref<HTMLElement>;
 	readonly titleId: string | undefined;
 	readonly descriptionId: string | undefined;
 	close(): void;
@@ -373,7 +384,7 @@ function renderSurface(
 		<div data-slot="dialog-overlay" class="${dialogBackdropClasses}"></div>
 		<div
 			data-slot="dialog-content"
-			id="${ids.panelId}"
+			ref=${ids.panel}
 			role="dialog"
 			aria-modal="true"
 			aria-labelledby="${ids.titleId}"

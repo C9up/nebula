@@ -28,7 +28,7 @@
  * 150ms, its panel slides for 300.
  */
 
-import { effect, onMount, type TemplateResult } from "@c9up/aurora";
+import { effect, onMount, type TemplateResult, untrack } from "@c9up/aurora";
 import {
 	type DismissableLayer,
 	type DismissReason,
@@ -53,6 +53,9 @@ export interface ModalSurfaceOptions {
 	 * would report every click on the page as "inside" — outside-click dismissal
 	 * would silently never fire. The focus trap needs the same distinction:
 	 * trapping to the root would let Tab reach the backdrop.
+	 *
+	 * A `ref` bound to the panel answers it: `() => panel()`. It is filled by the
+	 * time this is called. A lookup in `root` still does.
 	 *
 	 * Defaults to the root, which is right for an overlay that is only a panel.
 	 */
@@ -185,8 +188,11 @@ export function modalSurface(options: ModalSurfaceOptions): void {
 
 	onMount(() => {
 		const stop = effect(() => {
-			if (options.open()) show();
-			else hide();
+			const open = options.open();
+			// Whether it is open is all this follows. The rest is read once: a
+			// `ref` to the panel, filled and emptied by the surface itself, would
+			// otherwise run this again each time.
+			untrack(open ? show : hide);
 		});
 		return () => {
 			stop();
