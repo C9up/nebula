@@ -6,15 +6,18 @@
  */
 
 import "../../nebula.css";
-import { component, html, hydrate, renderToString } from "@c9up/aurora";
+import { component, html, hydrate, renderToString, signal } from "@c9up/aurora";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import {
 	Combobox,
+	ComboboxChips,
+	ComboboxChipsInput,
 	ComboboxContent,
 	ComboboxInput,
 	ComboboxItem,
 	ComboboxList,
+	useComboboxAnchor,
 } from "../../src/organisms/Combobox.js";
 import {
 	Command,
@@ -195,6 +198,57 @@ describe("a hydrated Combobox", () => {
 		expect(field.value).toBe("Dam");
 		expect(field.getAttribute("aria-expanded")).toBe("false");
 	});
+
+	it("hangs from a box of the app's own, through the anchor's ref", async () => {
+		const field = hydrated(() => {
+			const anchor = useComboboxAnchor();
+			return html`<div
+					id="${anchor.id}"
+					ref=${anchor.ref}
+					data-slot="own-box"
+					style="width:240px;height:40px;margin-left:40px"
+				></div>${Combobox({
+					children: () =>
+						html`${ComboboxInput({})}${ComboboxContent({
+							anchor,
+							children: () =>
+								ComboboxList({
+									children: ComboboxItem({ value: "a", children: "Alpha" }),
+								}),
+						})}`,
+				})}`;
+		}, FIELD);
+		await userEvent.click(field);
+		const box = find("[data-slot=own-box]").getBoundingClientRect();
+		await vi.waitFor(() => {
+			const popup = find("[data-slot=combobox-content]").parentElement;
+			const at = popup?.getBoundingClientRect();
+			expect(Math.abs((at?.left ?? 0) - box.left)).toBeLessThan(2);
+			expect(Math.abs((at?.top ?? 0) - box.bottom - 6)).toBeLessThan(2);
+		});
+	});
+
+	it("hands its chips to the anchor they take", () => {
+		let anchor: ReturnType<typeof useComboboxAnchor> | undefined;
+		const chips = hydrated(() => {
+			const own = useComboboxAnchor();
+			anchor = own;
+			return Combobox({
+				multiple: true,
+				children: () =>
+					html`${ComboboxChips({ anchor: own, children: () => ComboboxChipsInput({}) })}${ComboboxContent(
+						{
+							anchor: own,
+							children: () =>
+								ComboboxList({
+									children: ComboboxItem({ value: "a", children: "Alpha" }),
+								}),
+						},
+					)}`,
+			});
+		}, "[data-slot=combobox-chips]");
+		expect(anchor?.element()).toBe(chips);
+	});
 });
 
 describe("a hydrated Command", () => {
@@ -281,4 +335,35 @@ describe("a hydrated TagsInput", () => {
 		expect(tags()).toEqual(["one", "two"]);
 		expect(field.value).toBe("");
 	});
+
+	for (const kept of [true, false]) {
+		it(`reports what was typed to an app that ${kept ? "takes" : "ignores"} it`, () => {
+			const value = signal<readonly string[]>(["x"]);
+			const onValueChange = vi.fn((next: readonly string[]) => {
+				if (kept) value(next);
+			});
+			const field = input(
+				hydrated(
+					() =>
+						TagsInput({
+							name: "tags",
+							value,
+							onValueChange,
+							suggestions: NAMES,
+						}),
+					TAGS,
+					(element) => {
+						input(element).value = "one, two";
+					},
+				),
+			);
+			expect(onValueChange).toHaveBeenCalledExactlyOnceWith([
+				"x",
+				"one",
+				"two",
+			]);
+			expect(tags()).toEqual(kept ? ["x", "one", "two"] : ["x"]);
+			expect(field.value).toBe("");
+		});
+	}
 });

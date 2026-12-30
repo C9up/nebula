@@ -168,32 +168,47 @@ interface ComboboxSource {
 
 /**
  * An element the popup anchors to instead of the input: what nova's
- * `useComboboxAnchor` hands to `ComboboxContent`'s `anchor`. Put its `id` on
- * the element (`ComboboxChips` takes it as `anchor`).
+ * `useComboboxAnchor` hands to `ComboboxContent`'s `anchor`. Bind its `ref` to
+ * the element (`ComboboxChips` takes the whole as `anchor`).
  */
 export interface ComboboxAnchor {
+	/** Bind it to the element: `ref=${anchor.ref}`. */
+	ref(element: HTMLElement): () => void;
+	/**
+	 * An id to put on the element instead. On a page the server rendered, the
+	 * element keeps the server's id and may not be found: prefer `ref`.
+	 */
 	readonly id: string;
-	/** The element wearing the id, once it is in the document. */
+	/** The element, once it is in the document. */
 	element(): HTMLElement | null;
 }
 
 /** What `ComboboxContent`'s `anchor` takes: an anchor, an id or an element. */
 export type ComboboxAnchorTarget =
-	ComboboxAnchor | string | HTMLElement | (() => HTMLElement | null);
+	| ComboboxAnchor
+	| string
+	| HTMLElement
+	| (() => HTMLElement | null);
 
 /**
- * The anchor of nova's `useComboboxAnchor`. In React it is a ref; here it is
- * an id to put on the element, which `ComboboxChips`' `anchor` does for the
- * chips and an app may do on a box of its own. An id given by the app is the
- * one thing still looked up in the document.
+ * The anchor of nova's `useComboboxAnchor`: a ref, as in React.
+ * `ComboboxChips`' `anchor` binds it to the chips; an app binds it to a box of
+ * its own.
  *
  *   const anchor = useComboboxAnchor();
- *   ComboboxChips({ anchor, children: ... })
+ *   html`<div ref=${anchor.ref}>${ComboboxInput({})}</div>`
  *   ComboboxContent({ anchor, children: ... })
+ *
+ * The lookup by id serves an app that wears `anchor.id` without the ref.
  */
 export function useComboboxAnchor(): ComboboxAnchor {
 	const id = uid("combobox-anchor");
-	return { id, element: () => document.getElementById(id) };
+	const boxes = bound<HTMLElement>();
+	return {
+		id,
+		ref: boxes.bind,
+		element: () => boxes.current() ?? document.getElementById(id),
+	};
 }
 
 function resolveAnchor(target: ComboboxAnchorTarget): HTMLElement | null {
@@ -1909,7 +1924,7 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 
 export interface ComboboxChipsProps {
 	children?: Slot;
-	/** A `useComboboxAnchor()`: the chips take its id, and the popup its place. */
+	/** A `useComboboxAnchor()`: the chips take its ref and id, the popup its place. */
 	anchor?: ComboboxAnchor;
 	class?: Reactive<string>;
 }
@@ -1921,8 +1936,16 @@ export interface ComboboxChipsProps {
 export const ComboboxChips = component<ComboboxChipsProps>((props) => {
 	const combobox = inject(ComboboxContext);
 	const id = combobox.claimChipsAnchor(props.anchor?.id);
+	const bind = (element: HTMLDivElement): (() => void) => {
+		const unbind = combobox.chips.bind(element);
+		const unbindAnchor = props.anchor?.ref(element);
+		return () => {
+			unbind();
+			unbindAnchor?.();
+		};
+	};
 	return html`<div
-		ref=${combobox.chips.bind}
+		ref=${bind}
 		data-slot="combobox-chips"
 		id="${id}"
 		role="${() => (combobox.selected().length > 0 ? "toolbar" : undefined)}"
