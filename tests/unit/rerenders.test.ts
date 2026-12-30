@@ -45,6 +45,7 @@ import {
 	SelectValue,
 } from "../../src/organisms/Select.js";
 import { Toaster, toast } from "../../src/organisms/Sonner.js";
+import { TagsInput } from "../../src/organisms/TagsInput.js";
 import { Tree } from "../../src/organisms/Tree.js";
 import { disposeAll, expectRerenders, mount, press, tick } from "./helpers.js";
 
@@ -72,6 +73,30 @@ async function key(target: Element, name: string): Promise<void> {
 	target.dispatchEvent(press(name));
 	await tick();
 }
+
+describe("nebula > re-renders: TagsInput", () => {
+	it("re-renders nothing when a load answers what is already shown", async () => {
+		const answers: Array<(list: readonly string[]) => void> = [];
+		mount(
+			TagsInput({
+				loadSuggestions: () =>
+					new Promise<readonly string[]>((resolve) => answers.push(resolve)),
+			}),
+		);
+		const input = inputOf(document);
+		input.focus();
+		type(input, "a");
+		await tick();
+		answers.at(-1)?.([...fruits]);
+		await tick();
+		type(input, "ap");
+		await tick();
+		await expectRerenders(async () => {
+			answers.at(-1)?.([...fruits]);
+			await tick();
+		}, {});
+	});
+});
 
 describe("nebula > re-renders: Combobox", () => {
 	async function fruitPicker(): Promise<HTMLInputElement> {

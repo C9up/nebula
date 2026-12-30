@@ -1,10 +1,21 @@
 /**
- * FileDropzone sending through an aurora Service: progress and cancellation,
- * with the transport under aurora replaced and nothing else.
+ * FileDropzone sending through an aurora Service, and an Attachment following
+ * one as its page documents it: progress and cancellation, with the transport
+ * under aurora replaced and nothing else.
  */
 
+import { component, html, onMount, signal } from "@c9up/aurora";
 import { createApi, Service } from "@c9up/aurora/api";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+	Attachment,
+	AttachmentAction,
+	AttachmentActions,
+	AttachmentContent,
+	AttachmentDescription,
+	type AttachmentState,
+	AttachmentTitle,
+} from "../../src/molecules/Attachment.js";
 import {
 	FileDropzone,
 	type FileDropzoneUploadOptions,
@@ -115,6 +126,82 @@ describe("FileDropzone with an aurora Service", () => {
 			?.click();
 		expect(FakeXhr.sent[0]?.aborted).toBe(true);
 		expect(item()).toBeNull();
+		view.dispose();
+	});
+});
+
+describe("Attachment following an aurora Service", () => {
+	const SentFile = component<{ file: File }>(({ file }) => {
+		const documents = new DocumentService(createApi());
+		const state = signal<AttachmentState>("uploading");
+		const progress = signal(0);
+		const request = new AbortController();
+		onMount(() => {
+			documents
+				.send(file, {
+					signal: request.signal,
+					onProgress: (fraction) => {
+						progress(fraction);
+						if (fraction === 1) state("processing");
+					},
+				})
+				.then(
+					() => state("done"),
+					() => state("error"),
+				);
+			return () => request.abort();
+		});
+		return html`${Attachment({
+			state,
+			children: html`${AttachmentContent({
+				children: html`${AttachmentTitle({ children: file.name })}${AttachmentDescription(
+					{
+						children: () =>
+							state() === "uploading"
+								? `Uploading · ${Math.round(progress() * 100)}%`
+								: state(),
+					},
+				)}`,
+			})}${AttachmentActions({
+				children: () =>
+					state() === "uploading"
+						? AttachmentAction({
+								label: `Cancel the upload of ${file.name}`,
+								onClick: () => request.abort(),
+								children: "x",
+							})
+						: null,
+			})}`,
+		})}`;
+	});
+	const chip = () =>
+		document.querySelector<HTMLElement>("[data-slot=attachment]");
+
+	async function sending() {
+		vi.stubGlobal("XMLHttpRequest", FakeXhr);
+		const view = mount(SentFile({ file: new File(["abcd"], "a.txt") }));
+		await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(1));
+		return view;
+	}
+
+	it("shows the request's percentage, then that it is processed and done", async () => {
+		const view = await sending();
+		expect(chip()?.dataset.state).toBe("uploading");
+		FakeXhr.sent[0]?.progress(16, 25);
+		expect(chip()?.textContent).toContain("Uploading · 64%");
+		FakeXhr.sent[0]?.progress(25, 25);
+		expect(chip()?.dataset.state).toBe("processing");
+		FakeXhr.sent[0]?.answer({ id: "1" });
+		await vi.waitFor(() => expect(chip()?.dataset.state).toBe("done"));
+		view.dispose();
+	});
+
+	it("aborts the request from its button", async () => {
+		const view = await sending();
+		chip()?.querySelector("button")?.click();
+		expect(FakeXhr.sent[0]?.aborted).toBe(true);
+		await vi.waitFor(() => expect(chip()?.dataset.state).toBe("error"));
+		expect(chip()?.querySelector("button")).toBeNull();
 		view.dispose();
 	});
 });
