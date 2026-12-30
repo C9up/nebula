@@ -95,6 +95,34 @@ async function swipe(node: Element, dx: number, dy: number): Promise<void> {
 	});
 }
 
+/** Counts the resize observers that still watch an element. */
+function watchResizeObservers(): () => number {
+	const watched = new Map<ResizeObserver, Set<Element>>();
+	const { observe, unobserve, disconnect } = ResizeObserver.prototype;
+	vi.spyOn(ResizeObserver.prototype, "observe").mockImplementation(function (
+		this: ResizeObserver,
+		target,
+		options,
+	) {
+		watched.set(this, (watched.get(this) ?? new Set()).add(target));
+		observe.call(this, target, options);
+	});
+	vi.spyOn(ResizeObserver.prototype, "unobserve").mockImplementation(function (
+		this: ResizeObserver,
+		target,
+	) {
+		watched.get(this)?.delete(target);
+		unobserve.call(this, target);
+	});
+	vi.spyOn(ResizeObserver.prototype, "disconnect").mockImplementation(function (
+		this: ResizeObserver,
+	) {
+		watched.delete(this);
+		disconnect.call(this);
+	});
+	return () => [...watched.values()].filter(({ size }) => size > 0).length;
+}
+
 /** The window and document listeners still on once `run` has unmounted. */
 async function leftBehind(run: () => Promise<void>): Promise<string[]> {
 	const on = new Map<EventListenerOrEventListenerObject, string>();
@@ -208,8 +236,7 @@ describe("hydrated, with ids that differ", () => {
 	});
 
 	it("Canvas fits its cards once hydrated, pans and lets go", async () => {
-		const disconnect = vi.spyOn(ResizeObserver.prototype, "disconnect");
-		let disconnected = 0;
+		const observing = watchResizeObservers();
 		const left = await leftBehind(async () => {
 			hydrated(() =>
 				Canvas({
@@ -226,9 +253,9 @@ describe("hydrated, with ids that differ", () => {
 			find("[data-slot=canvas-node]").focus();
 			await userEvent.keyboard("{ArrowRight}");
 			expect(view.style.transform).not.toBe(before);
-			disconnected = disconnect.mock.calls.length;
+			expect(observing()).toBeGreaterThan(0);
 		});
-		expect(disconnect.mock.calls.length).toBeGreaterThanOrEqual(disconnected);
+		expect(observing()).toBe(0);
 		expect(left).toEqual([]);
 	});
 });
