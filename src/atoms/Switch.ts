@@ -11,7 +11,7 @@
  * retune the size without leaving the class string.
  */
 
-import { component, html } from "@c9up/aurora";
+import { component, html, onMount, ref, untrack } from "@c9up/aurora";
 import { cn } from "../lib/cn.js";
 import { accessor, type Reactive, read, readOr } from "../lib/props.js";
 
@@ -67,6 +67,14 @@ function syncState(event: Event): void {
 export const Switch = component<SwitchProps>((props) => {
 	const checked = (): boolean =>
 		readOr(props.checked, props.defaultChecked ?? false);
+	const field = ref<HTMLInputElement>();
+	// A tick made before the script ran is kept by hydration: `onCheckedChange`
+	// is told of it here, and `data-state` follows.
+	onMount(() => {
+		const input = untrack(field);
+		if (input === null || input.checked === untrack(checked)) return;
+		input.dispatchEvent(new Event("change", { bubbles: true }));
+	});
 	return html`<span
 		data-slot="switch"
 		data-size="${() => read(props.size) ?? "default"}"
@@ -77,6 +85,7 @@ export const Switch = component<SwitchProps>((props) => {
 			)}"
 	>
 		<input
+			ref=${field}
 			type="checkbox"
 			role="switch"
 			id="${props.id}"

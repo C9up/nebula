@@ -32,6 +32,7 @@ import {
 	onMount,
 	onUnmount,
 	type ReadSignal,
+	ref,
 	signal,
 	type TemplateResult,
 	untrack,
@@ -50,7 +51,6 @@ import {
 	parseUnifiedDiff,
 } from "../lib/diff.js";
 import { ChevronRightIcon, ChevronsUpDownIcon } from "../lib/icons.js";
-import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { type VirtualItem, virtualList } from "../primitives/virtualList.js";
 
@@ -161,8 +161,7 @@ function body(props: DiffViewProps): TemplateResult {
 	const fileHeight = rowHeight * 2;
 	const labels = props.labels ?? {};
 	const columns = labels.columns ?? {};
-	const id = uid("diff");
-	let scroller: HTMLElement | null = null;
+	const scroller = ref<HTMLElement>();
 	const mounted = signal(false);
 
 	const files = memo((): readonly DiffFile[] => {
@@ -234,7 +233,7 @@ function body(props: DiffViewProps): TemplateResult {
 		NUMBER_WIDTH[widths().digits - 2] ?? "w-[calc(4ch+1rem)]";
 
 	const list = virtualList({
-		container: () => scroller,
+		container: () => scroller(),
 		count: () => rows().length,
 		size: (index) =>
 			untrack(rows)[index]?.kind === "file" ? fileHeight : rowHeight,
@@ -245,7 +244,6 @@ function body(props: DiffViewProps): TemplateResult {
 	});
 
 	onMount(() => {
-		scroller = document.getElementById(id);
 		mounted(true);
 		list.attach();
 	});
@@ -482,7 +480,7 @@ function body(props: DiffViewProps): TemplateResult {
 		class="${cn("relative flex h-96 min-h-0 flex-col overflow-hidden rounded-lg border bg-background font-mono text-xs", props.class)}"
 	>
 		<div
-			id="${id}"
+			ref=${scroller}
 			role="table"
 			tabindex="0"
 			aria-label="${props.label ?? "Changes"}"

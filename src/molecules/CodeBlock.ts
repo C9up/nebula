@@ -24,7 +24,7 @@
  * `number` of their own.
  */
 
-import { component, html, onUnmount, signal } from "@c9up/aurora";
+import { component, effect, html, signal, timeout } from "@c9up/aurora";
 import { type ButtonVariants, buttonVariants } from "../atoms/Button.js";
 import { type Child, type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
@@ -138,7 +138,8 @@ export interface CodeBlockCopyButtonProps {
 export const CodeBlockCopyButton = component<CodeBlockCopyButtonProps>(
 	(props) => {
 		const copied = signal(false);
-		let timer: ReturnType<typeof setTimeout> | undefined;
+		/** Bumped by each copy, so the wait starts again from the last one. */
+		const copies = signal(0);
 		const copiedLabel = props.copiedLabel ?? "Copied";
 
 		function onClick(event: MouseEvent): void {
@@ -152,12 +153,8 @@ export const CodeBlockCopyButton = component<CodeBlockCopyButtonProps>(
 				.writeText(read(props.value))
 				.then(() => {
 					copied(true);
+					copies((count) => count + 1);
 					props.onCopy?.();
-					if (timer !== undefined) clearTimeout(timer);
-					timer = setTimeout(
-						() => copied(false),
-						props.timeout ?? COPIED_FOR_MS,
-					);
 				})
 				// Refused (no permission, no secure context): nothing was copied, so
 				// nothing is claimed.
@@ -167,8 +164,11 @@ export const CodeBlockCopyButton = component<CodeBlockCopyButtonProps>(
 					);
 				});
 		}
-		onUnmount(() => {
-			if (timer !== undefined) clearTimeout(timer);
+		// In an effect of the component's: its run ends the previous wait, and
+		// the unmount ends the last one.
+		effect(() => {
+			if (copies() === 0) return;
+			timeout(() => copied(false), props.timeout ?? COPIED_FOR_MS);
 		});
 
 		const variant = props.variant ?? "ghost";

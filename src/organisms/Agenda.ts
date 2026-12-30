@@ -34,15 +34,23 @@
  * — Enter activates one, Space picks it up. Picked up, the arrows move it by
  * the snap and across columns, Shift with Up or Down changes its end, Enter or
  * Space drops it, Escape puts it back. Every step is announced.
+ *
+ * **Pointer.** The drag is recognized here, not by aurora's `@pan`, which does
+ * not do the same: it starts past 10 px where an event is taken at 4; it sets
+ * `touch-action: none` on every element that listens, where only a movable
+ * event and the resize handle may stop the grid scrolling under a finger; and
+ * Escape could not end its gesture.
  */
 
 import {
 	component,
+	debounce,
 	each,
 	html,
+	interval,
 	onMount,
-	onUnmount,
 	type ReadSignal,
+	ref,
 	signal,
 } from "@c9up/aurora";
 import type { Child } from "../lib/children.js";
@@ -366,9 +374,10 @@ export const Agenda = component<AgendaProps>((props) => {
 	const snap = props.snap ?? step;
 	const clock = props.now ?? (() => new Date());
 
-	const areaId = uid("agenda-area");
 	const hintId = uid("agenda-hint");
-	const bodyId = uid("agenda-body");
+	/** The grid the events are placed in, and the part of the card that scrolls. */
+	const area = ref<HTMLDivElement>();
+	const body = ref<HTMLDivElement>();
 
 	const columns = (): readonly AgendaColumn[] => read(props.columns);
 	const events = (): readonly AgendaEvent[] => read(props.events);
@@ -518,10 +527,11 @@ export const Agenda = component<AgendaProps>((props) => {
 	function focusEvent(key: string): void {
 		cursor(key);
 		queueMicrotask(() => {
-			const area = document.getElementById(areaId);
+			// The rows are keyed and come and go: searched under our own grid.
 			const target = [
-				...(area?.querySelectorAll<HTMLElement>('[data-slot="agenda-event"]') ??
-					[]),
+				...(area()?.querySelectorAll<HTMLElement>(
+					'[data-slot="agenda-event"]',
+				) ?? []),
 			].find((element) => element.dataset.key === key);
 			target?.focus();
 		});
@@ -565,6 +575,8 @@ export const Agenda = component<AgendaProps>((props) => {
 		return undefined;
 	}
 
+	// Several keys, whose meaning changes while an event is held: these two
+	// dispatchers are written by hand rather than as event modifiers.
 	function onEventKeyDown(event: AgendaEvent, e: KeyboardEvent): void {
 		const held = draft();
 		if (grabbed() && held !== null) {
@@ -664,10 +676,10 @@ export const Agenda = component<AgendaProps>((props) => {
 		x: number,
 		y: number,
 	): { column: string; minutes: number } | null {
-		const area = document.getElementById(areaId);
+		const grid = area();
 		const cols = columns();
-		if (area === null || cols.length === 0) return null;
-		const rect = area.getBoundingClientRect();
+		if (grid === null || cols.length === 0) return null;
+		const rect = grid.getBoundingClientRect();
 		if (rect.width <= 0 || rect.height <= 0) return null;
 		const index = Math.min(
 			cols.length - 1,
@@ -693,6 +705,9 @@ export const Agenda = component<AgendaProps>((props) => {
 	} | null = null;
 	/** A drag ends in a click on the same element: that click is not an activation. */
 	let swallowClick = false;
+	const forgetClick = debounce(() => {
+		swallowClick = false;
+	}, 0);
 
 	function onPointerDown(
 		event: AgendaEvent,
@@ -759,9 +774,7 @@ export const Agenda = component<AgendaProps>((props) => {
 		if (!started) return;
 		// The click that follows this release, if it lands, is the drag's own.
 		swallowClick = true;
-		setTimeout(() => {
-			swallowClick = false;
-		}, 0);
+		forgetClick();
 		drop();
 	}
 
@@ -772,11 +785,11 @@ export const Agenda = component<AgendaProps>((props) => {
 		if (started) putBack();
 	}
 
-	function onAreaKeyDown(e: KeyboardEvent): void {
-		if (e.key === "Escape" && gesture !== null) {
-			gesture = null;
-			putBack();
-		}
+	/** Escape during a drag: the event goes back. */
+	function cancelGesture(): void {
+		if (gesture === null) return;
+		gesture = null;
+		putBack();
 	}
 
 	function onAreaClick(e: MouseEvent): void {
@@ -807,11 +820,10 @@ export const Agenda = component<AgendaProps>((props) => {
 
 	// ─── mount ───────────────────────────────────────────────────────
 
-	let timer: ReturnType<typeof setInterval> | undefined;
+	interval(() => nowTick(clock()), 60_000);
 	onMount(() => {
 		placed(true);
-		timer = setInterval(() => nowTick(clock()), 60_000);
-		const body = document.getElementById(bodyId);
+		const scroller = body();
 		const first = [
 			...ranges().map((r) => minutesOf(r.start)),
 			...events().map((e) => minutesOf(e.start)),
@@ -822,14 +834,10 @@ export const Agenda = component<AgendaProps>((props) => {
 					? null
 					: Math.min(...first)
 				: minutesOf(props.scrollTo);
-		if (body !== null && target !== null) {
-			const area = document.getElementById(areaId);
-			const height = area?.getBoundingClientRect().height ?? 0;
-			body.scrollTop = Math.max(0, ((target - from) / span) * height - 16);
+		if (scroller !== null && target !== null) {
+			const height = area()?.getBoundingClientRect().height ?? 0;
+			scroller.scrollTop = Math.max(0, ((target - from) / span) * height - 16);
 		}
-	});
-	onUnmount(() => {
-		if (timer !== undefined) clearInterval(timer);
 	});
 
 	// ─── rendering ───────────────────────────────────────────────────
@@ -1035,18 +1043,18 @@ export const Agenda = component<AgendaProps>((props) => {
 			<div class="w-14 shrink-0"></div>
 			${each(columns, (c) => c.key, renderHeader)}
 		</div>
-		<div id="${bodyId}" data-slot="agenda-body" class="${cn(props.bodyClass === "" ? "" : "overflow-y-auto", props.bodyClass ?? "max-h-[40rem]")}">
+		<div ref=${body} data-slot="agenda-body" class="${cn(props.bodyClass === "" ? "" : "overflow-y-auto", props.bodyClass ?? "max-h-[40rem]")}">
 			<div class="flex">
 				<div aria-hidden="true" class="w-14 shrink-0">${hours.map(
 					(hour) =>
 						html`<div class="${cn("text-muted-foreground relative -top-2 pr-2 text-right text-[0.7rem] tabular-nums first:top-0", rowHeight)}">${hourLabel(hour)}</div>`,
 				)}</div>
 				<div
-					id="${areaId}"
+					ref=${area}
 					data-slot="agenda-area"
 					class="relative flex min-w-0 flex-1"
 					@click="${onAreaClick}"
-					@keydown="${onAreaKeyDown}"
+					@keydown.escape="${cancelGesture}"
 					@pointermove="${onPointerMove}"
 					@pointerup="${onPointerUp}"
 					@pointercancel="${onPointerCancel}"

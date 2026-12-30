@@ -27,7 +27,6 @@
  */
 
 import {
-	byId,
 	component,
 	effect,
 	html,
@@ -152,7 +151,6 @@ export const Rating = component<RatingProps>((props) => {
 	const step = props.allowHalf === true ? 0.5 : 1;
 	const icon = props.icon ?? StarIcon;
 	const sizeClass = ITEM_SIZES[props.size ?? "default"];
-	const rootId = props.id ?? uid("rating");
 	const state = controllable<number>({
 		value: props.value,
 		initial: props.defaultValue ?? 0,
@@ -190,7 +188,7 @@ export const Rating = component<RatingProps>((props) => {
 		return html`<span
 			data-slot="rating"
 			data-readonly=""
-			id="${rootId}"
+			id="${props.id}"
 			role="img"
 			aria-label="${() => valueLabel(current(), max)}"
 			aria-describedby="${props.describedBy}"
@@ -207,7 +205,11 @@ export const Rating = component<RatingProps>((props) => {
 	const name = props.name ?? uid("rating-name");
 	const itemLabel = props.itemLabel ?? starsOutOf;
 	const initial = untrack(() => current());
-	let radios: HTMLInputElement[] = [];
+	const radios = new Set<HTMLInputElement>();
+	const hold = (element: HTMLInputElement): (() => void) => {
+		radios.add(element);
+		return () => radios.delete(element);
+	};
 
 	/** Check the radio of the current value, and only it. */
 	function sync(): void {
@@ -224,15 +226,8 @@ export const Rating = component<RatingProps>((props) => {
 	}
 
 	onMount(() => {
-		const root = byId(rootId);
-		radios =
-			root === null
-				? []
-				: [...root.querySelectorAll("input")].filter(
-						(input) => input.type === "radio",
-					);
 		// Chosen before the script ran: the DOM holds the person's choice.
-		const checked = radios.find((radio) => radio.checked);
+		const checked = [...radios].find((radio) => radio.checked);
 		const picked = checked === undefined ? 0 : Number(checked.value);
 		if (picked !== untrack(() => current())) choose(picked);
 		return effect(sync);
@@ -240,6 +235,7 @@ export const Rating = component<RatingProps>((props) => {
 
 	const radio = (value: number, half: "start" | "end" | "whole") => html`<input
 		type="radio"
+		ref=${hold}
 		data-slot="rating-radio"
 		name="${name}"
 		value="${String(value)}"
@@ -268,7 +264,7 @@ export const Rating = component<RatingProps>((props) => {
 
 	return html`<div
 		data-slot="rating"
-		id="${rootId}"
+		id="${props.id}"
 		role="radiogroup"
 		aria-label="${accessor(props.label, undefined)}"
 		aria-labelledby="${props.labelledBy}"

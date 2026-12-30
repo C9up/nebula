@@ -21,12 +21,15 @@
 import {
 	component,
 	createContext,
+	debounce,
 	html,
 	inject,
-	onUnmount,
 	provide,
+	type Ref,
+	ref,
 	signal,
 	type TemplateResult,
+	untrack,
 } from "@c9up/aurora";
 import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
@@ -45,10 +48,10 @@ interface RegisteredContent {
 }
 
 interface ContextMenuApi extends MenuOwner {
-	readonly anchorId: string;
 	readonly open: () => boolean;
-	openAt(x: number, y: number): void;
-	startLongPress(event: PointerEvent): void;
+	/** `anchor` is the zero-size element of the region that was asked. */
+	openAt(anchor: Ref<HTMLElement>, x: number, y: number): void;
+	startLongPress(anchor: Ref<HTMLElement>, event: PointerEvent): void;
 	cancelLongPress(): void;
 	register(content: RegisteredContent): void;
 }
@@ -61,47 +64,41 @@ export interface ContextMenuProps {
 }
 
 export const ContextMenu = component<ContextMenuProps>((props) => {
-	const anchorId = uid("context-menu-anchor");
 	const contentId = uid("context-menu-content");
 	const open = signal(false);
 	let content: RegisteredContent | undefined;
 	let unwire: (() => void) | null = null;
-	let pressTimer: ReturnType<typeof setTimeout> | undefined;
+	let anchor: Ref<HTMLElement> | undefined;
 
 	function setOpen(next: boolean): void {
 		open(next);
 		props.onOpenChange?.(next);
 	}
 
-	function cancelLongPress(): void {
-		if (pressTimer !== undefined) clearTimeout(pressTimer);
-		pressTimer = undefined;
-	}
+	/** Untracked: the surface's effect follows `open` alone. */
+	const anchorElement = (): HTMLElement | null =>
+		untrack(() => anchor?.() ?? null);
 
-	function openAt(x: number, y: number): void {
-		const anchor = document.getElementById(anchorId);
-		if (anchor !== null) {
-			anchor.style.left = `${x}px`;
-			anchor.style.top = `${y}px`;
+	function openAt(from: Ref<HTMLElement>, x: number, y: number): void {
+		anchor = from;
+		const element = anchorElement();
+		if (element !== null) {
+			element.style.left = `${x}px`;
+			element.style.top = `${y}px`;
 		}
 		setOpen(true);
 	}
 
-	onUnmount(cancelLongPress);
+	const longPress = debounce(openAt, LONG_PRESS_MS);
 
 	provide<ContextMenuApi>(ContextMenuContext, {
-		anchorId,
 		open: () => open(),
 		openAt,
-		startLongPress(event) {
+		startLongPress(from, event) {
 			if (event.pointerType !== "touch") return;
-			cancelLongPress();
-			pressTimer = setTimeout(
-				() => openAt(event.clientX, event.clientY),
-				LONG_PRESS_MS,
-			);
+			longPress(from, event.clientX, event.clientY);
 		},
-		cancelLongPress,
+		cancelLongPress: () => longPress.cancel(),
 		closeAll: () => setOpen(false),
 		register(registered) {
 			content = registered;
@@ -113,7 +110,7 @@ export const ContextMenu = component<ContextMenuProps>((props) => {
 	if (content !== undefined) {
 		const registered = content;
 		floatingSurface({
-			anchor: () => document.getElementById(anchorId),
+			anchor: anchorElement,
 			open: () => open(),
 			onClose: () => setOpen(false),
 			placement: "bottom-start",
@@ -142,21 +139,20 @@ export interface ContextMenuTriggerProps {
 export const ContextMenuTrigger = component<ContextMenuTriggerProps>(
 	(props) => {
 		const menu = inject(ContextMenuContext);
-		function onContextMenu(event: MouseEvent): void {
-			event.preventDefault();
-			menu.openAt(event.clientX, event.clientY);
-		}
+		const anchor = ref<HTMLElement>();
 		return html`<div
 			data-slot="context-menu-trigger"
 			data-state="${() => (menu.open() ? "open" : "closed")}"
 			class="${() => cn("select-none", read(props.class))}"
-			@contextmenu="${onContextMenu}"
-			@pointerdown="${(event: PointerEvent) => menu.startLongPress(event)}"
+			@contextmenu.prevent="${(event: MouseEvent) =>
+				menu.openAt(anchor, event.clientX, event.clientY)}"
+			@pointerdown="${(event: PointerEvent) =>
+				menu.startLongPress(anchor, event)}"
 			@pointerup="${() => menu.cancelLongPress()}"
 			@pointermove="${() => menu.cancelLongPress()}"
 			@pointercancel="${() => menu.cancelLongPress()}"
 		>${slot(props.children)}<span
-				id="${menu.anchorId}"
+				ref=${anchor}
 				aria-hidden="true"
 				class="pointer-events-none fixed size-0"
 			></span></div>`;

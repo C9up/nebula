@@ -14,7 +14,7 @@
  * next tick, so the abstraction costs nothing when unused.
  */
 
-import { type ReadSignal, signal } from "@c9up/aurora";
+import { effect, on, type ReadSignal, signal, timeout } from "@c9up/aurora";
 
 export type PresenceState = "open" | "closed";
 
@@ -40,15 +40,25 @@ export function presence(initiallyOpen = false): Presence {
 	const mounted = signal(initiallyOpen);
 	const state = signal<PresenceState>(initiallyOpen ? "open" : "closed");
 
+	// Read by the functions below, which run inside the caller's effects: a
+	// plain variable, so that none of them subscribes to the element.
 	let element: HTMLElement | null = null;
 	let pendingUnmount = false;
-	let deadline: ReturnType<typeof setTimeout> | undefined;
+
+	/** What the listeners follow. Written by `attach`, never read by it. */
+	const watched = signal<HTMLElement | null>(null);
+	/** The exit being waited for. A new object each time restarts the wait. */
+	const wait = signal<{ readonly ms: number } | null>(null);
+
+	// The timer belongs to this effect, not to whatever effect of the caller
+	// ran `close()`: that one running again must not forget the deadline.
+	effect(() => {
+		const due = wait();
+		if (due !== null) timeout(finishClose, due.ms);
+	});
 
 	function finishClose(): void {
-		if (deadline !== undefined) {
-			clearTimeout(deadline);
-			deadline = undefined;
-		}
+		wait(null);
 		if (!pendingUnmount) return;
 		pendingUnmount = false;
 		mounted(false);
@@ -77,29 +87,29 @@ export function presence(initiallyOpen = false): Presence {
 	/** Declared animations and transitions still waiting to report. */
 	let outstanding: Outstanding = new Map();
 
+	for (const type of [
+		"animationend",
+		"animationcancel",
+		"transitionend",
+		"transitioncancel",
+	] as const) {
+		on(() => watched(), type, onAnimationEnd);
+	}
+
 	/**
 	 * Arm the wait for `el`'s exit, replacing whatever the last one armed.
 	 *
-	 * Overwriting `deadline` without clearing it left the older timer running:
+	 * Starting a deadline without ending the previous one left the older timer running:
 	 * it fired mid-way through a LATER close and unmounted a surface that was
 	 * still animating, cutting the exit off at the previous close's schedule.
 	 */
 	function armDeadline(el: HTMLElement): void {
-		if (deadline !== undefined) clearTimeout(deadline);
 		outstanding = declaredNames(el);
-		deadline = setTimeout(finishClose, declaredDuration(el) + SAFETY_MARGIN_MS);
+		wait({ ms: declaredDuration(el) + SAFETY_MARGIN_MS });
 	}
 
 	function detach(): void {
-		if (deadline !== undefined) {
-			clearTimeout(deadline);
-			deadline = undefined;
-		}
-		if (element === null) return;
-		element.removeEventListener("animationend", onAnimationEnd);
-		element.removeEventListener("animationcancel", onAnimationEnd);
-		element.removeEventListener("transitionend", onAnimationEnd);
-		element.removeEventListener("transitioncancel", onAnimationEnd);
+		wait(null);
 		element = null;
 	}
 
@@ -113,10 +123,7 @@ export function presence(initiallyOpen = false): Presence {
 			// outstanding, so the timer from a close the user had already undone
 			// went on to unmount the NEXT one part-way through.
 			pendingUnmount = false;
-			if (deadline !== undefined) {
-				clearTimeout(deadline);
-				deadline = undefined;
-			}
+			wait(null);
 			outstanding.clear();
 			mounted(true);
 			state("open");
@@ -149,6 +156,7 @@ export function presence(initiallyOpen = false): Presence {
 			const wasClosing = pendingUnmount;
 			detach();
 			element = next;
+			watched(next);
 			if (element === null) {
 				// Nothing left to wait for, and nothing to wait WITH: a close
 				// still pending would otherwise never complete.
@@ -163,15 +171,12 @@ export function presence(initiallyOpen = false): Presence {
 				pendingUnmount = true;
 				armDeadline(element);
 			}
-			element.addEventListener("animationend", onAnimationEnd);
-			element.addEventListener("animationcancel", onAnimationEnd);
-			element.addEventListener("transitionend", onAnimationEnd);
-			element.addEventListener("transitioncancel", onAnimationEnd);
 		},
 
 		dispose(): void {
 			pendingUnmount = false;
 			detach();
+			watched(null);
 		},
 	};
 }
@@ -190,6 +195,9 @@ export function onExitFinished(
 	element: HTMLElement,
 	done: () => void,
 ): () => void {
+	// Listeners and timer by hand, not `on`/`timeout`: the wait lasts until the
+	// returned function is called. It is started from inside an effect, and
+	// `on`/`timeout` would end with that run, leaving the node in the document.
 	if (!isAnimating(element)) {
 		done();
 		return () => {};

@@ -18,7 +18,16 @@
  * this one otherwise.
  */
 
-import { component, createContext, html, inject, provide } from "@c9up/aurora";
+import {
+	component,
+	createContext,
+	html,
+	inject,
+	onMount,
+	provide,
+	ref,
+	untrack,
+} from "@c9up/aurora";
 import { type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { accessor, type Reactive, read } from "../lib/props.js";
@@ -149,6 +158,16 @@ function selectedValue(event: Event): string {
 	return target instanceof HTMLSelectElement ? target.value : "";
 }
 
+/** The option the markup picks on its own, before anyone chooses. */
+function startingIndex(select: HTMLSelectElement): number {
+	const options = Array.from(select.options);
+	let marked = -1;
+	for (const [index, option] of options.entries()) {
+		if (option.defaultSelected) marked = index;
+	}
+	return marked !== -1 ? marked : options.findIndex((o) => !o.disabled);
+}
+
 export const NativeSelect = component<NativeSelectProps>((props) => {
 	const size = (): "sm" | "default" => read(props.size) ?? "default";
 	provide(NativeSelectValue, () => read(props.value));
@@ -225,6 +244,20 @@ export const NativeSelect = component<NativeSelectProps>((props) => {
 	const classes = () => cn(nativeSelectClasses, read(props.class));
 	const onChange = (event: Event) =>
 		props.onValueChange?.(selectedValue(event), event);
+	const field = ref<HTMLSelectElement>();
+	// A choice made before the script ran is kept by hydration: `onValueChange`
+	// is told of it here. A select made in the browser never differs.
+	onMount(() => {
+		const element = untrack(field);
+		if (element === null || element.selectedIndex === -1) return;
+		if (element.selectedIndex === startingIndex(element)) return;
+		if (
+			props.value !== undefined &&
+			element.value === untrack(() => read(props.value))
+		)
+			return;
+		element.dispatchEvent(new Event("change", { bubbles: true }));
+	});
 
 	// With no value the DOM owns the choice: no `.value` slot at all. One bound
 	// to "" runs on hydration, when the options already exist, and resets what
@@ -233,6 +266,7 @@ export const NativeSelect = component<NativeSelectProps>((props) => {
 	const select =
 		props.value === undefined
 			? html`<select
+					ref=${field}
 					data-size="${size}"
 					id="${props.id}"
 					name="${props.name}"
@@ -244,6 +278,7 @@ export const NativeSelect = component<NativeSelectProps>((props) => {
 					@change="${onChange}"
 				>${placeholderOption}${options}${slot(props.children)}</select>`
 			: html`<select
+					ref=${field}
 					data-size="${size}"
 					id="${props.id}"
 					name="${props.name}"

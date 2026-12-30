@@ -10,18 +10,17 @@
  * the highlight and the keyboard model stay in `Command`, and this file adds
  * only the modal shell and the shortcut.
  *
- * The shortcut is opt-in but built in, because binding it correctly is
- * fiddlier than it looks: it has to be a capturing document listener (a menu
- * or a dialog already open would otherwise swallow it), it has to preventDefault
- * (⌘K is "focus the search bar" in several browsers), and it has to toggle
- * rather than open, so the same keystroke closes it.
+ * The shortcut is opt-in but built in: aurora's `hotkey` listens for it on the
+ * page, keeps the browser from acting on it (⌘K is "focus the search bar" in
+ * several browsers), ignores a key being composed and ends with the component.
+ * It toggles rather than opens, so the same keystroke closes the palette.
  *
  * The title is present but visually hidden. A dialog with no accessible name
  * is announced as just "dialog"; giving it one costs nothing and the palette's
  * own search field is the visible affordance.
  */
 
-import { component, html, onMount, onUnmount } from "@c9up/aurora";
+import { component, hotkey, html, ref } from "@c9up/aurora";
 import type { Child } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
@@ -49,8 +48,14 @@ export interface CommandDialogProps extends Omit<CommandProps, "class"> {
 	contentClass?: Reactive<string>;
 }
 
+/** The name `hotkey` gives a key that cannot be written as itself. */
+function keyName(character: string): string {
+	if (character === "+") return "plus";
+	return character === " " ? "space" : character;
+}
+
 export const CommandDialog = component<CommandDialogProps>((props) => {
-	const panelId = uid("command-dialog-panel");
+	const panel = ref<HTMLElement>();
 	const titleId = uid("command-dialog-title");
 	const descriptionId = uid("command-dialog-description");
 
@@ -60,26 +65,13 @@ export const CommandDialog = component<CommandDialogProps>((props) => {
 		onChange: props.onOpenChange,
 	});
 
-	/**
-	 * Toggle, not open — the same keystroke has to close it.
-	 *
-	 * Captured at the document, so a menu or popover that is already open does
-	 * not consume the key on its way up. `metaKey || ctrlKey` covers both
-	 * platforms without sniffing the user agent.
-	 */
-	function onKeyDown(event: KeyboardEvent): void {
-		if (props.shortcut === undefined) return;
-		if (event.key.toLowerCase() !== props.shortcut.toLowerCase()) return;
-		if (!event.metaKey && !event.ctrlKey) return;
-		event.preventDefault();
-		state.set(!state.current());
+	if (props.shortcut !== undefined) {
+		// Either modifier on every platform, so nothing sniffs the user agent
+		// (`mod` would be one of the two). Toggle, not open: the same keystroke
+		// has to close it. A modifier is held, so it fires from a field too.
+		const key = keyName(props.shortcut);
+		hotkey([`meta+${key}`, `ctrl+${key}`], () => state.set(!state.current()));
 	}
-
-	onMount(() => {
-		if (props.shortcut === undefined) return;
-		document.addEventListener("keydown", onKeyDown, true);
-	});
-	onUnmount(() => document.removeEventListener("keydown", onKeyDown, true));
 
 	function close(): void {
 		state.set(false);
@@ -95,10 +87,11 @@ export const CommandDialog = component<CommandDialogProps>((props) => {
 	modalSurface({
 		open: () => state.current(),
 		onClose: close,
-		panel: (root) => root.querySelector(`#${CSS.escape(panelId)}`),
+		panel: () => panel(),
 		// The search field, not the first focusable — the whole point of the
-		// palette is that you can start typing immediately.
-		initialFocus: (panel) => panel.querySelector("input"),
+		// palette is that you can start typing immediately. `Command` makes it,
+		// so it is looked for inside the panel held here.
+		initialFocus: (content) => content.querySelector("input"),
 		content: () =>
 			html`<div
 				data-slot="command-dialog-overlay"
@@ -107,7 +100,7 @@ export const CommandDialog = component<CommandDialogProps>((props) => {
 				<div class="${dialogBackdropClasses}"></div>
 				<div
 					data-slot="command-dialog"
-					id="${panelId}"
+					ref=${panel}
 					role="dialog"
 					aria-modal="true"
 					aria-labelledby="${titleId}"

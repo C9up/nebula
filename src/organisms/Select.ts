@@ -58,14 +58,19 @@
 import {
 	component,
 	createContext,
+	debounce,
 	each,
 	effect,
 	html,
 	inject,
+	interval,
 	memo,
+	on,
 	onMount,
 	onUnmount,
 	provide,
+	type Ref,
+	ref,
 	render,
 	signal,
 	type TemplateResult,
@@ -87,7 +92,9 @@ import type {
 } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { focusSilently } from "../primitives/focusable.js";
+import { selector } from "../primitives/selector.js";
 import {
+	stableEntries,
 	stickyFlowMargin,
 	type VirtualList,
 	virtualList,
@@ -167,10 +174,14 @@ interface SelectApi {
 	 * the list's `aria-labelledby`, the focus return — first runs.
 	 */
 	claimTriggerId(id: string | undefined): string;
+	/** Bound to the trigger: the anchor of the list and where focus returns. */
+	readonly trigger: Ref<HTMLButtonElement>;
 	readonly listId: string;
 	readonly open: () => boolean;
 	readonly value: () => string | undefined;
 	readonly active: () => string | undefined;
+	/** Is this value the highlighted one? Follows that answer alone. */
+	isActive(value: string): boolean;
 	readonly disabled: () => boolean;
 	readonly invalid: () => boolean;
 	readonly required: boolean;
@@ -216,6 +227,20 @@ export interface SelectProps {
 export const Select = component<SelectProps>((props) => {
 	let triggerId = uid("select-trigger");
 	const listId = uid("select-list");
+	const trigger = ref<HTMLButtonElement>();
+	/** The window while a list is laid on the trigger, to lay it again on resize. */
+	const resizing = signal<Window | null>(null);
+	let realign: (() => void) | undefined;
+	on(resizing, "resize", () => realign?.());
+	const watchResize = (update: () => void): (() => void) => {
+		realign = update;
+		resizing(window);
+		return () => {
+			if (realign !== update) return;
+			realign = undefined;
+			resizing(null);
+		};
+	};
 	/** What each value's option is called, latest registration first. */
 	const registry = new Map<string, RegisteredItem>();
 	/** Moves whenever an option registers, so the chosen label follows. */
@@ -261,6 +286,7 @@ export const Select = component<SelectProps>((props) => {
 	});
 	/** The option the keyboard is on. Distinct from the selected one. */
 	const active = signal<string | undefined>(undefined);
+	const isActive = selector<string | undefined>(() => active());
 
 	/**
 	 * The options the list holds now, in its order. Read from the mounted list,
@@ -300,7 +326,7 @@ export const Select = component<SelectProps>((props) => {
 		selection.set(value);
 		active(value);
 		open(false);
-		focusSilently(document.getElementById(triggerId));
+		focusSilently(trigger());
 	}
 
 	/**
@@ -345,14 +371,13 @@ export const Select = component<SelectProps>((props) => {
 	 * moves, so the search runs over the registration list instead.
 	 */
 	let buffer = "";
-	let bufferTimer: ReturnType<typeof setTimeout> | undefined;
+	const forgetBuffer = debounce(() => {
+		buffer = "";
+	}, 1000);
 
 	function seekByText(character: string): void {
 		buffer += character.toLowerCase();
-		if (bufferTimer !== undefined) clearTimeout(bufferTimer);
-		bufferTimer = setTimeout(() => {
-			buffer = "";
-		}, 1000);
+		forgetBuffer();
 
 		const list = enabled();
 		const from = list.findIndex((item) => item.value === active());
@@ -366,10 +391,8 @@ export const Select = component<SelectProps>((props) => {
 		}
 	}
 
-	onUnmount(() => {
-		if (bufferTimer !== undefined) clearTimeout(bufferTimer);
-	});
-
+	// Hand-written: one dispatcher for several keys, walking the options of
+	// the list (built or not) and the type-ahead buffer.
 	function onTriggerKeyDown(event: KeyboardEvent): void {
 		if (readOr(props.disabled, false)) return;
 
@@ -417,10 +440,12 @@ export const Select = component<SelectProps>((props) => {
 			if (id !== undefined) triggerId = id;
 			return triggerId;
 		},
+		trigger,
 		listId,
 		open: () => open(),
 		value: () => selection.current(),
 		active: () => active(),
+		isActive,
 		disabled: () => readOr(props.disabled, false),
 		invalid: () => read(props.invalid) === true,
 		required: props.required === true,
@@ -505,21 +530,29 @@ export const Select = component<SelectProps>((props) => {
 				: `${registered.side}-${registered.align}`;
 		const itemAligned = registered.position === "item-aligned";
 		floatingSurface({
-			anchor: () => document.getElementById(triggerId),
+			// Untracked: the surface follows `open`, not the trigger.
+			anchor: () => untrack(trigger),
 			open: () => open(),
 			onClose: () => open(false),
 			placement,
 			offset: registered.sideOffset,
 			matchWidth: true,
 			position: itemAligned
-				? (trigger, list, wrapper) =>
-						alignOverTrigger(trigger, list, wrapper, () => {
-							const current = selection.current() ?? enabled()[0]?.value;
-							const id = current === undefined ? undefined : find(current)?.id;
-							return id === undefined
-								? null
-								: list.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
-						})
+				? (button, list, wrapper) =>
+						alignOverTrigger(
+							button,
+							list,
+							wrapper,
+							() => {
+								const current = selection.current() ?? enabled()[0]?.value;
+								const id =
+									current === undefined ? undefined : find(current)?.id;
+								return id === undefined
+									? null
+									: list.querySelector<HTMLElement>(`#${CSS.escape(id)}`);
+							},
+							watchResize,
+						)
 				: undefined,
 			// Focus never enters the panel — the listbox pattern keeps it on the
 			// trigger — so nothing here traps or moves it.
@@ -612,10 +645,15 @@ export interface SelectTriggerProps {
 
 export const SelectTrigger = component<SelectTriggerProps>((props) => {
 	const select = inject(SelectContext);
+	const id = select.claimTriggerId(props.id);
 	return html`<button
+		ref=${select.trigger}
 		type="button"
 		data-slot="select-trigger"
-		id="${select.claimTriggerId(props.id)}"
+		id="${
+			// A binding, so hydration writes the id the list is labelled by.
+			() => id
+		}"
 		aria-label="${accessor(props.label, undefined)}"
 		aria-labelledby="${accessor(props.labelledBy, undefined)}"
 		aria-describedby="${accessor(props.describedBy, undefined)}"
@@ -760,8 +798,8 @@ export const SelectItem = component<SelectItemProps>((props) => {
 		role="option"
 		data-value="${props.value}"
 		aria-selected="${() => (chosen() ? "true" : "false")}"
-		data-active="${() => (select.active() === props.value ? "" : undefined)}"
-		data-highlighted="${() => (select.active() === props.value ? "" : undefined)}"
+		data-active="${() => (select.isActive(props.value) ? "" : undefined)}"
+		data-highlighted="${() => (select.isActive(props.value) ? "" : undefined)}"
 		data-state="${() => (chosen() ? "checked" : "unchecked")}"
 		data-disabled="${props.disabled === true ? "" : undefined}"
 		class="${() => cn(itemClasses, read(props.class))}"
@@ -935,13 +973,12 @@ export function SelectItems<T>(props: SelectItemsProps<T>): TemplateResult {
 	});
 
 	const block = component(() => {
-		const blockId = uid("select-items-block");
-		let element: HTMLElement | null = null;
+		const held = ref<HTMLElement>();
+		// The closed copy is outside the document and counts as absent. Read
+		// untracked: the list asks when it attaches, and follows nothing here.
 		const container = (): HTMLElement | null => {
-			if (element === null || !element.isConnected) {
-				element = document.getElementById(blockId);
-			}
-			return element;
+			const element = untrack(held);
+			return element?.isConnected === true ? element : null;
 		};
 		const height = (index: number): number =>
 			data().rows[index]?.kind === "label"
@@ -987,24 +1024,26 @@ export function SelectItems<T>(props: SelectItemsProps<T>): TemplateResult {
 			windowed.destroy();
 		});
 
-		const built = memo((): readonly BuiltRow<T>[] => {
-			const all = data().rows;
-			const items = windowed.items();
-			const out: BuiltRow<T>[] = [];
-			items.forEach((item, position) => {
-				const row = all[item.index];
-				if (row === undefined) return;
-				out.push({
-					row,
-					index: item.index,
-					group: {
-						size: item.groupSize ?? item.size,
-						margin: stickyFlowMargin(items, position),
-					},
+		const built = memo(
+			stableEntries((): readonly BuiltRow<T>[] => {
+				const all = data().rows;
+				const items = windowed.items();
+				const out: BuiltRow<T>[] = [];
+				items.forEach((item, position) => {
+					const row = all[item.index];
+					if (row === undefined) return;
+					out.push({
+						row,
+						index: item.index,
+						group: {
+							size: item.groupSize ?? item.size,
+							margin: stickyFlowMargin(items, position),
+						},
+					});
 				});
-			});
-			return out;
-		});
+				return out;
+			}),
+		);
 		const above = memo(() => windowed.items()[0]?.start ?? 0);
 		const below = memo(() => {
 			const last = windowed.items().at(-1);
@@ -1012,15 +1051,19 @@ export function SelectItems<T>(props: SelectItemsProps<T>): TemplateResult {
 				? 0
 				: Math.max(0, windowed.totalSize() - last.start - last.size);
 		});
+		// A spacer is built once; its height follows through its own binding.
+		const hasAbove = memo(() => above() > 0);
+		const hasBelow = memo(() => below() > 0);
 		const spacer = (size: () => number) =>
 			html`<div aria-hidden="true" .style="${() => `height:${size()}px`}"></div>`;
 
-		return html`<div id="${blockId}">${() => (above() > 0 ? spacer(above) : null)}${each(
+		return html`<div ref=${held}>${() => (hasAbove() ? spacer(above) : null)}${each(
 			built,
 			(entry) => entry.row.key,
 			(entry) => {
 				const index = () => entry().index;
-				const row = () => entry().row;
+				// A memo: a row that only moved keeps what it drew.
+				const row = memo(() => entry().row);
 				// The key holds the kind: a row stays a label or an option, and
 				// keeps its last value of that kind.
 				const initial = row();
@@ -1049,7 +1092,7 @@ export function SelectItems<T>(props: SelectItemsProps<T>): TemplateResult {
 					props.render,
 				);
 			},
-		)}${() => (below() > 0 ? spacer(below) : null)}</div>`;
+		)}${() => (hasBelow() ? spacer(below) : null)}</div>`;
 	});
 
 	// One block per mount: the accessor runs again each time the list is
@@ -1094,7 +1137,7 @@ function renderItemsOption<T>(
 ): TemplateResult {
 	const item = (): RegisteredItem => option().item;
 	const chosen = (): boolean => select.value() === item().value;
-	const active = (): boolean => select.active() === item().value;
+	const active = (): boolean => select.isActive(item().value);
 	return html`<div
 		data-slot="select-item"
 		id="${() => item().id}"
@@ -1163,10 +1206,10 @@ function scrollButton(
 	direction: "up" | "down",
 	props: SelectScrollButtonProps,
 ): TemplateResult {
-	let timer: ReturnType<typeof setInterval> | undefined;
+	let scrolling: (() => void) | undefined;
 	function stop(): void {
-		if (timer !== undefined) clearInterval(timer);
-		timer = undefined;
+		scrolling?.();
+		scrolling = undefined;
 	}
 	function start(event: Event): void {
 		stop();
@@ -1174,12 +1217,17 @@ function scrollButton(
 		if (!(target instanceof Element)) return;
 		const panel = target.closest("[data-slot='select-content']");
 		if (panel === null) return;
-		timer = setInterval(() => {
+		// Started from an event, where nothing ends it: the element's `ref` does.
+		scrolling = interval(() => {
 			panel.scrollTop += direction === "up" ? -SCROLL_STEP_PX : SCROLL_STEP_PX;
 		}, 50);
 	}
-	onUnmount(stop);
 	return html`<div
+		ref=${
+			// Ends with each element: the button is built once and shown in every
+			// opening of the list, and a removed one gets no `pointerleave`.
+			() => stop
+		}
 		data-slot="${`select-scroll-${direction}-button`}"
 		aria-hidden="true"
 		class="${() => cn(scrollButtonClasses, read(props.class))}"
@@ -1226,6 +1274,7 @@ function alignOverTrigger(
 	list: HTMLElement,
 	wrapper: HTMLElement,
 	chosen: () => HTMLElement | null,
+	watchResize: (update: () => void) => () => void,
 ): AutoPosition {
 	wrapper.style.position = "fixed";
 	wrapper.style.display = "flex";
@@ -1329,17 +1378,7 @@ function alignOverTrigger(
 
 	update();
 	// Radix closes the select on resize; here it is laid on the trigger again.
-	const onResize = (): void => update();
-	window.addEventListener("resize", onResize);
-	let stopped = false;
-	return {
-		update,
-		stop(): void {
-			if (stopped) return;
-			stopped = true;
-			window.removeEventListener("resize", onResize);
-		},
-	};
+	return { update, stop: watchResize(update) };
 }
 
 function clampBetween(value: number, min: number, max: number): number {

@@ -26,7 +26,8 @@
  * `localStorage` the sidebar renders expanded, then snaps shut once the client
  * hydrates, which is visible on every page load.
  *
- * `cmd/ctrl + B` toggles it, the convention from every editor that has one.
+ * `mod+b` (Cmd+B on a Mac, Ctrl+B elsewhere) toggles it, the convention from
+ * every editor that has one.
  *
  * A second sidebar on the page — an information panel on the right — gets a
  * provider of its own with its own `cookie`, so the two open and close apart,
@@ -38,10 +39,11 @@ import {
 	component,
 	cookieState,
 	createContext,
+	hotkey,
 	html,
 	inject,
+	on,
 	onMount,
-	onUnmount,
 	provide,
 	type Signal,
 	signal,
@@ -160,7 +162,7 @@ export interface SidebarProviderProps {
 	 */
 	cookie?: string;
 	/**
-	 * Whether `cmd/ctrl + B` toggles this sidebar. Default `true`. Set `false`
+	 * Whether `mod+b` toggles this sidebar. Default `true`. Set `false`
 	 * on every provider but one, so the keys toggle one sidebar only.
 	 */
 	shortcut?: boolean;
@@ -189,12 +191,10 @@ export const SidebarProvider = component<SidebarProviderProps>((props) => {
 		else setOpen(!current());
 	}
 
-	function onKeyDown(event: KeyboardEvent): void {
-		if (event.key !== "b" && event.key !== "B") return;
-		if (!event.metaKey && !event.ctrlKey) return;
-		event.preventDefault();
-		toggleSidebar();
-	}
+	// Listens in the browser only, and ends with the provider.
+	// shadcn takes Ctrl or Cmd with B on every system; `mod` alone is Cmd only on
+	// a Mac. `hotkey` fires once for the first combination that matches.
+	if (props.shortcut !== false) hotkey(["mod+b", "ctrl+b"], toggleSidebar);
 
 	const breakpoint = props.mobileBreakpoint ?? MOBILE_BREAKPOINT;
 
@@ -208,14 +208,7 @@ export const SidebarProvider = component<SidebarProviderProps>((props) => {
 	onMount(() => {
 		media = window.matchMedia(`(max-width: ${breakpoint - 1}px)`);
 		syncMobile();
-		media.addEventListener("change", syncMobile);
-		if (props.shortcut !== false)
-			document.addEventListener("keydown", onKeyDown);
-	});
-
-	onUnmount(() => {
-		media?.removeEventListener("change", syncMobile);
-		document.removeEventListener("keydown", onKeyDown);
+		on(media, "change", syncMobile);
 	});
 
 	function current(): boolean {

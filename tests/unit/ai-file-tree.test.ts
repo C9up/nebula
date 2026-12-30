@@ -100,6 +100,27 @@ describe("FileTree", () => {
 		view.dispose();
 	});
 
+	it("lets a key in the actions reach the page, without moving in the tree", () => {
+		const view = mount(tree({ expanded: new Set(["components"]) }));
+		const actions = view.host.querySelector<HTMLElement>(
+			"[data-slot=file-tree-actions]",
+		);
+		const seen: string[] = [];
+		const onKey = (event: KeyboardEvent): void => {
+			seen.push(event.key);
+		};
+		document.addEventListener("keydown", onKey);
+		const before = document.activeElement;
+		actions?.dispatchEvent(press("ArrowDown"));
+		actions?.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true }),
+		);
+		document.removeEventListener("keydown", onKey);
+		expect(seen).toEqual(["ArrowDown", "k"]);
+		expect(document.activeElement).toBe(before);
+		view.dispose();
+	});
+
 	it("moves with the arrows over the shown items only", () => {
 		const view = mount(tree({ expanded: new Set(["components"]) }));
 		const app = item(view.host, "app");

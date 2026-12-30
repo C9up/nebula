@@ -17,22 +17,32 @@
  * of that orientation, e.g. `orientation: "horizontal"` for a row that
  * scrolls sideways. Without any, the area draws the bar of its own
  * `orientation`.
+ *
+ * The drag keeps its own pointer listeners and does not use aurora's `@pan`:
+ * a press on the track jumps there at once and a thumb follows from the first
+ * pixel, where `@pan` waits for 10 px; a touch is ignored; and `@pan` would
+ * set `touch-action: none` on the bar, which lies over the content.
  */
 
 import {
 	component,
 	createContext,
+	type Disposer,
 	effect,
 	html,
 	inject,
+	on,
+	onCleanup,
 	onMount,
 	provide,
+	type Ref,
+	ref,
 	signal,
+	timeout,
 	untrack,
 } from "@c9up/aurora";
 import { type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
-import { uid } from "../lib/id.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
 
 // The container is also shadcn's viewport, so it carries the viewport's
@@ -108,8 +118,7 @@ const HIDE_NATIVE =
 	"[scrollbar-width:none] [&::-webkit-scrollbar]:hidden [&::-webkit-scrollbar]:size-0";
 
 export const ScrollArea = component<ScrollAreaProps>((props) => {
-	const viewportId = uid("scroll-area-viewport");
-	const viewportEl = signal<HTMLElement | null>(null);
+	const viewport = ref<HTMLDivElement>();
 	const enhanced = signal(false);
 	const metrics = signal<Metrics>(NO_METRICS);
 	const rtl = signal(false);
@@ -150,19 +159,28 @@ export const ScrollArea = component<ScrollAreaProps>((props) => {
 		return hovering() || scrolling() || barHover();
 	};
 
-	const timers: { [key: string]: ReturnType<typeof setTimeout> | undefined } =
-		{};
-	const hold = (key: string, flag: (value: boolean) => void, on: boolean) => {
-		clearTimeout(timers[key]);
-		if (on) {
-			flag(true);
+	// The pending "hide again" of each flag. A timer started by an event
+	// handler belongs to nobody, so the component stops them when it ends.
+	type Flag = "hover" | "bar" | "scroll";
+	const pending: Partial<Record<Flag, Disposer>> = {};
+	const release = (key: Flag, flag: (value: boolean) => void): void => {
+		pending[key]?.();
+		pending[key] = timeout(() => flag(false), hideDelay());
+	};
+	const hold = (key: Flag, flag: (value: boolean) => void, held: boolean) => {
+		if (!held) {
+			release(key, flag);
 			return;
 		}
-		timers[key] = setTimeout(() => flag(false), hideDelay());
+		pending[key]?.();
+		flag(true);
 	};
+	onCleanup(() => {
+		for (const stop of Object.values(pending)) stop();
+	});
 
 	const measure = (): void => {
-		const el = viewportEl();
+		const el = untrack(() => viewport());
 		if (el === null) return;
 		const next: Metrics = {
 			scrollWidth: el.scrollWidth,
@@ -186,7 +204,7 @@ export const ScrollArea = component<ScrollAreaProps>((props) => {
 	};
 
 	const api: ScrollAreaApi = {
-		viewport: () => viewportEl(),
+		viewport: () => viewport(),
 		metrics: () => metrics(),
 		enhanced: () => enhanced(),
 		hasBar,
@@ -198,13 +216,25 @@ export const ScrollArea = component<ScrollAreaProps>((props) => {
 	};
 	provide<ScrollAreaApi>(ScrollAreaContext, api);
 
+	on(
+		viewport,
+		"scroll",
+		() => {
+			measure();
+			scrolling(true);
+			release("scroll", (value) => scrolling(value));
+		},
+		{ passive: true },
+	);
+
 	onMount(() => {
-		const el = document.getElementById(viewportId);
+		const el = viewport();
 		if (el === null) return;
-		viewportEl(el);
 		rtl(getComputedStyle(el).direction === "rtl");
 		measure();
-		// The bars among the children, but not those of a nested area.
+		// The bars among the children, but not those of a nested area. They are
+		// searched for: the app places them, and a `ScrollBar` is built before
+		// this area, so it cannot register itself.
 		const root = el.parentElement;
 		const own = Array.from(
 			el.querySelectorAll<HTMLElement>("[data-slot=scroll-area-scrollbar]"),
@@ -215,31 +245,22 @@ export const ScrollArea = component<ScrollAreaProps>((props) => {
 				.length,
 		});
 		enhanced(true);
-		const unwire = own.flatMap((bar) => {
+		for (const bar of own) {
 			const thumb = bar.querySelector<HTMLElement>(
 				"[data-slot=scroll-area-thumb]",
 			);
-			if (thumb === null) return [];
-			return [
-				wireBar(
-					bar,
-					thumb,
-					bar.dataset.orientation === "horizontal" ? "horizontal" : "vertical",
-					api,
-				),
-			];
-		});
-
-		const onScroll = (): void => {
-			measure();
-			scrolling(true);
-			clearTimeout(timers.scroll);
-			timers.scroll = setTimeout(() => scrolling(false), hideDelay());
-		};
-		el.addEventListener("scroll", onScroll, { passive: true });
+			if (thumb === null) continue;
+			wireBar(
+				bar,
+				thumb,
+				bar.dataset.orientation === "horizontal" ? "horizontal" : "vertical",
+				api,
+			);
+		}
 
 		let observer: ResizeObserver | undefined;
 		let mutations: MutationObserver | undefined;
+		// Both guards are for hosts without the observers, jsdom among them.
 		if (typeof ResizeObserver !== "undefined") {
 			observer = new ResizeObserver(measure);
 			observer.observe(el);
@@ -263,7 +284,7 @@ export const ScrollArea = component<ScrollAreaProps>((props) => {
 		}
 
 		// A scrolling area is a tab stop, so the keyboard can reach it.
-		const stopFocus = effect(() => {
+		effect(() => {
 			const scrolls = overflows("vertical") || overflows("horizontal");
 			if (scrolls) {
 				if (!el.hasAttribute("tabindex")) {
@@ -277,12 +298,8 @@ export const ScrollArea = component<ScrollAreaProps>((props) => {
 		});
 
 		return () => {
-			el.removeEventListener("scroll", onScroll);
 			observer?.disconnect();
 			mutations?.disconnect();
-			stopFocus?.();
-			for (const stop of unwire) stop();
-			for (const key of Object.keys(timers)) clearTimeout(timers[key]);
 		};
 	});
 
@@ -310,7 +327,7 @@ export const ScrollArea = component<ScrollAreaProps>((props) => {
 				hold("hover", (v) => hovering(v), false);
 		}}"
 	><div
-		id="${viewportId}"
+		ref=${viewport}
 		data-slot="scroll-area-viewport"
 		class="${() =>
 			cn(
@@ -330,13 +347,16 @@ export interface ScrollBarProps {
 	class?: Reactive<string>;
 }
 
-/** Wire one bar element to its area: thumb geometry, drag, track click, state. */
+/**
+ * Wire one bar element to its area: thumb geometry, drag, track click, state.
+ * Called in an `onMount`, so the effects and listeners end with that component.
+ */
 function wireBar(
 	bar: HTMLElement,
 	thumb: HTMLElement,
 	which: ScrollBarOrientation,
 	area: ScrollAreaApi,
-): () => void {
+): void {
 	const vertical = which === "vertical";
 	{
 		interface Geometry {
@@ -371,7 +391,7 @@ function wireBar(
 			};
 		};
 
-		const stop = effect(() => {
+		effect(() => {
 			const g = geometry();
 			if (g === null) {
 				thumb.style.display = "none";
@@ -389,7 +409,7 @@ function wireBar(
 			}
 		});
 
-		const stopState = effect(() => {
+		effect(() => {
 			bar.setAttribute("data-state", area.shown(which) ? "visible" : "hidden");
 		});
 
@@ -462,33 +482,27 @@ function wireBar(
 		const onLeave = (event: PointerEvent): void => {
 			if (event.pointerType !== "touch") area.setBarHover(false);
 		};
-		bar.addEventListener("pointerdown", onDown);
-		bar.addEventListener("pointermove", onMove);
-		bar.addEventListener("pointerup", onUp);
-		bar.addEventListener("pointercancel", onUp);
-		bar.addEventListener("lostpointercapture", onUp);
-		bar.addEventListener("pointerenter", onEnter);
-		bar.addEventListener("pointerleave", onLeave);
-		return () => {
-			stop?.();
-			stopState?.();
-			bar.removeEventListener("pointerdown", onDown);
-			bar.removeEventListener("pointermove", onMove);
-			bar.removeEventListener("pointerup", onUp);
-			bar.removeEventListener("pointercancel", onUp);
-			bar.removeEventListener("lostpointercapture", onUp);
-			bar.removeEventListener("pointerenter", onEnter);
-			bar.removeEventListener("pointerleave", onLeave);
-		};
+		on(bar, "pointerdown", onDown);
+		on(bar, "pointermove", onMove);
+		on(bar, "pointerup", onUp);
+		on(bar, "pointercancel", onUp);
+		on(bar, "lostpointercapture", onUp);
+		on(bar, "pointerenter", onEnter);
+		on(bar, "pointerleave", onLeave);
 	}
 }
 
-function scrollBarMarkup(props: ScrollBarProps) {
+function scrollBarMarkup(
+	props: ScrollBarProps,
+	bar?: Ref<HTMLDivElement>,
+	thumb?: Ref<HTMLDivElement>,
+) {
 	const which: ScrollBarOrientation = props.orientation ?? "vertical";
 	const vertical = which === "vertical";
 	const group =
 		"group-has-[[data-slot=scroll-area-scrollbar][data-orientation=";
 	return html`<div
+		ref=${bar}
 		data-slot="scroll-area-scrollbar"
 		data-orientation="${which}"
 		data-state="hidden"
@@ -505,6 +519,7 @@ function scrollBarMarkup(props: ScrollBarProps) {
 				read(props.class),
 			)}"
 	><div
+		ref=${thumb}
 		data-slot="scroll-area-thumb"
 		class="bg-border relative flex-none rounded-full"
 	></div></div>`;
@@ -523,17 +538,14 @@ export const ScrollBar = component<ScrollBarProps>((props) =>
 const AutoScrollBar = component<ScrollBarProps>((props) => {
 	const area = inject(ScrollAreaContext);
 	const which: ScrollBarOrientation = props.orientation ?? "vertical";
-	const id = uid("scroll-area-auto-bar");
+	const bar = ref<HTMLDivElement>();
+	const thumb = ref<HTMLDivElement>();
 	onMount(() => {
-		const wrapper = document.getElementById(id);
-		const bar = wrapper?.querySelector<HTMLElement>(
-			"[data-slot=scroll-area-scrollbar]",
-		);
-		const thumb = bar?.querySelector<HTMLElement>(
-			"[data-slot=scroll-area-thumb]",
-		);
-		if (!bar || !thumb) return;
-		return wireBar(bar, thumb, which, area);
+		const track = bar();
+		const handle = thumb();
+		if (track !== null && handle !== null) {
+			wireBar(track, handle, which, area);
+		}
 	});
-	return html`<div id="${id}" data-slot="scroll-area-autobar" class="contents">${scrollBarMarkup(props)}</div>`;
+	return html`<div data-slot="scroll-area-autobar" class="contents">${scrollBarMarkup(props, bar, thumb)}</div>`;
 });

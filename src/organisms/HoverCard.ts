@@ -27,11 +27,14 @@
 import {
 	component,
 	createContext,
+	debounce,
 	html,
 	inject,
-	onUnmount,
 	provide,
+	type Ref,
+	ref,
 	type TemplateResult,
+	untrack,
 } from "@c9up/aurora";
 import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
@@ -68,6 +71,7 @@ interface HoverCardApi {
 	scheduleOpen(): void;
 	scheduleClose(): void;
 	register(content: RegisteredContent): void;
+	declareTrigger(element: Ref<HTMLElement>): void;
 	triggerFocusIn(event: FocusEvent): void;
 	focusOut(event: FocusEvent): void;
 	triggerKeyDown(event: KeyboardEvent): void;
@@ -88,7 +92,8 @@ export const HoverCard = component<HoverCardProps>((props) => {
 	const triggerId = uid("hover-card-trigger");
 	const contentId = uid("hover-card-content");
 	let content: RegisteredContent | undefined;
-	let timer: ReturnType<typeof setTimeout> | undefined;
+	let trigger: Ref<HTMLElement> | undefined;
+	const card = ref<HTMLElement>();
 
 	const state = controllable<boolean>({
 		value: props.open,
@@ -96,30 +101,38 @@ export const HoverCard = component<HoverCardProps>((props) => {
 		onChange: props.onOpenChange,
 	});
 
+	const openLater = debounce(
+		() => state.set(true),
+		props.openDelay ?? OPEN_DELAY_MS,
+	);
+	const closeLater = debounce(
+		() => state.set(false),
+		props.closeDelay ?? CLOSE_DELAY_MS,
+	);
+
 	function cancelPending(): void {
-		if (timer !== undefined) clearTimeout(timer);
-		timer = undefined;
+		openLater.cancel();
+		closeLater.cancel();
 	}
 
-	function schedule(next: boolean, delay: number): void {
+	function scheduleOpen(): void {
 		cancelPending();
-		timer = setTimeout(() => state.set(next), delay);
+		openLater();
 	}
 
-	onUnmount(cancelPending);
-
-	const scheduleOpen = (): void =>
-		schedule(true, props.openDelay ?? OPEN_DELAY_MS);
-	const scheduleClose = (): void =>
-		schedule(false, props.closeDelay ?? CLOSE_DELAY_MS);
-
-	function triggerElement(): HTMLElement | null {
-		return document.getElementById(triggerId);
+	function scheduleClose(): void {
+		cancelPending();
+		closeLater();
 	}
+
+	/** Untracked: the surface's effect follows `open` alone. */
+	const triggerElement = (): HTMLElement | null =>
+		untrack(() => trigger?.() ?? null);
+	const cardElement = (): HTMLElement | null => untrack(() => card());
 
 	/** The card, while it is open (not while it fades out). */
 	function openContent(): HTMLElement | null {
-		const element = document.getElementById(contentId);
+		const element = cardElement();
 		return state.current() && element?.dataset.state === "open"
 			? element
 			: null;
@@ -132,11 +145,8 @@ export const HoverCard = component<HoverCardProps>((props) => {
 		return isFocusable(trigger) ? trigger : firstFocusable(trigger);
 	}
 
-	function within(node: EventTarget | null, id: string): boolean {
-		return (
-			node instanceof Node &&
-			(document.getElementById(id)?.contains(node) ?? false)
-		);
+	function within(node: EventTarget | null, element: Element | null): boolean {
+		return node instanceof Node && (element?.contains(node) ?? false);
 	}
 
 	/**
@@ -144,7 +154,7 @@ export const HoverCard = component<HoverCardProps>((props) => {
 	 * is: open stays open, and a card Escape just closed does not reopen.
 	 */
 	function triggerFocusIn(event: FocusEvent): void {
-		if (within(event.relatedTarget, contentId)) {
+		if (within(event.relatedTarget, cardElement())) {
 			cancelPending();
 			return;
 		}
@@ -154,7 +164,7 @@ export const HoverCard = component<HoverCardProps>((props) => {
 	/** Focus moving between the trigger and the card is not leaving. */
 	function focusOut(event: FocusEvent): void {
 		const next = event.relatedTarget;
-		if (within(next, triggerId) || within(next, contentId)) {
+		if (within(next, triggerElement()) || within(next, cardElement())) {
 			cancelPending();
 			return;
 		}
@@ -204,7 +214,7 @@ export const HoverCard = component<HoverCardProps>((props) => {
 	 */
 	function close(reason: DismissReason): void {
 		cancelPending();
-		if (reason === "escape" && within(document.activeElement, contentId)) {
+		if (reason === "escape" && within(document.activeElement, cardElement())) {
 			focusSilently(triggerFocusTarget());
 		}
 		state.set(false);
@@ -218,6 +228,9 @@ export const HoverCard = component<HoverCardProps>((props) => {
 		scheduleClose,
 		register(registered) {
 			content = registered;
+		},
+		declareTrigger(element) {
+			trigger = element;
 		},
 		triggerFocusIn,
 		focusOut,
@@ -233,13 +246,14 @@ export const HoverCard = component<HoverCardProps>((props) => {
 				? registered.side
 				: `${registered.side}-${registered.align}`;
 		floatingSurface({
-			anchor: () => document.getElementById(triggerId),
+			anchor: triggerElement,
 			open: () => state.current(),
 			onClose: close,
 			placement,
 			offset: registered.sideOffset,
 			content: () =>
 				renderContent(registered, {
+					card,
 					contentId,
 					triggerId,
 					enter: cancelPending,
@@ -268,12 +282,15 @@ export interface HoverCardTriggerProps {
  */
 export const HoverCardTrigger = component<HoverCardTriggerProps>((props) => {
 	const card = inject(HoverCardContext);
+	const trigger = ref<HTMLElement>();
+	card.declareTrigger(trigger);
 	const shared = {
 		id: card.triggerId,
 		open: () => card.open(),
 	};
 	if (props.href !== undefined) {
 		return html`<a
+			ref=${trigger}
 			data-slot="hover-card-trigger"
 			id="${shared.id}"
 			href="${props.href}"
@@ -283,10 +300,11 @@ export const HoverCardTrigger = component<HoverCardTriggerProps>((props) => {
 			@pointerleave="${() => card.scheduleClose()}"
 			@focusin="${card.triggerFocusIn}"
 			@focusout="${card.focusOut}"
-			@keydown="${card.triggerKeyDown}"
+			@keydown.tab="${card.triggerKeyDown}"
 		>${slot(props.children)}</a>`;
 	}
 	return html`<span
+		ref=${trigger}
 		data-slot="hover-card-trigger"
 		id="${shared.id}"
 		data-state="${() => (shared.open() ? "open" : "closed")}"
@@ -295,7 +313,7 @@ export const HoverCardTrigger = component<HoverCardTriggerProps>((props) => {
 		@pointerleave="${() => card.scheduleClose()}"
 		@focusin="${card.triggerFocusIn}"
 		@focusout="${card.focusOut}"
-		@keydown="${card.triggerKeyDown}"
+		@keydown.tab="${card.triggerKeyDown}"
 	>${slot(props.children)}</span>`;
 });
 
@@ -321,6 +339,7 @@ export const HoverCardContent = component<HoverCardContentProps>((props) => {
 });
 
 interface ContentHandlers {
+	readonly card: Ref<HTMLElement>;
 	readonly contentId: string;
 	readonly triggerId: string;
 	enter(): void;
@@ -336,6 +355,7 @@ function renderContent(
 	// The card stays open while the pointer is inside it, which is the only way
 	// to reach the links it exists to show.
 	return html`<div
+		ref=${handlers.card}
 		data-slot="hover-card-content"
 		id="${handlers.contentId}"
 		role="dialog"
@@ -350,15 +370,16 @@ function renderContent(
 		@pointerleave="${() => handlers.leave()}"
 		@focusin="${() => handlers.enter()}"
 		@focusout="${handlers.focusOut}"
-		@keydown="${handlers.keyDown}"
+		@keydown.tab="${handlers.keyDown}"
 	>${registered.body}</div>`;
 }
 
-/** Tab or Shift+Tab, with no other modifier. */
+/**
+ * No modifier but Shift. The key itself is filtered by `@keydown.tab`, which
+ * cannot say "not Alt".
+ */
 function isPlainTab(event: KeyboardEvent): boolean {
-	return (
-		event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey
-	);
+	return !event.altKey && !event.ctrlKey && !event.metaKey;
 }
 
 /**

@@ -18,7 +18,7 @@
  * different.
  */
 
-import { effect, onMount, type TemplateResult } from "@c9up/aurora";
+import { effect, onMount, type TemplateResult, untrack } from "@c9up/aurora";
 import {
 	type DismissableLayer,
 	type DismissReason,
@@ -306,8 +306,13 @@ export function floatingSurface(options: FloatingSurfaceOptions): void {
 
 	onMount(() => {
 		const stop = effect(() => {
-			if (options.open()) show();
-			else hide();
+			// Follows `open` and, while open, the anchor (Menubar and
+			// NavigationMenu move one surface from trigger to trigger). The rest
+			// runs untracked: a ref that `content()` or `onOpened` reads, filled
+			// by this very opening, would otherwise run the effect again.
+			const open = options.open();
+			if (open) options.anchor();
+			untrack(open ? show : hide);
 		});
 		// The component is going away, so the exit animation has nobody left to
 		// play for — drop the node immediately rather than orphaning it in body.

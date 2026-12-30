@@ -19,7 +19,7 @@
  * wants — never the localised string on the button.
  */
 
-import { component, html, signal } from "@c9up/aurora";
+import { component, html, ref, signal, untrack } from "@c9up/aurora";
 import { buttonVariants } from "../atoms/Button.js";
 import { cn } from "../lib/cn.js";
 import { ChevronDownIcon } from "../lib/icons.js";
@@ -84,7 +84,7 @@ export function toISODate(date: Date): string {
 }
 
 export const DatePicker = component<DatePickerProps>((props) => {
-	const triggerId = uid("date-picker-trigger");
+	const trigger = ref<HTMLButtonElement>();
 	const contentId = uid("date-picker-content");
 	const open = signal(false);
 
@@ -102,11 +102,12 @@ export const DatePicker = component<DatePickerProps>((props) => {
 	function choose(date: Date): void {
 		selection.set(startOfDay(date));
 		open(false);
-		focusSilently(document.getElementById(triggerId));
+		focusSilently(untrack(() => trigger()));
 	}
 
 	floatingSurface({
-		anchor: () => document.getElementById(triggerId),
+		// Untracked: the surface's effect follows `open` alone.
+		anchor: () => untrack(() => trigger()),
 		open: () => open(),
 		onClose: () => open(false),
 		placement: "bottom-start",
@@ -118,6 +119,7 @@ export const DatePicker = component<DatePickerProps>((props) => {
 		// The cursor cell, not the first focusable — landing on the previous-month
 		// arrow means the first arrow key pages the calendar instead of moving a
 		// day, which is not what a keyboard user reaching a date grid expects.
+		// A search inside the popup held here: the cell is the calendar's.
 		initialFocus: (content) => content.querySelector("[data-cursor]"),
 		content: () =>
 			html`<div
@@ -144,7 +146,7 @@ export const DatePicker = component<DatePickerProps>((props) => {
 	return html`<div data-slot="date-picker" class="${() => cn("inline-flex", read(props.class))}">
 		<button
 			type="button"
-			id="${triggerId}"
+			ref=${trigger}
 			data-slot="date-picker-trigger"
 			aria-haspopup="dialog"
 			aria-expanded="${() => (open() ? "true" : "false")}"

@@ -32,9 +32,9 @@ import {
 	inject,
 	memo,
 	onMount,
-	onUnmount,
 	provide,
 	signal,
+	timeout,
 	untrack,
 } from "@c9up/aurora";
 import type { Child, Parts, Slot } from "../lib/children.js";
@@ -117,17 +117,16 @@ export const Reasoning = component<ReasoningProps>((props) => {
 	let everStreamed = false;
 	let autoClosed = false;
 	let started: number | null = null;
-	let timer: ReturnType<typeof setTimeout> | undefined;
-	let stop: (() => void) | undefined;
+	let cancelClose: (() => void) | undefined;
 
 	onMount(() => {
-		stop = effect(() => {
+		// The effect ends with the component, and the timer it starts with it.
+		effect(() => {
 			const now = streaming();
 			untrack(() => {
 				if (now) {
 					everStreamed = true;
 					started ??= Date.now();
-					clearTimeout(timer);
 					if (!chose && !explicitlyClosed && !state.current()) state.set(true);
 					return;
 				}
@@ -136,7 +135,7 @@ export const Reasoning = component<ReasoningProps>((props) => {
 					started = null;
 				}
 				if (everStreamed && !chose && !autoClosed && state.current()) {
-					timer = setTimeout(() => {
+					cancelClose = timeout(() => {
 						autoClosed = true;
 						if (!chose) state.set(false);
 					}, AUTO_CLOSE_DELAY);
@@ -144,11 +143,6 @@ export const Reasoning = component<ReasoningProps>((props) => {
 			});
 		});
 	});
-	onUnmount(() => {
-		stop?.();
-		clearTimeout(timer);
-	});
-
 	provide<ReasoningApi>(ReasoningContext, {
 		isStreaming: streaming,
 		isOpen: () => state.current(),
@@ -166,7 +160,7 @@ export const Reasoning = component<ReasoningProps>((props) => {
 			open: state.current,
 			onOpenChange: (open) => {
 				chose = true;
-				clearTimeout(timer);
+				cancelClose?.();
 				state.set(open);
 			},
 			children: props.children,

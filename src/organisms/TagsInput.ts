@@ -27,10 +27,11 @@
 import {
 	component,
 	each,
-	effect,
 	html,
 	memo,
 	onMount,
+	ref,
+	resource,
 	signal,
 	type TemplateResult,
 	untrack,
@@ -122,10 +123,13 @@ export interface TagsInputProps {
 	/** Tags offered as the field is typed into, with Combobox's keys. */
 	suggestions?: Reactive<readonly string[]>;
 	/**
-	 * Loads the suggestions for what is typed, from the first focus on. A
-	 * slower answer for an older query is dropped.
+	 * Loads the suggestions for what is typed, from the first focus on. The
+	 * signal is aborted once the answer is out of date: give it to the request.
 	 */
-	loadSuggestions?: (query: string) => Promise<readonly string[]>;
+	loadSuggestions?: (
+		query: string,
+		context: { readonly signal: AbortSignal },
+	) => Promise<readonly string[]>;
 	/** Turn the text left in the field into tags when focus leaves. Default `true`. */
 	addOnBlur?: boolean;
 	/** Focus left the field and its chips. */
@@ -152,13 +156,6 @@ function fill(
 	);
 }
 
-/** The text of a field, read without naming a DOM class the server lacks. */
-function textOf(element: Element | null): string {
-	if (element === null || element.tagName !== "INPUT") return "";
-	const value: unknown = Reflect.get(element, "value");
-	return typeof value === "string" ? value : "";
-}
-
 function escapeRegExp(text: string): string {
 	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -180,12 +177,7 @@ export const TagsInput = component<TagsInputProps>((props) => {
 		props.suggestions !== undefined || props.loadSuggestions !== undefined;
 	const disabled = (): boolean => readOr(props.disabled, false);
 
-	// What was typed before the script, read before hydration writes the
-	// combobox field's value over it.
-	const typedBefore =
-		typeof document === "undefined"
-			? ""
-			: textOf(document.getElementById(inputId));
+	const box = ref<HTMLDivElement>();
 
 	const tags = controllable<readonly string[]>({
 		value: props.value,
@@ -220,17 +212,32 @@ export const TagsInput = component<TagsInputProps>((props) => {
 	const error = signal<string | undefined>(undefined);
 	const query = signal("");
 	const wanted = signal(false);
-	const loaded = signal<readonly string[]>(NONE);
-	const loading = signal(false);
+	const load = props.loadSuggestions;
+	const suggested =
+		load === undefined
+			? undefined
+			: resource(
+					() => wanted() && { text: query() },
+					async ({ text }, { signal }): Promise<readonly string[]> => {
+						// A failed load offers nothing. An aborted one is dropped by
+						// `resource`, whatever it answers.
+						try {
+							return await load(text, { signal });
+						} catch {
+							return NONE;
+						}
+					},
+				);
+	const loading = (): boolean => suggested?.loading() ?? false;
 
 	const isInvalid = (): boolean =>
 		read(props.invalid) === true || error() !== undefined;
 
 	const available = memo((): readonly string[] => {
 		const pool =
-			props.loadSuggestions === undefined
+			suggested === undefined
 				? readOr(props.suggestions, NONE)
-				: loaded();
+				: (suggested.data() ?? NONE);
 		const taken =
 			props.allowDuplicates === true ? null : new Set(tags.current());
 		const seen = new Set<string>();
@@ -312,9 +319,13 @@ export const TagsInput = component<TagsInputProps>((props) => {
 		if (picked.length > 0) add(picked);
 	}
 
+	/** The plain field or the combobox's, both inside this component's box. */
 	function field(): HTMLInputElement | null {
-		const found = document.getElementById(inputId);
-		return found instanceof HTMLInputElement ? found : null;
+		return (
+			box()?.querySelector<HTMLInputElement>(
+				"[data-slot=tags-input-field], [data-slot=combobox-chip-input]",
+			) ?? null
+		);
 	}
 
 	/** Set while the field's text is written here, so it is not read as typing. */
@@ -368,6 +379,8 @@ export const TagsInput = component<TagsInputProps>((props) => {
 			: (chips[chips.length - 1] ?? null);
 	}
 
+	// Hand-written: one dispatcher for several keys, and the arrow to the chips
+	// swaps in a right-to-left page.
 	function onFieldKeyDown(event: KeyboardEvent): void {
 		const input = event.currentTarget;
 		if (!(input instanceof HTMLInputElement) || disabled()) return;
@@ -417,7 +430,7 @@ export const TagsInput = component<TagsInputProps>((props) => {
 	}
 
 	function ownField(target: EventTarget | null): HTMLInputElement | null {
-		return target instanceof HTMLInputElement && target.id === inputId
+		return target instanceof HTMLInputElement && target === field()
 			? target
 			: null;
 	}
@@ -474,36 +487,12 @@ export const TagsInput = component<TagsInputProps>((props) => {
 
 	onMount(() => {
 		mounted(true);
+		// What was typed before the script is still in the field: aurora does not
+		// write over it.
 		const input = field();
-		if (input !== null && typedBefore.trim() !== "") {
-			absorb(input, typedBefore, true);
+		if (input !== null && input.value.trim() !== "") {
+			absorb(input, input.value, true);
 		}
-		const load = props.loadSuggestions;
-		if (load === undefined) return;
-		let sequence = 0;
-		const stop = effect(() => {
-			if (!wanted()) return;
-			const text = query();
-			sequence += 1;
-			const mine = sequence;
-			loading(true);
-			load(text).then(
-				(list) => {
-					if (mine !== sequence) return;
-					loaded(list);
-					loading(false);
-				},
-				() => {
-					if (mine !== sequence) return;
-					loaded(NONE);
-					loading(false);
-				},
-			);
-		});
-		return () => {
-			sequence += 1;
-			stop();
-		};
 	});
 
 	// Before the script, the field posts its own text; after, the tags do.
@@ -560,6 +549,7 @@ export const TagsInput = component<TagsInputProps>((props) => {
 	};
 
 	return html`<div
+		ref=${box}
 		data-slot="tags-input"
 		class="contents"
 		@input="${onInput}"

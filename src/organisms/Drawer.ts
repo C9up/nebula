@@ -18,17 +18,40 @@
  *
  * Everything the drag does, the close button, Escape and the backdrop already
  * do: a gesture must never be the only way out of a modal surface.
+ *
+ * The drag is read from pointer events here, not from aurora's `@pan`/`@swipe`,
+ * which would not keep vaul's decisions:
+ *
+ * - A pan starts past 10 px, the panel follows from the first pixel, and a
+ *   flick shorter than that still closes.
+ * - `vx`/`vy` are the speed over the last 100 ms; vaul's is the distance over
+ *   the whole press, so a slow drag ended by a flick, or a fast one held
+ *   before the release, would be decided the other way.
+ * - Whether a press may drag depends on the element it started on (a field,
+ *   `[data-drawer-no-drag]`, a list scrolled down), which a gesture event does
+ *   not say.
+ *
+ * The offset is written to `style.transform`, not bound to a `MotionValue`: a
+ * binding rebuilds a Web Animation at each move, measured at about three times
+ * the script time and more dropped frames on a throttled CPU. It also animates
+ * `translate`, which would add to the `transform` of the snap points, the
+ * nested scale and the exit keyframes instead of replacing it.
  */
 
 import {
 	component,
 	createContext,
+	debounce,
 	effect,
 	html,
 	inject,
+	on,
 	onMount,
 	provide,
+	type Ref,
+	ref,
 	type TemplateResult,
+	untrack,
 } from "@c9up/aurora";
 import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
@@ -119,13 +142,15 @@ interface NestedHooks {
 }
 
 interface DrawerApi {
-	readonly triggerId: string;
-	readonly panelId: string;
 	readonly titleId: string;
 	readonly descriptionId: string;
 	readonly open: () => boolean;
 	readonly nested: NestedHooks;
 	setOpen(next: boolean): void;
+	/** A trigger announcing its button: where the focus returns. */
+	declareTrigger(button: Ref<HTMLElement>): void;
+	/** Open from one of the triggers, which then gets the focus back. */
+	openFrom(button: Ref<HTMLElement>): void;
 	declareTitle(): void;
 	declareDescription(): void;
 	register(content: RegisteredContent): void;
@@ -197,8 +222,11 @@ function buildDrawer(
 	props: DrawerProps,
 	parent: DrawerApi | undefined,
 ): TemplateResult {
-	const triggerId = uid("drawer-trigger");
-	const panelId = uid("drawer-panel");
+	const panelRef = ref<HTMLElement>();
+	const overlayRef = ref<HTMLElement>();
+	let trigger: Ref<HTMLElement> | undefined;
+	/** The press under way, from `pointerdown` to its release. */
+	let press: Press | undefined;
 	const titleId = uid("drawer-title");
 	const descriptionId = uid("drawer-description");
 	const direction = props.direction ?? "bottom";
@@ -213,7 +241,6 @@ function buildDrawer(
 	let nestedOpen = 0;
 	let receded = 0;
 	let nestedJustClosed = false;
-	let stopResize: (() => void) | undefined;
 
 	const state = controllable<boolean>({
 		value: props.open,
@@ -240,16 +267,20 @@ function buildDrawer(
 		return Math.max(index, 0);
 	};
 
-	function panelElement(): HTMLElement | null {
-		return document.getElementById(panelId);
-	}
+	/** Read without subscribing: no effect is to run again for the node alone. */
+	const panelElement = (): HTMLElement | null => untrack(panelRef);
+	const overlayElement = (): HTMLElement | null => untrack(overlayRef);
 
-	function overlayOf(panel: HTMLElement): HTMLElement | null {
-		const overlay = panel.parentElement?.querySelector(
-			":scope > [data-slot='drawer-overlay']",
-		);
-		return overlay instanceof HTMLElement ? overlay : null;
-	}
+	/** The same click that closed a nested drawer is outside this one too. */
+	const forgetNestedClose = debounce(() => {
+		nestedJustClosed = false;
+	}, 0);
+	/** Reopened, a drawer starts from the first point again. */
+	const restoreFirstPoint = debounce(() => {
+		const first = points()[0];
+		if (first === undefined) return;
+		if (!state.current() && snap.current() !== first) snap.set(first);
+	}, ENTRANCE_MS);
 
 	/** The transform for a panel moved `shift` px, as far receded as `receded`. */
 	function transformFor(shift: number): string {
@@ -282,7 +313,7 @@ function buildDrawer(
 		}
 		const offset = geo.offsets[activeIndex()] ?? 0;
 		panel.style.transform = transformFor(sign * offset);
-		const overlay = overlayOf(panel);
+		const overlay = overlayElement();
 		if (overlay !== null) {
 			overlay.style.opacity = String(overlayAt(offset, geo, fadeFrom()));
 		}
@@ -301,11 +332,8 @@ function buildDrawer(
 		change(open) {
 			nestedOpen = Math.max(0, nestedOpen + (open ? 1 : -1));
 			if (!open) {
-				// The same click that closed it is outside this one too.
 				nestedJustClosed = true;
-				setTimeout(() => {
-					nestedJustClosed = false;
-				}, 0);
+				forgetNestedClose();
 			}
 			receded = nestedOpen > 0 ? 1 : 0;
 			const panel = panelElement();
@@ -365,19 +393,8 @@ function buildDrawer(
 		const panel = panelElement();
 		const target = event.target;
 		if (panel === null || !(target instanceof Element)) return;
-		const overlay = overlayOf(panel);
 		const box = panel.getBoundingClientRect();
-		const size = vertical ? box.height : box.width;
-		const start = vertical ? event.clientY : event.clientX;
-		const startedAt = performance.now();
 		const geo = geometry();
-		const snapping = geo.sizes.length > 0;
-		const from = activeIndex();
-		const fade = fadeFrom();
-		let dragging = false;
-		let offset = 0;
-		/** With points: px from the panel's full size toward its edge. */
-		let position = 0;
 		// On the pressed element, as vaul: the drag goes on outside the panel,
 		// and a click still lands where it was pressed.
 		try {
@@ -385,104 +402,124 @@ function buildDrawer(
 		} catch {
 			// A pointer that is already gone has nothing to capture.
 		}
-
-		const onMove = (move: PointerEvent): void => {
-			const pointer = vertical ? move.clientY : move.clientX;
-			const toward = (pointer - start) * sign;
-			if (!dragging) {
-				const canOpen = snapping && from < geo.sizes.length - 1;
-				if (
-					toward === 0 ||
-					!mayDrag(target, panel, toward > 0, toward < 0 && canOpen)
-				) {
-					return;
-				}
-				dragging = true;
-				panel.style.transition = "none";
-				if (overlay !== null) overlay.style.transition = "none";
-			}
-			if (snapping) {
-				// No damping among points: the panel stops at its largest.
-				position = Math.max(0, (geo.offsets[from] ?? 0) + toward);
-				panel.style.transform = transformFor(sign * position);
-				if (overlay !== null) {
-					overlay.style.opacity = String(overlayAt(position, geo, fade));
-				}
-				const first = geo.offsets[0] ?? 0;
-				const firstSize = geo.sizes[0] ?? 0;
-				if (parent !== undefined && firstSize > 0) {
-					parent.nested.drag(Math.max(0, position - first) / firstSize);
-				}
-				return;
-			}
-			offset = toward > 0 ? toward : -Math.max(0, dampen(-toward));
-			const shift = offset * sign;
-			panel.style.transform = vertical
-				? `translate3d(0, ${shift}px, 0)`
-				: `translate3d(${shift}px, 0, 0)`;
-			if (overlay !== null && size > 0) {
-				overlay.style.opacity = String(1 - Math.max(0, offset) / size);
-			}
-			if (parent !== undefined && size > 0) {
-				parent.nested.drag(Math.max(0, offset) / size);
-			}
+		press = {
+			pointerId: event.pointerId,
+			panel,
+			target,
+			size: vertical ? box.height : box.width,
+			start: vertical ? event.clientY : event.clientX,
+			startedAt: performance.now(),
+			geo,
+			snapping: geo.sizes.length > 0,
+			from: activeIndex(),
+			fade: fadeFrom(),
+			dragging: false,
+			offset: 0,
 		};
+	}
 
-		const onUp = (up: PointerEvent): void => {
-			if (target.hasPointerCapture(event.pointerId)) {
-				target.releasePointerCapture(event.pointerId);
-			}
-			panel.removeEventListener("pointermove", onMove);
-			panel.removeEventListener("pointerup", onUp);
-			panel.removeEventListener("pointercancel", onUp);
-			if (!dragging) return;
-
-			// The classes' transition again, so either outcome moves.
-			panel.style.transition = "";
-			if (overlay !== null) overlay.style.transition = "";
-			const end = vertical ? up.clientY : up.clientX;
-			const moved = Math.abs(end - start);
-			const velocity = moved / Math.max(1, performance.now() - startedAt);
-
-			if (snapping) {
-				const settled = settle({
-					geometry: geo,
-					active: from,
-					dragged: -(end - start) * sign,
-					velocity,
-					dimension: dimension(),
-					dismissible: true,
-					sequential: props.snapToSequentialPoint === true,
-					closeThreshold: CLOSE_THRESHOLD,
-				});
-				if (settled.kind === "close") {
-					state.set(false);
-					return;
-				}
-				parent?.nested.hold();
-				snapTo(settled.index);
+	function onPointerMove(move: PointerEvent): void {
+		if (press === undefined || move.pointerId !== press.pointerId) return;
+		const { panel, target, size, start, geo, snapping, from, fade } = press;
+		const overlay = overlayElement();
+		const pointer = vertical ? move.clientY : move.clientX;
+		const toward = (pointer - start) * sign;
+		if (!press.dragging) {
+			const canOpen = snapping && from < geo.sizes.length - 1;
+			if (
+				toward === 0 ||
+				!mayDrag(target, panel, toward > 0, toward < 0 && canOpen)
+			) {
 				return;
 			}
+			press.dragging = true;
+			panel.style.transition = "none";
+			if (overlay !== null) overlay.style.transition = "none";
+		}
+		if (snapping) {
+			// No damping among points: the panel stops at its largest.
+			const position = Math.max(0, (geo.offsets[from] ?? 0) + toward);
+			panel.style.transform = transformFor(sign * position);
+			if (overlay !== null) {
+				overlay.style.opacity = String(overlayAt(position, geo, fade));
+			}
+			const first = geo.offsets[0] ?? 0;
+			const firstSize = geo.sizes[0] ?? 0;
+			if (parent !== undefined && firstSize > 0) {
+				parent.nested.drag(Math.max(0, position - first) / firstSize);
+			}
+			return;
+		}
+		const offset = toward > 0 ? toward : -Math.max(0, dampen(-toward));
+		press.offset = offset;
+		const shift = offset * sign;
+		panel.style.transform = vertical
+			? `translate3d(0, ${shift}px, 0)`
+			: `translate3d(${shift}px, 0, 0)`;
+		if (overlay !== null && size > 0) {
+			overlay.style.opacity = String(1 - Math.max(0, offset) / size);
+		}
+		if (parent !== undefined && size > 0) {
+			parent.nested.drag(Math.max(0, offset) / size);
+		}
+	}
 
-			const closes =
-				offset > 0 &&
-				(velocity > VELOCITY_THRESHOLD || offset >= size * CLOSE_THRESHOLD);
-			if (closes) {
-				// The inline offset stays: the exit keyframes have only an end,
-				// so the slide out starts where the finger let go.
+	/** `pointerup` and `pointercancel` alike. */
+	function onPointerUp(up: PointerEvent): void {
+		if (press === undefined || up.pointerId !== press.pointerId) return;
+		const { panel, target, size, start, startedAt, geo, snapping, from } =
+			press;
+		const { dragging, offset } = press;
+		press = undefined;
+		if (target.hasPointerCapture(up.pointerId)) {
+			target.releasePointerCapture(up.pointerId);
+		}
+		if (!dragging) return;
+
+		// The classes' transition again, so either outcome moves.
+		const overlay = overlayElement();
+		panel.style.transition = "";
+		if (overlay !== null) overlay.style.transition = "";
+		const end = vertical ? up.clientY : up.clientX;
+		const moved = Math.abs(end - start);
+		const velocity = moved / Math.max(1, performance.now() - startedAt);
+
+		if (snapping) {
+			const settled = settle({
+				geometry: geo,
+				active: from,
+				dragged: -(end - start) * sign,
+				velocity,
+				dimension: dimension(),
+				dismissible: true,
+				sequential: props.snapToSequentialPoint === true,
+				closeThreshold: CLOSE_THRESHOLD,
+			});
+			if (settled.kind === "close") {
 				state.set(false);
 				return;
 			}
 			parent?.nested.hold();
-			panel.style.transform = "";
-			if (overlay !== null) overlay.style.opacity = "";
-		};
+			snapTo(settled.index);
+			return;
+		}
 
-		panel.addEventListener("pointermove", onMove);
-		panel.addEventListener("pointerup", onUp);
-		panel.addEventListener("pointercancel", onUp);
+		const closes =
+			offset > 0 &&
+			(velocity > VELOCITY_THRESHOLD || offset >= size * CLOSE_THRESHOLD);
+		if (closes) {
+			// The inline offset stays: the exit keyframes have only an end,
+			// so the slide out starts where the finger let go.
+			state.set(false);
+			return;
+		}
+		parent?.nested.hold();
+		panel.style.transform = "";
+		if (overlay !== null) overlay.style.opacity = "";
 	}
 
+	// Compared by hand: which arrow opens depends on the edge the panel comes
+	// from, so one handler answers six keys, which event modifiers cannot say.
 	function onHandleKeyDown(event: KeyboardEvent): void {
 		const count = points().length;
 		if (count < 2) return;
@@ -536,13 +573,18 @@ function buildDrawer(
 	}
 
 	provide<DrawerApi>(DrawerContext, {
-		triggerId,
-		panelId,
 		titleId,
 		descriptionId,
 		open: () => state.current(),
 		nested,
 		setOpen: (next) => state.set(next),
+		declareTrigger(button) {
+			trigger ??= button;
+		},
+		openFrom(button) {
+			trigger = button;
+			state.set(true);
+		},
 		declareTitle() {
 			hasTitle = true;
 		},
@@ -568,10 +610,17 @@ function buildDrawer(
 		onMount(() => {
 			const stop = effect(() => {
 				snap.current();
-				points();
+				const snapping = points().length > 0;
 				if (!state.current()) return;
 				const panel = panelElement();
 				if (panel !== null) layout(panel);
+				// Ends with this run: closed, or unmounted, nothing listens.
+				if (snapping) {
+					on("window", "resize", () => {
+						const current = panelElement();
+						if (current !== null) layout(current);
+					});
+				}
 			});
 			return stop;
 		});
@@ -588,8 +637,8 @@ function buildDrawer(
 				}
 				state.set(false);
 			},
-			panel: (root) => root.querySelector(`#${CSS.escape(panelId)}`),
-			returnFocus: () => document.getElementById(triggerId),
+			panel: () => panelRef(),
+			returnFocus: () => trigger?.() ?? null,
 			// The handle takes the first Tab stop of a drawer with points, but
 			// the content comes first for focus.
 			initialFocus: (panel) =>
@@ -602,37 +651,25 @@ function buildDrawer(
 				// Reopened mid-exit after a swipe: the offset it left goes.
 				panel.style.removeProperty("transform");
 				panel.style.removeProperty("transition");
-				overlayOf(panel)?.style.removeProperty("opacity");
+				overlayElement()?.style.removeProperty("opacity");
 				receded = nestedOpen > 0 ? 1 : 0;
 				layout(panel);
 				parent?.nested.change(true);
-				if (points().length > 0 && stopResize === undefined) {
-					const onResize = (): void => {
-						const current = panelElement();
-						if (current !== null) layout(current);
-					};
-					window.addEventListener("resize", onResize);
-					stopResize = () => window.removeEventListener("resize", onResize);
-				}
 			},
 			onClosed: () => {
 				parent?.nested.change(false);
-				stopResize?.();
-				stopResize = undefined;
-				// Reopened, it starts from the first point again.
-				const first = points()[0];
-				if (first === undefined) return;
-				setTimeout(() => {
-					if (!state.current() && snap.current() !== first) snap.set(first);
-				}, ENTRANCE_MS);
+				restoreFirstPoint();
 			},
 			content: () =>
 				renderSurface(registered, {
-					panelId,
+					panel: panelRef,
+					overlay: overlayRef,
 					direction,
 					titleId: hasTitle ? titleId : undefined,
 					descriptionId: hasDescription ? descriptionId : undefined,
-					onPointerDown: registered.disableDrag ? undefined : onPointerDown,
+					drag: registered.disableDrag
+						? undefined
+						: { onPointerDown, onPointerMove, onPointerUp },
 					handle: handleModel(registered),
 				}),
 		});
@@ -648,15 +685,17 @@ export interface DrawerTriggerProps {
 
 export const DrawerTrigger = component<DrawerTriggerProps>((props) => {
 	const drawer = inject(DrawerContext);
+	const button = ref<HTMLElement>();
+	drawer.declareTrigger(button);
 	return html`<button
 		type="button"
 		data-slot="drawer-trigger"
-		id="${drawer.triggerId}"
+		ref=${button}
 		aria-haspopup="dialog"
 		aria-expanded="${() => (drawer.open() ? "true" : "false")}"
 		data-state="${() => (drawer.open() ? "open" : "closed")}"
 		class="${() => cn(read(props.class))}"
-		@click="${() => drawer.setOpen(true)}"
+		@click="${() => drawer.openFrom(button)}"
 	>${slot(props.children)}</button>`;
 });
 
@@ -765,6 +804,31 @@ export const DrawerDescription = component<DrawerSectionProps>((props) => {
 	>${slot(props.children)}</p>`;
 });
 
+interface DragHandlers {
+	readonly onPointerDown: (event: PointerEvent) => void;
+	readonly onPointerMove: (event: PointerEvent) => void;
+	readonly onPointerUp: (event: PointerEvent) => void;
+}
+
+/** A press on the panel, and what was measured when it began. */
+interface Press {
+	readonly pointerId: number;
+	readonly panel: HTMLElement;
+	readonly target: Element;
+	/** The panel's size along the drag. */
+	readonly size: number;
+	readonly start: number;
+	readonly startedAt: number;
+	readonly geo: SnapGeometry;
+	readonly snapping: boolean;
+	/** The point it started from. */
+	readonly from: number;
+	readonly fade: number;
+	dragging: boolean;
+	/** Without points: how far the panel moved toward its edge. */
+	offset: number;
+}
+
 /** The handle of a drawer with snap points: a slider over its points. */
 interface SnapHandle {
 	readonly label: string;
@@ -775,11 +839,12 @@ interface SnapHandle {
 }
 
 interface SurfaceIds {
-	readonly panelId: string;
+	readonly panel: Ref<HTMLElement>;
+	readonly overlay: Ref<HTMLElement>;
 	readonly direction: DrawerDirection;
 	readonly titleId: string | undefined;
 	readonly descriptionId: string | undefined;
-	readonly onPointerDown: ((event: PointerEvent) => void) | undefined;
+	readonly drag: DragHandlers | undefined;
 	readonly handle: SnapHandle | undefined;
 }
 
@@ -842,13 +907,14 @@ function renderSurface(
 	return html`<div data-slot="drawer-portal" class="fixed inset-0 z-50">
 		<div
 			data-slot="drawer-overlay"
+			ref=${ids.overlay}
 			class="${cn(dialogBackdropClasses, "transition-opacity", drawerTiming)}"
 		></div>
 		<div
 			data-slot="drawer-content"
 			data-direction="${ids.direction}"
 			data-vaul-drawer-direction="${ids.direction}"
-			id="${ids.panelId}"
+			ref=${ids.panel}
 			role="dialog"
 			aria-modal="true"
 			aria-labelledby="${ids.titleId}"
@@ -860,7 +926,10 @@ function renderSurface(
 				drawerSlide(ids.direction),
 				read(registered.class),
 			)}"
-			@pointerdown="${ids.onPointerDown}"
+			@pointerdown="${ids.drag?.onPointerDown}"
+			@pointermove="${ids.drag?.onPointerMove}"
+			@pointerup="${ids.drag?.onPointerUp}"
+			@pointercancel="${ids.drag?.onPointerUp}"
 		>${handle}${leading}${registered.body}${trailing}</div>
 	</div>`;
 }

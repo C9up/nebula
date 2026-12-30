@@ -19,7 +19,7 @@
  * through thirty-one buttons.
  */
 
-import { component, html, signal } from "@c9up/aurora";
+import { component, html, memo, ref, signal } from "@c9up/aurora";
 import { buttonVariants } from "../atoms/Button.js";
 import { type Child, type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
@@ -416,7 +416,8 @@ export function nextRange(
 // ─── component ───────────────────────────────────────────────────────
 
 export const Calendar = component<CalendarProps>((props) => {
-	const gridId = uid("calendar-grid");
+	/** The calendar's own element, to find the day under the cursor in it. */
+	const root = ref<HTMLElement>();
 	const labelId = uid("calendar-label");
 	const locale = props.locale;
 	const weekStartsOn = props.weekStartsOn ?? safeWeekStart(locale);
@@ -603,15 +604,15 @@ export const Calendar = component<CalendarProps>((props) => {
 	function focusCursor(): void {
 		// After the signal write, so the new cell exists and carries tabindex 0.
 		queueMicrotask(() => {
-			const grid = document
-				.getElementById(gridId)
-				?.closest("[data-slot=calendar]");
-			grid
+			// Searched under our own element: the day's button may be the app's.
+			root()
 				?.querySelector<HTMLElement>("[data-cursor]")
 				?.focus({ preventScroll: true });
 		});
 	}
 
+	// The grid's keys share one dispatcher, written by hand: arrows, paging,
+	// Home, End, Enter and Space all act on the same focused day.
 	function onKeyDown(event: KeyboardEvent): void {
 		// The day that holds focus: after the arrows or the dropdowns moved the
 		// month, Tab lands on the month's first day while the cursor stays
@@ -818,7 +819,6 @@ export const Calendar = component<CalendarProps>((props) => {
 			<div class="flex h-(--cell-size) w-full items-center justify-center px-(--cell-size)">${caption(offset)}</div>
 			<div
 				role="grid"
-				id="${offset === 0 ? gridId : `${gridId}-${offset}`}"
 				aria-labelledby="${labelId}-${offset}"
 				class="w-full border-collapse"
 				@keydown="${onKeyDown}"
@@ -850,6 +850,7 @@ export const Calendar = component<CalendarProps>((props) => {
 	}
 
 	return html`<div
+		ref=${root}
 		data-slot="calendar"
 		class="${() =>
 			cn(
@@ -918,19 +919,22 @@ export const Calendar = component<CalendarProps>((props) => {
 			return html`<div role="gridcell" aria-hidden="true" class="aspect-square w-full"></div>`;
 		}
 		const isToday = isSameDay(date, today);
-		const position = (): RangePosition =>
-			isRange ? rangePositionOf(date) : "none";
-		const chosen = (): boolean => {
+		// Memos, so that a day's bindings follow its own answers: every day reads
+		// the same selection, cursor and focus, and few days change with them.
+		const position: () => RangePosition = isRange
+			? memo(() => rangePositionOf(date))
+			: () => "none";
+		const chosen = memo((): boolean => {
 			if (isRange) return position() !== "none";
 			if (isMultiple) return isPicked(date);
 			const current = selected();
 			return current !== undefined && isSameDay(current, date);
-		};
-		const onCursor = (): boolean => isSameDay(tabStop(), date);
-		const hasFocus = (): boolean => {
+		});
+		const onCursor = memo((): boolean => isSameDay(tabStop(), date));
+		const hasFocus = memo((): boolean => {
 			const day = focused();
 			return day !== undefined && isSameDay(day, date);
-		};
+		});
 		const fixedOff = isDisabled(date);
 		// At the most days, the ones not picked are out of reach.
 		const disabled = (): boolean =>

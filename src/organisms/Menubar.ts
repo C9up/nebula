@@ -26,8 +26,11 @@ import {
 	html,
 	inject,
 	provide,
+	type Ref,
+	ref,
 	signal,
 	type TemplateResult,
+	untrack,
 } from "@c9up/aurora";
 import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
@@ -49,6 +52,7 @@ const triggerClasses =
 
 interface MenuRegistration {
 	readonly triggerId: string;
+	trigger: Ref<HTMLElement> | undefined;
 	disabled: boolean;
 	body: Child;
 	panelClass: Reactive<string> | undefined;
@@ -91,6 +95,11 @@ export const Menubar = component<MenubarProps>((props) => {
 	let unwire: (() => void) | null = null;
 	let focusFirstOnOpen = false;
 
+	/** Untracked: the surface's effect follows `openIndex` alone. */
+	const triggerElement = (
+		entry: MenuRegistration | undefined,
+	): HTMLElement | null => untrack(() => entry?.trigger?.() ?? null);
+
 	function close(): void {
 		openIndex(-1);
 	}
@@ -106,7 +115,7 @@ export const Menubar = component<MenubarProps>((props) => {
 		if (count === 0) return;
 		const entry = menus[(index + count) % count];
 		if (entry === undefined) return;
-		document.getElementById(entry.triggerId)?.focus({ preventScroll: true });
+		triggerElement(entry)?.focus({ preventScroll: true });
 	}
 
 	function move(delta: number): void {
@@ -117,6 +126,8 @@ export const Menubar = component<MenubarProps>((props) => {
 		openAt((from + delta + count) % count, true);
 	}
 
+	// Hand-written rather than event modifiers: an arrow is a direction, which
+	// depends on the reading direction, and it gives way to `wireMenu`.
 	function onPanelKeyDown(event: KeyboardEvent): void {
 		// `wireMenu` listens on the same panel and runs first. When it used the
 		// key, to open a submenu from its row or to close one, it prevented the
@@ -136,6 +147,7 @@ export const Menubar = component<MenubarProps>((props) => {
 		claim(triggerId) {
 			menus.push({
 				triggerId,
+				trigger: undefined,
 				disabled: false,
 				body: null,
 				panelClass: undefined,
@@ -159,12 +171,7 @@ export const Menubar = component<MenubarProps>((props) => {
 	const parts = props.children?.();
 
 	floatingSurface({
-		anchor: () => {
-			const entry = menus[openIndex()];
-			return entry === undefined
-				? null
-				: document.getElementById(entry.triggerId);
-		},
+		anchor: () => triggerElement(menus[openIndex()]),
 		open: () => openIndex() !== -1,
 		onClose: close,
 		placement: "bottom-start",
@@ -240,6 +247,11 @@ export const MenubarTrigger = component<MenubarTriggerProps>((props) => {
 	}
 	const open = (): boolean => bar.openIndex() === menu.index;
 
+	const button = ref<HTMLElement>();
+	bar.describe(menu.index, { trigger: button });
+
+	// Hand-written rather than event modifiers: three keys open the menu and the
+	// horizontal arrows, whose meaning follows the reading direction, walk the bar.
 	function onKeyDown(event: KeyboardEvent): void {
 		if (
 			event.key === "ArrowDown" ||
@@ -258,6 +270,7 @@ export const MenubarTrigger = component<MenubarTriggerProps>((props) => {
 	}
 
 	return html`<button
+		ref=${button}
 		type="button"
 		data-slot="menubar-trigger"
 		id="${menu.triggerId}"

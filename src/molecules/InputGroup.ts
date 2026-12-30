@@ -123,6 +123,8 @@ function focusGroupInput(event: MouseEvent): void {
 	const target = event.target;
 	if (target instanceof Element && target.closest("button") !== null) return;
 	const addon = event.currentTarget;
+	// The control is the app's content: it is looked for beside the element that
+	// was clicked, not across the page.
 	if (!(addon instanceof HTMLElement)) return;
 	const control = addon.parentElement?.querySelector<HTMLElement>(
 		"[data-slot=input-group-control]",

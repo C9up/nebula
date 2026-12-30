@@ -32,6 +32,7 @@ import {
 	html,
 	onMount,
 	onUnmount,
+	ref,
 	signal,
 	type TemplateResult,
 	untrack,
@@ -273,6 +274,9 @@ export const DateTimePicker = component<DateTimePickerProps>((props) => {
 	const open = signal(false);
 	const day = signal(start.date);
 	const time = signal(start.time);
+	const button = ref<HTMLButtonElement>();
+	const nativeInput = ref<HTMLInputElement>();
+	const timeRow = ref<HTMLDivElement>();
 	const labelledBy = signal<string | undefined>(
 		props.labelledBy === undefined
 			? undefined
@@ -355,8 +359,9 @@ export const DateTimePicker = component<DateTimePickerProps>((props) => {
 		return `${dayFormat.format(picked)} --:--`;
 	}
 
+	/** Untracked: the surface's effect follows `open` alone. */
 	function trigger(): HTMLElement | null {
-		return document.getElementById(triggerId);
+		return untrack(() => button());
 	}
 
 	function chooseDay(date: Date): void {
@@ -364,8 +369,10 @@ export const DateTimePicker = component<DateTimePickerProps>((props) => {
 		report();
 		if (untrack(() => time()) === "") {
 			// The other half: straight to the hours.
-			const content = document.getElementById(contentId);
-			const first = content?.querySelector("[data-slot=time-field-segment]");
+			// A search inside the row held here: the segments are TimeField's.
+			const first = untrack(() => timeRow())?.querySelector(
+				"[data-slot=time-field-segment]",
+			);
 			if (first instanceof HTMLElement) focusSilently(first);
 			return;
 		}
@@ -406,6 +413,7 @@ export const DateTimePicker = component<DateTimePickerProps>((props) => {
 					onValueChange: chooseDay,
 				})}
 				<div
+					ref=${timeRow}
 					data-slot="date-time-picker-time"
 					class="flex items-center gap-3 border-t px-3 py-2.5"
 				>
@@ -428,12 +436,9 @@ export const DateTimePicker = component<DateTimePickerProps>((props) => {
 	let stop: (() => void) | undefined;
 	onMount(() => {
 		// What was typed into the native input before the script ran.
-		const native = document.getElementById(triggerId);
+		const native = nativeInput();
 		const hadFocus = native !== null && native === document.activeElement;
-		if (
-			native instanceof HTMLInputElement &&
-			native.value !== native.defaultValue
-		) {
+		if (native !== null && native.value !== native.defaultValue) {
 			const [date = "", clock = ""] = native.value.split("T");
 			const parsed = parseTime(clock);
 			day(localDay(date) === undefined ? "" : date);
@@ -443,10 +448,8 @@ export const DateTimePicker = component<DateTimePickerProps>((props) => {
 
 		// The label names the trigger, and the moment it shows is read after it.
 		if (props.labelledBy === undefined) {
-			const found = document.querySelector(
-				`label[for="${CSS.escape(triggerId)}"]`,
-			);
-			if (found !== null && found.id !== "")
+			const found = native?.labels?.[0];
+			if (found !== undefined && found.id !== "")
 				labelledBy(`${found.id} ${valueId}`);
 		}
 
@@ -472,6 +475,7 @@ export const DateTimePicker = component<DateTimePickerProps>((props) => {
 
 	function scripted(): TemplateResult {
 		return html`<button
+			ref=${button}
 			type="button"
 			id="${triggerId}"
 			data-slot="date-time-picker-trigger"
@@ -503,6 +507,7 @@ export const DateTimePicker = component<DateTimePickerProps>((props) => {
 					? 1
 					: undefined;
 		return html`<input
+			ref=${nativeInput}
 			type="datetime-local"
 			id="${triggerId}"
 			name="${props.name}"

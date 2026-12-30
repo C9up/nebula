@@ -118,6 +118,8 @@ export function focusTrap(
 		focusSilently(target);
 	}
 
+	// One key, compared by hand: a document listener has no template to write
+	// `.tab` on.
 	function onKeyDown(event: KeyboardEvent): void {
 		if (event.key !== "Tab") return;
 		if (!isTopmost()) return;
@@ -161,6 +163,9 @@ export function focusTrap(
 		focusSilently(firstFocusable(container) ?? container);
 	}
 
+	// By hand, not `on`: the trap lasts until `release`. It is created from
+	// inside the effect that opens a surface, and `on` would drop the listeners
+	// when that effect runs again with the surface still open.
 	document.addEventListener("keydown", onKeyDown, true);
 	document.addEventListener("focusin", onFocusIn, true);
 

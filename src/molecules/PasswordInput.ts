@@ -17,7 +17,7 @@
  *   moment its form is submitted, before the browser reads it.
  */
 
-import { component, html, onUnmount } from "@c9up/aurora";
+import { component, html, on, ref, signal } from "@c9up/aurora";
 import { buttonVariants } from "../atoms/Button.js";
 import type { InputProps } from "../atoms/Input.js";
 import { cn } from "../lib/cn.js";
@@ -73,22 +73,33 @@ export const PasswordInput = component<PasswordInputProps>((props) => {
 		onChange: onVisibleChange,
 	});
 
-	let form: HTMLFormElement | null = null;
-	const hideOnSubmit = (): void => {
-		// Set on the element as well: the signal's effect may run after the
-		// browser has read the form, and that read is what this is for.
-		const input = document.getElementById(id);
-		if (input instanceof HTMLInputElement) input.type = "password";
-		if (visible.current()) visible.set(false);
-	};
-	onUnmount(() => form?.removeEventListener("submit", hideOnSubmit, true));
+	const button = ref<HTMLButtonElement>();
+	// `Input` hands out no ref, so the field is found from the button: both sit
+	// in the group this component built.
+	const input = (): HTMLInputElement | null =>
+		button()
+			?.closest("[data-slot=input-group]")
+			?.querySelector<HTMLInputElement>(
+				"input[data-slot=input-group-control]",
+			) ?? null;
 
-	const toggle = (event: MouseEvent): void => {
-		const button = event.currentTarget;
-		if (form === null && button instanceof HTMLButtonElement && button.form) {
-			form = button.form;
-			form.addEventListener("submit", hideOnSubmit, true);
-		}
+	// The form is known at the first press, the only way the field is ever shown.
+	const form = signal<HTMLFormElement | null>(null);
+	on(
+		() => form(),
+		"submit",
+		() => {
+			// Set on the element as well: the signal's effect may run after the
+			// browser has read the form, and that read is what this is for.
+			const field = input();
+			if (field !== null) field.type = "password";
+			if (visible.current()) visible.set(false);
+		},
+		{ capture: true },
+	);
+
+	const toggle = (): void => {
+		if (form() === null) form(button()?.form ?? null);
 		visible.set(!visible.current());
 	};
 
@@ -108,6 +119,7 @@ export const PasswordInput = component<PasswordInputProps>((props) => {
 			align: "inline-end",
 			children: html`<button
 				type="button"
+				ref=${button}
 				data-slot="password-input-toggle"
 				aria-controls="${id}"
 				aria-pressed="${() => (visible.current() ? "true" : "false")}"

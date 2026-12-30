@@ -28,7 +28,15 @@
  * one side and a `MessageBranchSelector` on the other.
  */
 
-import { component, html, onMount, onUnmount, signal, uid } from "@c9up/aurora";
+import {
+	component,
+	debounce,
+	html,
+	onCleanup,
+	onMount,
+	ref,
+	signal,
+} from "@c9up/aurora";
 import { Button, type ButtonVariants } from "../atoms/Button.js";
 import { type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
@@ -63,12 +71,12 @@ export interface MessageActionsProps {
 
 /** The row: a toolbar, one tab stop, the arrows moving between the buttons. */
 export const MessageActions = component<MessageActionsProps>((props) => {
-	const rowId = uid("message-actions");
+	const row = ref<HTMLDivElement>();
 	let group: RovingFocus | undefined;
 
 	onMount(() => {
 		group = rovingFocus({
-			container: () => document.getElementById(rowId),
+			container: () => row(),
 			itemSelector: FOCUSABLE_SELECTOR,
 			orientation: "horizontal",
 			loop: props.loop !== false,
@@ -79,12 +87,12 @@ export const MessageActions = component<MessageActionsProps>((props) => {
 		// Until this runs, every button is its own tab stop: a page whose script
 		// is late is still usable with Tab.
 		group.sync();
+		onCleanup(() => group?.destroy());
 	});
-	onUnmount(() => group?.destroy());
 
 	return html`<div
 		data-slot="message-actions"
-		id="${rowId}"
+		ref=${row}
 		role="toolbar"
 		aria-orientation="horizontal"
 		aria-label="${() => read(props.label) ?? "Message actions"}"
@@ -127,7 +135,8 @@ export interface MessageActionProps {
 /** One action: an icon button with a name, a tooltip when given one. */
 export const MessageAction = component<MessageActionProps>((props) => {
 	const copied = signal(false);
-	let timer: ReturnType<typeof setTimeout> | undefined;
+	// Restarts at every copy, and never fires once the action is gone.
+	const reset = debounce(() => copied(false), props.timeout ?? COPIED_FOR_MS);
 	const copiedLabel = props.copiedLabel ?? "Copied";
 	const copyValue = props.copy;
 	const name = (): string | undefined => {
@@ -146,8 +155,7 @@ export const MessageAction = component<MessageActionProps>((props) => {
 			.then(() => {
 				copied(true);
 				props.onCopy?.();
-				if (timer !== undefined) clearTimeout(timer);
-				timer = setTimeout(() => copied(false), props.timeout ?? COPIED_FOR_MS);
+				reset();
 			})
 			// Refused (no permission, no secure context): nothing was copied, so
 			// nothing is claimed.
@@ -157,9 +165,6 @@ export const MessageAction = component<MessageActionProps>((props) => {
 				);
 			});
 	}
-	onUnmount(() => {
-		if (timer !== undefined) clearTimeout(timer);
-	});
 
 	const glyph: Slot | undefined =
 		props.children ??

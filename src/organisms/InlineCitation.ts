@@ -222,22 +222,14 @@ export const InlineCitationCarousel = component<InlineCitationCarouselProps>(
 				return slides - 1;
 			},
 		});
-		const onKeyDown = (event: KeyboardEvent): void => {
-			if (event.key === "ArrowLeft") {
-				event.preventDefault();
-				go(-1);
-			} else if (event.key === "ArrowRight") {
-				event.preventDefault();
-				go(1);
-			}
-		};
 		return html`<div
 			data-slot="inline-citation-carousel"
 			role="region"
 			aria-roledescription="carousel"
 			aria-label="${props.label ?? "Sources"}"
 			class="${() => cn("w-full", read(props.class))}"
-			@keydown="${onKeyDown}"
+			@keydown.left.prevent="${() => go(-1)}"
+			@keydown.right.prevent="${() => go(1)}"
 		>${props.children?.()}</div>`;
 	},
 );

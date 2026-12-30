@@ -26,6 +26,8 @@ import {
 	html,
 	inject,
 	provide,
+	type Ref,
+	ref,
 	type TemplateResult,
 } from "@c9up/aurora";
 import { buttonVariants } from "../atoms/Button.js";
@@ -57,12 +59,14 @@ interface RegisteredContent {
 }
 
 interface SheetApi {
-	readonly triggerId: string;
-	readonly panelId: string;
 	readonly titleId: string;
 	readonly descriptionId: string;
 	readonly open: () => boolean;
 	setOpen(next: boolean): void;
+	/** A trigger announcing its button: where the focus returns. */
+	declareTrigger(button: Ref<HTMLElement>): void;
+	/** Open from one of the triggers, which then gets the focus back. */
+	openFrom(button: Ref<HTMLElement>): void;
 	declareTitle(): void;
 	declareDescription(): void;
 	register(content: RegisteredContent): void;
@@ -78,8 +82,8 @@ export interface SheetProps {
 }
 
 export const Sheet = component<SheetProps>((props) => {
-	const triggerId = uid("sheet-trigger");
-	const panelId = uid("sheet-panel");
+	const panel = ref<HTMLElement>();
+	let trigger: Ref<HTMLElement> | undefined;
 	const titleId = uid("sheet-title");
 	const descriptionId = uid("sheet-description");
 	let hasTitle = false;
@@ -93,12 +97,17 @@ export const Sheet = component<SheetProps>((props) => {
 	});
 
 	provide<SheetApi>(SheetContext, {
-		triggerId,
-		panelId,
 		titleId,
 		descriptionId,
 		open: () => state.current(),
 		setOpen: (next) => state.set(next),
+		declareTrigger(button) {
+			trigger ??= button;
+		},
+		openFrom(button) {
+			trigger = button;
+			state.set(true);
+		},
 		declareTitle() {
 			hasTitle = true;
 		},
@@ -122,11 +131,11 @@ export const Sheet = component<SheetProps>((props) => {
 		modalSurface({
 			open: () => state.current(),
 			onClose: () => state.set(false),
-			panel: (root) => root.querySelector(`#${CSS.escape(panelId)}`),
-			returnFocus: () => document.getElementById(triggerId),
+			panel: () => panel(),
+			returnFocus: () => trigger?.() ?? null,
 			content: () =>
 				renderSurface(registered, {
-					panelId,
+					panel,
 					titleId: hasTitle ? titleId : undefined,
 					descriptionId: hasDescription ? descriptionId : undefined,
 					close: () => state.set(false),
@@ -144,15 +153,17 @@ export interface SheetTriggerProps {
 
 export const SheetTrigger = component<SheetTriggerProps>((props) => {
 	const sheet = inject(SheetContext);
+	const button = ref<HTMLElement>();
+	sheet.declareTrigger(button);
 	return html`<button
 		type="button"
 		data-slot="sheet-trigger"
-		id="${sheet.triggerId}"
+		ref=${button}
 		aria-haspopup="dialog"
 		aria-expanded="${() => (sheet.open() ? "true" : "false")}"
 		data-state="${() => (sheet.open() ? "open" : "closed")}"
 		class="${() => cn(read(props.class))}"
-		@click="${() => sheet.setOpen(true)}"
+		@click="${() => sheet.openFrom(button)}"
 	>${slot(props.children)}</button>`;
 });
 
@@ -266,7 +277,7 @@ export const SheetDescription = component<SheetSectionProps>((props) => {
 });
 
 interface SurfaceIds {
-	readonly panelId: string;
+	readonly panel: Ref<HTMLElement>;
 	readonly titleId: string | undefined;
 	readonly descriptionId: string | undefined;
 	close(): void;
@@ -289,7 +300,7 @@ function renderSurface(
 		<div
 			data-slot="sheet-content"
 			data-side="${registered.side}"
-			id="${ids.panelId}"
+			ref=${ids.panel}
 			role="dialog"
 			aria-modal="true"
 			aria-labelledby="${ids.titleId}"

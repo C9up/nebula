@@ -456,7 +456,9 @@ describe("Toast > keyboard and announcements", () => {
 		const view = mount(Toaster({}));
 		toast.add({ title: "Reach me" });
 		await settle();
-		window.dispatchEvent(new KeyboardEvent("keydown", { key: "F6" }));
+		before.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "F6", bubbles: true }),
+		);
 		await settle();
 		const viewport = one("[data-slot=toast-viewport]");
 		expect(document.activeElement).toBe(viewport);

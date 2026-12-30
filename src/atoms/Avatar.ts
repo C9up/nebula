@@ -23,9 +23,11 @@ import {
 	effect,
 	html,
 	inject,
+	on,
 	onMount,
 	provide,
 	signal,
+	timeout,
 } from "@c9up/aurora";
 import type { Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
@@ -108,26 +110,19 @@ export const AvatarImage = component<AvatarImageProps>((props) => {
 				return;
 			}
 			avatar.setState("pending");
-			// A load still in flight for a source it has moved past must not
-			// decide the state of the current one.
-			let current = true;
-			const settle = (next: LoadState): void => {
-				if (current) avatar.setState(next);
-			};
 			const image = new Image();
-			image.addEventListener("load", () => {
-				settle(image.naturalWidth > 0 ? "loaded" : "failed");
+			// Both listeners end with this run: a load still in flight for a
+			// source it has moved past cannot decide the state of the current one.
+			on(image, "load", () => {
+				avatar.setState(image.naturalWidth > 0 ? "loaded" : "failed");
 			});
-			image.addEventListener("error", () => settle("failed"));
+			on(image, "error", () => avatar.setState("failed"));
 			if (props.referrerPolicy !== undefined) {
 				image.referrerPolicy = props.referrerPolicy;
 			}
 			image.crossOrigin = props.crossOrigin ?? null;
 			image.src = src;
-			if (image.complete && image.naturalWidth > 0) settle("loaded");
-			return () => {
-				current = false;
-			};
+			if (image.complete && image.naturalWidth > 0) avatar.setState("loaded");
 		}),
 	);
 
@@ -161,11 +156,8 @@ export const AvatarFallback = component<AvatarFallbackProps>((props) => {
 	// a delayed one, as Radix's first render does not.
 	const delayed = props.delayMs !== undefined;
 	const canRender = signal(!delayed);
-	if (delayed) {
-		onMount(() => {
-			const timer = setTimeout(() => canRender(true), props.delayMs);
-			return () => clearTimeout(timer);
-		});
+	if (props.delayMs !== undefined) {
+		timeout(() => canRender(true), props.delayMs);
 	}
 	const show = (): boolean => canRender() && avatar.state() !== "loaded";
 	return html`${() =>

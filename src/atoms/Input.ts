@@ -16,9 +16,9 @@
  * person typed into the server-rendered field before the script arrived.
  */
 
-import { component, html } from "@c9up/aurora";
+import { component, html, onMount, ref, untrack } from "@c9up/aurora";
 import { cn } from "../lib/cn.js";
-import { accessor, type Reactive, read } from "../lib/props.js";
+import { accessor, type Reactive, read, readOr } from "../lib/props.js";
 
 export const inputClasses =
 	"h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base transition-colors outline-none file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40";
@@ -80,7 +80,36 @@ function inputValue(event: Event): string {
 	return target instanceof HTMLInputElement ? target.value : "";
 }
 
+/** Inputs whose `value` is not text a person enters before the script runs. */
+const UNTYPED = new Set([
+	"range",
+	"color",
+	"checkbox",
+	"radio",
+	"button",
+	"submit",
+	"reset",
+	"image",
+	"hidden",
+]);
+
 export const Input = component<InputProps>((props) => {
+	const field = ref<HTMLInputElement>();
+	// Hydration keeps what the person typed before the script ran; `onInput` and
+	// `onChange` are told of it here. A field made in the browser never differs.
+	onMount(() => {
+		const input = untrack(field);
+		if (input === null || UNTYPED.has(input.type)) return;
+		if (input.value === input.defaultValue) return;
+		if (props.value !== undefined) {
+			// The server writes a controlled value as the attribute.
+			const value = untrack(() => readOr(props.value, ""));
+			if (!input.hasAttribute("value") || input.value === value) return;
+		}
+		input.dispatchEvent(new Event("input", { bubbles: true }));
+		input.dispatchEvent(new Event("change", { bubbles: true }));
+	});
+
 	const slot = props.dataSlot ?? "input";
 	const type = accessor(props.type, "text");
 	const placeholder = accessor(props.placeholder, undefined);
@@ -102,6 +131,7 @@ export const Input = component<InputProps>((props) => {
 	// value, the field must carry no `.value` slot at all (see the header).
 	if (props.value === undefined)
 		return html`<input
+			ref=${field}
 			data-slot="${slot}"
 			id="${props.id}"
 			name="${props.name}"
@@ -126,6 +156,7 @@ export const Input = component<InputProps>((props) => {
 		/>`;
 
 	return html`<input
+		ref=${field}
 		data-slot="${slot}"
 		id="${props.id}"
 		name="${props.name}"

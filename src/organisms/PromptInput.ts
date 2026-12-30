@@ -51,11 +51,14 @@ import {
 	each,
 	html,
 	inject,
+	on,
 	onMount,
 	onUnmount,
 	provide,
 	type ReadSignal,
+	ref,
 	signal,
+	untrack,
 } from "@c9up/aurora";
 import { type ButtonVariants, buttonVariants } from "../atoms/Button.js";
 import { type Child, type Parts, type Slot, slot } from "../lib/children.js";
@@ -227,7 +230,7 @@ export { matchesAccept };
 
 /** The form, the hidden file input and the Input Group. */
 export const PromptInput = component<PromptInputProps>((props) => {
-	const fileInputId = uid("prompt-input-files");
+	const fileInput = ref<HTMLInputElement>();
 	const text = controllable<string>({
 		value: props.value,
 		initial: props.defaultValue ?? "",
@@ -311,7 +314,7 @@ export const PromptInput = component<PromptInputProps>((props) => {
 			add,
 			remove,
 			clear: clearFiles,
-			openFileDialog: () => document.getElementById(fileInputId)?.click(),
+			openFileDialog: () => untrack(fileInput)?.click(),
 		},
 	};
 	provide<PromptInputApi | undefined>(PromptInputContext, api);
@@ -324,14 +327,12 @@ export const PromptInput = component<PromptInputProps>((props) => {
 		const dropped = event.dataTransfer?.files;
 		if (dropped !== undefined && dropped.length > 0) add(dropped);
 	}
-	onMount(() => {
-		if (props.globalDrop !== true) return;
-		document.addEventListener("dragover", onDragOver);
-		document.addEventListener("drop", onDrop);
-	});
+	// `on` listens in the browser only, and lets go when the form unmounts.
+	if (props.globalDrop === true) {
+		on("document", "dragover", onDragOver);
+		on("document", "drop", onDrop);
+	}
 	onUnmount(() => {
-		document.removeEventListener("dragover", onDragOver);
-		document.removeEventListener("drop", onDrop);
 		for (const file of files()) releasePreview(file.url);
 	});
 
@@ -376,7 +377,7 @@ export const PromptInput = component<PromptInputProps>((props) => {
 		}}"
 	>
 		<input
-			id="${fileInputId}"
+			ref=${fileInput}
 			type="file"
 			hidden
 			tabindex="-1"
@@ -433,6 +434,9 @@ export const PromptInputTextarea = component<PromptInputTextareaProps>(
 		const api = useApi("PromptInputTextarea");
 		let composing = false;
 
+		// Written by hand, not with key modifiers: the app's `onKeyDown` sees
+		// every key first and may cancel Enter, and the field below takes one
+		// handler.
 		function onKeyDown(event: KeyboardEvent): void {
 			props.onKeyDown?.(event);
 			if (event.defaultPrevented) return;
@@ -448,6 +452,7 @@ export const PromptInputTextarea = component<PromptInputTextareaProps>(
 				// button says whether there is something to send.
 				if (api.generating()) return;
 				const form = field.form;
+				// The send button is content the app gives the form.
 				const submit = form?.querySelector<HTMLButtonElement>(
 					"button[type=submit]",
 				);

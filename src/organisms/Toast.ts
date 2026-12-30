@@ -72,21 +72,44 @@
  *   fixed inside `Toaster`, with no other way in.
  * - **`data-swipe-ignore`** marks an element a swipe does not start from.
  *   Base UI also reads an attribute named after itself.
+ * - **F6 is aurora's `hotkey`**, so it stays quiet while the person types in a
+ *   field or an input method composes a character. Base UI's fires from a field
+ *   too.
+ *
+ * THE SWIPE STAYS HAND-WRITTEN, not aurora's `@pan` or `@swipe`, because they
+ * would not decide the same way as Base UI:
+ *
+ * - it follows the finger from the first pixel, `@pan` from 10px;
+ * - it dismisses on 40px of travel whatever the speed, and a pull back of 10px
+ *   cancels it, which needs the pointer's own movements;
+ * - a press on a button, a link or a field never starts a swipe, and a pan
+ *   does not say what it started on;
+ * - `@pan` sets `touch-action: none` and cancels the click after 10px, on the
+ *   buttons of the toast too.
+ *
+ * The offset the finger drags is written as variables and `transform` through
+ * the CSSOM, not through a `MotionValue`: the stylesheet composes it with the
+ * stack and transitions it back, and a `MotionValue` updated at each move cost
+ * more in Chromium, not less.
  */
 
 import {
 	batch,
 	component,
 	createContext,
+	debounce,
 	each,
 	effect,
+	hotkey,
 	html,
 	inject,
 	memo,
+	on,
 	onMount,
 	onUnmount,
 	provide,
 	type ReadSignal,
+	ref,
 	type Signal,
 	signal,
 	untrack,
@@ -102,7 +125,7 @@ import {
 	TriangleAlertIcon,
 	XIcon,
 } from "../lib/icons.js";
-import { byId, uid } from "../lib/id.js";
+import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import {
 	type Align,
@@ -262,6 +285,13 @@ function nextToastId(): string {
 	return `toast-${toastCount}`;
 }
 
+/**
+ * A toast's countdown. It runs on a plain `setTimeout` and not on aurora's
+ * `timeout`: that one ends with whatever scope is running when it is started,
+ * and `toast.add` is callable from anywhere, so a toast raised in a page's
+ * `onMount` would lose its countdown when that page leaves. The store clears
+ * its own timers, when the provider unmounts at the latest.
+ */
 interface Timer {
 	timeout: ReturnType<typeof setTimeout> | undefined;
 	start: number;
@@ -416,8 +446,15 @@ class ToastStore {
 		if (this.#elements.get(id) === element) this.#elements.delete(id);
 	}
 
+	/** The one place a countdown is stopped by hand, for the reason on `Timer`. */
+	#stop(timer: Timer | undefined): void {
+		if (timer === undefined) return;
+		clearTimeout(timer.timeout);
+		timer.timeout = undefined;
+	}
+
 	dispose(): void {
-		for (const timer of this.#timers.values()) clearTimeout(timer.timeout);
+		for (const timer of this.#timers.values()) this.#stop(timer);
 		this.#timers.clear();
 	}
 
@@ -605,8 +642,7 @@ class ToastStore {
 			// A timer added while paused has no countdown running yet: its
 			// `remaining` is still the whole delay.
 			if (timer.timeout === undefined) continue;
-			clearTimeout(timer.timeout);
-			timer.timeout = undefined;
+			this.#stop(timer);
 			// From `remaining`, not from the delay: pausing again and again must
 			// not give the toast more time.
 			timer.remaining = Math.max(
@@ -621,7 +657,7 @@ class ToastStore {
 		this.#paused = false;
 		for (const [id, timer] of this.#timers) {
 			timer.remaining = timer.remaining > 0 ? timer.remaining : timer.delay;
-			clearTimeout(timer.timeout);
+			this.#stop(timer);
 			timer.timeout = setTimeout(() => {
 				this.#timerFired(id);
 				timer.callback();
@@ -669,13 +705,13 @@ class ToastStore {
 	}
 
 	#clearTimers(): void {
-		for (const timer of this.#timers.values()) clearTimeout(timer.timeout);
+		for (const timer of this.#timers.values()) this.#stop(timer);
 		this.#timers.clear();
 		this.#paused = false;
 	}
 
 	#clearTimer(id: string): void {
-		clearTimeout(this.#timers.get(id)?.timeout);
+		this.#stop(this.#timers.get(id));
 		this.#timers.delete(id);
 		this.#resetPausedIfIdle();
 	}
@@ -908,7 +944,7 @@ export interface ToastViewportProps {
  */
 export const ToastViewport = component<ToastViewportProps>((props) => {
 	const store = inject(ToastContext);
-	const viewportId = uid("toast-viewport");
+	const region = ref<HTMLDivElement>();
 	const isEmpty = memo(() => store.toasts().length === 0);
 	const transitioning = memo(() =>
 		store.toasts().some((entry) => entry.transitionStatus === "ending"),
@@ -983,18 +1019,6 @@ export const ToastViewport = component<ToastViewportProps>((props) => {
 		if (!untrack(store.expandedOrOutOfFocus)) store.resumeTimers();
 	}
 
-	/** Shift+Tab off the region goes back where F6 came from. */
-	function onKeyDown(event: KeyboardEvent): void {
-		if (
-			event.key === "Tab" &&
-			event.shiftKey &&
-			event.target === store.viewport
-		) {
-			event.preventDefault();
-			store.restoreFocusToPrevElement();
-		}
-	}
-
 	/**
 	 * Tab from the region lands on the first toast that can hold focus; any
 	 * other way onto a guard sends the focus back where it was.
@@ -1013,7 +1037,7 @@ export const ToastViewport = component<ToastViewportProps>((props) => {
 	}
 
 	onMount(() => {
-		const viewport = byId(viewportId);
+		const viewport = untrack(region);
 		if (viewport === null) return;
 		store.viewport = viewport;
 		const stopHeight = effect(() => {
@@ -1026,14 +1050,16 @@ export const ToastViewport = component<ToastViewportProps>((props) => {
 			transitioning();
 			flushMouseLeave();
 		});
-		let windowFocusTimer: ReturnType<typeof setTimeout> | undefined;
+		// After the focus event the viewport handles. A burst of them counts once,
+		// and a call still waiting is dropped with the viewport.
+		const markWindowFocused = debounce(() => store.windowFocused(true), 0);
 		// Only while there are toasts: an empty region listens to nothing.
 		const stopListeners = effect(() => {
 			if (isEmpty()) return;
 			const win = viewport.ownerDocument.defaultView ?? window;
 			const doc = viewport.ownerDocument;
-			const onGlobalKeyDown = (event: KeyboardEvent): void => {
-				if (event.key !== "F6" || event.target === viewport) return;
+			const reachRegion = (event: KeyboardEvent): void => {
+				if (event.target === viewport) return;
 				event.preventDefault();
 				const active = activeElementOf(doc);
 				store.prevFocusElement(active instanceof HTMLElement ? active : null);
@@ -1056,34 +1082,23 @@ export const ToastViewport = component<ToastViewportProps>((props) => {
 				) {
 					store.resumeTimers();
 				}
-				// After the focus event the viewport handles.
-				clearTimeout(windowFocusTimer);
-				windowFocusTimer = setTimeout(() => store.windowFocused(true), 0);
+				markWindowFocused();
 			};
-			win.addEventListener("keydown", onGlobalKeyDown);
-			win.addEventListener("blur", onWindowBlur, true);
-			win.addEventListener("focus", onWindowFocus, true);
-			doc.addEventListener(
-				"pointerdown",
-				store.handleDocumentPointerDown,
-				true,
-			);
-			return () => {
-				win.removeEventListener("keydown", onGlobalKeyDown);
-				win.removeEventListener("blur", onWindowBlur, true);
-				win.removeEventListener("focus", onWindowFocus, true);
-				doc.removeEventListener(
-					"pointerdown",
-					store.handleDocumentPointerDown,
-					true,
-				);
-			};
+			// All four end with this run of the effect.
+			// Not prevented by `hotkey`: F6 on the region itself is the browser's.
+			// Fires from a text field too, as Base UI's does: F6 is how a person
+			// typing in a field reaches the notifications, and it types nothing.
+			hotkey("f6", reachRegion, { prevent: false, typing: true });
+			on(win, "blur", onWindowBlur, { capture: true });
+			on(win, "focus", onWindowFocus, { capture: true });
+			on(doc, "pointerdown", store.handleDocumentPointerDown, {
+				capture: true,
+			});
 		});
 		return () => {
 			stopHeight();
 			stopFlush();
 			stopListeners();
-			clearTimeout(windowFocusTimer);
 			if (store.viewport === viewport) store.viewport = null;
 		};
 	});
@@ -1114,7 +1129,7 @@ export const ToastViewport = component<ToastViewportProps>((props) => {
 			: null;
 
 	return html`${guard}<div
-		id="${viewportId}"
+		ref=${region}
 		data-slot="toast-viewport"
 		data-nebula-live
 		tabindex="-1"
@@ -1130,7 +1145,7 @@ export const ToastViewport = component<ToastViewportProps>((props) => {
 		@mouseleave="${onMouseLeave}"
 		@focusin="${onFocus}"
 		@focusout="${onBlur}"
-		@keydown="${onKeyDown}"
+		@keydown.shift.tab.self.prevent="${() => store.restoreFocusToPrevElement()}"
 		@click="${onFocus}"
 		@pointerdown="${onPointerDown}"
 		@pointerup="${onPointerEnd}"
@@ -1288,7 +1303,7 @@ export const Toast = component<ToastProps>((props) => {
 	const store = inject(ToastContext);
 	const anchored = inject(ToastPositionerContext);
 	const record = (): ToastObject => read(props.toast);
-	const rootId = uid("toast");
+	const root = ref<HTMLDivElement>();
 	const directions: readonly ToastSwipeDirection[] =
 		props.swipeDirection === undefined
 			? ["down", "right"]
@@ -1324,7 +1339,8 @@ export const Toast = component<ToastProps>((props) => {
 	let activePointer: number | null = null;
 	let dragAbort: AbortController | null = null;
 
-	const element = (): HTMLElement | null => byId(rootId);
+	// Untracked: an effect that measures must not run again because of the element.
+	const element = (): HTMLElement | null => untrack(root);
 
 	function setDrag(next: Point): void {
 		dragRef = next;
@@ -1513,8 +1529,7 @@ export const Toast = component<ToastProps>((props) => {
 		setDrag({ x, y });
 	}
 
-	function onKeyDown(event: KeyboardEvent): void {
-		if (event.key !== "Escape") return;
+	function closeOnEscape(): void {
 		const node = element();
 		if (node === null || !contains(node, activeElementOf(node.ownerDocument))) {
 			return;
@@ -1603,20 +1618,19 @@ export const Toast = component<ToastProps>((props) => {
 			event.preventDefault();
 		};
 		if (swipeEnabled) {
-			node.addEventListener("touchmove", onTouchMove, { passive: false });
+			on(node, "touchmove", onTouchMove, { passive: false });
 		}
 		return () => {
 			stopVariables();
 			stopStart();
 			stopEnd();
-			node.removeEventListener("touchmove", onTouchMove);
 			dragAbort?.abort();
 			store.unregister(id, node);
 		};
 	});
 
 	return html`<div
-		id="${rootId}"
+		ref=${root}
 		data-slot="toast"
 		role="${() => (highPriority() ? "alertdialog" : "dialog")}"
 		tabindex="0"
@@ -1637,7 +1651,7 @@ export const Toast = component<ToastProps>((props) => {
 		@pointermove="${swipeEnabled ? onPointerMove : undefined}"
 		@pointerup="${swipeEnabled ? onSwipeEnd : undefined}"
 		@pointercancel="${swipeEnabled ? onSwipeEnd : undefined}"
-		@keydown="${onKeyDown}"
+		@keydown.escape="${closeOnEscape}"
 	>${props.children?.()}</div>`;
 });
 
@@ -1681,7 +1695,7 @@ export interface ToastPositionerProps
  */
 export const ToastPositioner = component<ToastPositionerProps>((props) => {
 	const record = (): ToastObject => read(props.toast);
-	const positionerId = uid("toast-positioner");
+	const box = ref<HTMLDivElement>();
 	const setting = <K extends keyof ToastManagerPositionerProps>(
 		key: K,
 	): ToastManagerPositionerProps[K] =>
@@ -1689,7 +1703,7 @@ export const ToastPositioner = component<ToastPositionerProps>((props) => {
 	provide(ToastPositionerContext, true);
 
 	onMount(() => {
-		const node = byId(positionerId);
+		const node = untrack(box);
 		if (node === null) return;
 		let placed: ReturnType<typeof autoPosition> | undefined;
 		const stop = effect(() => {
@@ -1727,7 +1741,7 @@ export const ToastPositioner = component<ToastPositionerProps>((props) => {
 	});
 
 	return html`<div
-		id="${positionerId}"
+		ref=${box}
 		data-slot="toast-positioner"
 		class="${() => cn("pointer-events-none z-50 w-max max-w-[calc(100vw-1rem)]", read(props.class))}"
 	>${props.children?.()}</div>`;
@@ -1753,10 +1767,10 @@ export interface ToastContentProps {
 /** The toast's content; it re-measures the toast whenever it changes. */
 export const ToastContent = component<ToastContentProps>((props) => {
 	const root = inject(ToastRootContext);
-	const contentId = uid("toast-content");
+	const content = ref<HTMLDivElement>();
 	onMount(() => {
 		root.recalculateHeight();
-		const node = byId(contentId);
+		const node = untrack(content);
 		if (
 			node === null ||
 			typeof ResizeObserver !== "function" ||
@@ -1778,7 +1792,7 @@ export const ToastContent = component<ToastContentProps>((props) => {
 		};
 	});
 	return html`<div
-		id="${contentId}"
+		ref=${content}
 		data-slot="toast-content"
 		data-expanded="${() => flag(root.expanded())}"
 		data-behind="${() => flag(root.visibleIndex() > 0)}"

@@ -27,13 +27,14 @@ import {
 	onMount,
 	onUnmount,
 	provide,
+	type Ref,
+	ref,
 	signal,
 } from "@c9up/aurora";
 import type { Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { MinusIcon } from "../lib/icons.js";
-import { uid } from "../lib/id.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
 
 /**
@@ -55,10 +56,14 @@ interface InputOTPApi {
 	readonly active: () => number;
 	setActive(index: number): void;
 	readonly slotLabel: (position: number, length: number) => string;
-	/** Claim the next box's index, in the order the slots are built. */
-	claimSlot(): number;
+	/**
+	 * Claim the next box's index, in the order the slots are built, and give the
+	 * root the ref that will hold its element.
+	 */
+	claimSlot(box: Ref<HTMLInputElement>): number;
 	onInput(index: number, event: Event): void;
-	onKeyDown(index: number, event: KeyboardEvent): void;
+	onBackspace(index: number, event: KeyboardEvent): void;
+	focusBox(index: number): void;
 	onPaste(index: number, event: ClipboardEvent): void;
 }
 
@@ -102,22 +107,15 @@ export interface InputOTPProps {
 
 export const InputOTP = component<InputOTPProps>((props) => {
 	const length = props.length ?? 6;
-	const groupId = uid("input-otp");
 	const characters = signal<readonly string[]>(
 		toCharacters(props.defaultValue ?? "", length),
 	);
 	const initial = characters();
 	const active = signal(-1);
-	let claimed = 0;
+	const claimed: Ref<HTMLInputElement>[] = [];
 
-	function boxes(): HTMLInputElement[] {
-		const root = document.getElementById(groupId);
-		if (root === null) return [];
-		const found: HTMLInputElement[] = [];
-		for (const node of root.querySelectorAll("input[data-otp-index]")) {
-			if (node instanceof HTMLInputElement) found.push(node);
-		}
-		return found;
+	function boxes(): (HTMLInputElement | null)[] {
+		return claimed.map((box) => box());
 	}
 
 	function focusBox(index: number): void {
@@ -155,7 +153,7 @@ export const InputOTP = component<InputOTPProps>((props) => {
 		const inputs = boxes();
 		characters().forEach((character, position) => {
 			const input = inputs[position];
-			if (input !== undefined) input.value = character;
+			if (input) input.value = character;
 		});
 	}
 
@@ -178,10 +176,35 @@ export const InputOTP = component<InputOTPProps>((props) => {
 		focusBox(Math.min(cursor, length - 1));
 	}
 
+	/**
+	 * Take the code typed before the script: the boxes held it, the signal did
+	 * not. A box may hold several characters, as one filled by an autofill.
+	 */
+	function adopt(): void {
+		const next = [...characters()];
+		let typed = false;
+		boxes().forEach((box, position) => {
+			if (box === null || box.value === box.defaultValue) return;
+			typed = true;
+			next[position] = "";
+			let cursor = position;
+			for (const character of box.value) {
+				if (cursor >= length) break;
+				next[cursor] = character;
+				cursor += 1;
+			}
+		});
+		if (!typed) return;
+		if (accepts(next)) commit(next);
+		reflect();
+	}
+
 	// A controlled code is written into the boxes, which are uncontrolled
-	// between keystrokes.
+	// between keystrokes. It wins over what was typed before the script, which
+	// the app hears first through `onValueChange`.
 	let stop: (() => void) | undefined;
 	onMount(() => {
+		adopt();
 		const controlled = props.value;
 		if (controlled === undefined) return;
 		stop = effect(() => {
@@ -208,11 +231,10 @@ export const InputOTP = component<InputOTPProps>((props) => {
 		slotLabel:
 			props.slotLabel ??
 			((position, total) => `Character ${position} of ${total}`),
-		claimSlot() {
-			const index = claimed;
-			claimed += 1;
-			return index;
+		claimSlot(box) {
+			return claimed.push(box) - 1;
 		},
+		focusBox,
 		onInput(index, event) {
 			const target = event.target;
 			if (!(target instanceof HTMLInputElement)) return;
@@ -243,24 +265,11 @@ export const InputOTP = component<InputOTPProps>((props) => {
 			commit(next);
 			if (character !== "" && index < length - 1) focusBox(index + 1);
 		},
-		onKeyDown(index, event) {
-			if (event.key === "Backspace") {
-				if (characters()[index] === "" && index > 0) {
-					event.preventDefault();
-					write(index - 1, "");
-					focusBox(index - 1);
-				}
-				return;
-			}
-			if (event.key === "ArrowLeft") {
-				event.preventDefault();
-				focusBox(index - 1);
-				return;
-			}
-			if (event.key === "ArrowRight") {
-				event.preventDefault();
-				focusBox(index + 1);
-			}
+		onBackspace(index, event) {
+			if (characters()[index] !== "" || index === 0) return;
+			event.preventDefault();
+			write(index - 1, "");
+			focusBox(index - 1);
 		},
 		onPaste(index, event) {
 			const pasted = event.clipboardData?.getData("text") ?? "";
@@ -272,7 +281,6 @@ export const InputOTP = component<InputOTPProps>((props) => {
 
 	return html`<div
 		data-slot="input-otp"
-		id="${groupId}"
 		class="${() => cn("flex items-center gap-2 has-disabled:opacity-50", read(props.class))}"
 	>${props.children?.()}<input
 			type="hidden"
@@ -320,8 +328,10 @@ export interface InputOTPSlotProps {
  */
 export const InputOTPSlot = component<InputOTPSlotProps>((props) => {
 	const otp = inject(InputOTPContext);
-	const index = otp.claimSlot();
+	const box = ref<HTMLInputElement>();
+	const index = otp.claimSlot(box);
 	return html`<input
+		ref=${box}
 		data-slot="input-otp-slot"
 		data-otp-index="${index}"
 		data-active="${() => (otp.active() === index ? "true" : undefined)}"
@@ -339,7 +349,9 @@ export const InputOTPSlot = component<InputOTPSlotProps>((props) => {
 			if (otp.active() === index) otp.setActive(-1);
 		}}"
 		@input="${(event: Event) => otp.onInput(index, event)}"
-		@keydown="${(event: KeyboardEvent) => otp.onKeyDown(index, event)}"
+		@keydown.backspace="${(event: KeyboardEvent) => otp.onBackspace(index, event)}"
+		@keydown.left.prevent="${() => otp.focusBox(index - 1)}"
+		@keydown.right.prevent="${() => otp.focusBox(index + 1)}"
 		@paste="${(event: ClipboardEvent) => otp.onPaste(index, event)}"
 	/>`;
 });

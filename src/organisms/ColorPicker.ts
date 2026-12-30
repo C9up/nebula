@@ -27,6 +27,10 @@
  * The popover stays open while a colour is adjusted — closing it on each
  * change would make a drag impossible. <kbd>Escape</kbd>, a click outside or
  * focus leaving it closes it, and focus returns to the trigger.
+ *
+ * THE SQUARE'S DRAG is hand-written (`pointerdown` and `setPointerCapture`)
+ * rather than aurora's `@pan`: a press must set the colour under it at once,
+ * with no movement, and `@pan` only starts past a 10px slop.
  */
 
 import {
@@ -34,8 +38,10 @@ import {
 	html,
 	memo,
 	onMount,
+	ref,
 	signal,
 	type TemplateResult,
+	untrack,
 } from "@c9up/aurora";
 import { buttonVariants } from "../atoms/Button.js";
 import { Input } from "../atoms/Input.js";
@@ -206,6 +212,9 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 	const format = accessor<ColorFormat>(props.format, "hex");
 	const disabled = accessor(props.disabled, false);
 	const open = signal(false);
+	const button = ref<HTMLButtonElement>();
+	const nativeInput = ref<HTMLInputElement>();
+	const thumb = ref<HTMLDivElement>();
 	// False on the server and during hydration: the native input shows until
 	// the script has run.
 	const mounted = signal(false);
@@ -258,8 +267,8 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 	onMount(() => {
 		// A colour chosen in the native input before the script ran is the
 		// person's: adopt it rather than draw over it.
-		const native = document.getElementById(triggerId);
-		if (native instanceof HTMLInputElement && native.type === "color") {
+		const native = nativeInput();
+		if (native !== null) {
 			const chosen = parseColor(native.value);
 			if (chosen !== undefined && native.value.toLowerCase() !== hex())
 				take(chosen, true);
@@ -268,7 +277,8 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 	});
 
 	floatingSurface({
-		anchor: () => document.getElementById(triggerId),
+		// Untracked: the surface's effect follows `open` alone.
+		anchor: () => untrack(() => button()),
 		open: () => open(),
 		onClose: () => open(false),
 		placement: "bottom-start",
@@ -276,8 +286,7 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 		// Not modal, as DatePicker: focus goes in, and focus leaving closes it.
 		autoFocus: true,
 		outsideFocus: true,
-		initialFocus: (content) =>
-			content.querySelector<HTMLElement>("[data-slot=color-picker-thumb]"),
+		initialFocus: () => untrack(() => thumb()),
 		content: () => panel(),
 	});
 
@@ -306,9 +315,7 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 			// A synthetic pointer cannot be captured; the move still lands here.
 		}
 		pointAt(event, area);
-		area
-			.querySelector<HTMLElement>("[data-slot=color-picker-thumb]")
-			?.focus({ preventScroll: true });
+		thumb()?.focus({ preventScroll: true });
 	}
 
 	function onAreaMove(event: PointerEvent): void {
@@ -320,6 +327,7 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 		dragging = false;
 	};
 
+	// Four arrows, each its own move: hand-written rather than event modifiers.
 	function onThumbKey(event: KeyboardEvent): void {
 		const step = event.shiftKey ? 10 : 1;
 		const now = current();
@@ -416,6 +424,7 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 				<div aria-hidden="true" class="absolute inset-0 rounded-md bg-linear-to-r from-white to-transparent"></div>
 				<div aria-hidden="true" class="absolute inset-0 rounded-md bg-linear-to-b from-transparent to-black"></div>
 				<div
+					ref=${thumb}
 					role="slider"
 					tabindex="0"
 					data-slot="color-picker-thumb"
@@ -499,6 +508,7 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 				class: "font-mono",
 				onInput: () => draftInvalid(false),
 				onChange: commitText,
+				// A prop of Input, not a template event: no modifier applies.
 				onKeyDown: (event) => {
 					if (event.key !== "Enter") return;
 					event.preventDefault();
@@ -525,6 +535,7 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 			.filter((color) => color !== undefined)
 			.map((color) => formatColor({ ...color, a: 1 }, "hex"));
 		return html`<input
+				ref=${nativeInput}
 				type="color"
 				data-slot="color-picker-native"
 				id="${triggerId}"
@@ -547,6 +558,7 @@ export const ColorPicker = component<ColorPickerProps>((props) => {
 
 	function picker(): TemplateResult {
 		return html`<button
+				ref=${button}
 				type="button"
 				id="${triggerId}"
 				data-slot="color-picker-trigger"

@@ -41,8 +41,8 @@ import {
 	html,
 	inject,
 	onMount,
-	onUnmount,
 	provide,
+	ref,
 	signal,
 	untrack,
 } from "@c9up/aurora";
@@ -187,9 +187,12 @@ export interface WebPreviewUrlProps {
 export const WebPreviewUrl = component<WebPreviewUrlProps>((props) => {
 	const preview = inject(WebPreviewContext);
 	const id = uid("web-preview-url");
+	const field = ref<HTMLInputElement>();
 	const messageId = uid("web-preview-url-message");
 	const invalid = signal(false);
 
+	// No key modifier: the app's `onKeyDown` is called for every key, after
+	// Enter has loaded the address.
 	const load = (event: KeyboardEvent): void => {
 		if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
 			const href = webHref(event.target.value.trim());
@@ -228,7 +231,20 @@ export const WebPreviewUrl = component<WebPreviewUrlProps>((props) => {
 	// Controlled: the field shows `value`, as Input does.
 	const controlled = props.value;
 	if (controlled !== undefined) {
+		// What was typed before the script ran is kept by hydration: tell the
+		// app, as for any keystroke.
+		onMount(() => {
+			const input = untrack(field);
+			if (
+				input?.hasAttribute("value") &&
+				input.value !== input.defaultValue &&
+				input.value !== untrack(() => readOr(controlled, ""))
+			) {
+				input.dispatchEvent(new Event("input", { bubbles: true }));
+			}
+		});
 		return html`<input
+			ref=${field}
 			data-slot="web-preview-url"
 			id="${id}"
 			type="url"
@@ -248,24 +264,23 @@ export const WebPreviewUrl = component<WebPreviewUrlProps>((props) => {
 	// Uncontrolled: the server writes the address as the field's `value`
 	// attribute, which hydration does not write over what was typed. Once
 	// mounted, a new address (back, forward, a link) replaces the text.
-	let stop: (() => void) | undefined;
 	onMount(() => {
-		const field = document.getElementById(id);
-		if (!(field instanceof HTMLInputElement)) return;
+		const input = untrack(field);
+		if (input === null) return;
 		let first = true;
-		stop = effect(() => {
+		effect(() => {
 			const url = preview.url();
 			if (first) {
 				first = false;
 				return;
 			}
-			field.value = url;
+			input.value = url;
 			invalid(false);
 		});
 	});
-	onUnmount(() => stop?.());
 
 	return html`<input
+		ref=${field}
 		data-slot="web-preview-url"
 		id="${id}"
 		type="url"

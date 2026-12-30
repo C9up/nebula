@@ -60,6 +60,7 @@ function isInsideClosedDetails(el: HTMLElement): boolean {
 		details = details.parentElement?.closest("details") ?? null
 	) {
 		if (details.open) continue;
+		// A child of an ancestor already held, in markup the app wrote.
 		const summary = details.querySelector(":scope > summary");
 		if (summary === null || !summary.contains(el)) return true;
 	}
@@ -150,6 +151,9 @@ export function isFocusable(el: Element): el is HTMLElement {
 
 /**
  * Every focusable descendant of `root`, in tab order.
+ *
+ * Queried because `root` is held by the caller and its content comes from the
+ * app, so no `ref` could name those elements.
  *
  * Document order is returned as-is. Honouring positive `tabindex` values would
  * mean a second sort, and nebula never emits one — a positive tabindex breaks

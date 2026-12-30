@@ -28,7 +28,7 @@
  * signal back through `onCheckedChange` to keep the two in step.
  */
 
-import { component, html } from "@c9up/aurora";
+import { component, html, onMount, ref, untrack } from "@c9up/aurora";
 import { cn } from "../lib/cn.js";
 import { CheckIcon, MinusIcon } from "../lib/icons.js";
 import { accessor, type Reactive, read, readOr } from "../lib/props.js";
@@ -83,12 +83,21 @@ function syncState(event: Event): void {
 export const Checkbox = component<CheckboxProps>((props) => {
 	const checked = (): boolean =>
 		readOr(props.checked, props.defaultChecked ?? false);
+	const field = ref<HTMLInputElement>();
+	// A tick made before the script ran is kept by hydration: `onCheckedChange`
+	// is told of it here, and `data-state` follows.
+	onMount(() => {
+		const input = untrack(field);
+		if (input === null || input.checked === untrack(checked)) return;
+		input.dispatchEvent(new Event("change", { bubbles: true }));
+	});
 	// The indicator's glyph: 14px, centred in the 16px box.
 	const marker =
 		"pointer-events-none absolute inset-0 m-auto size-3.5 text-primary-foreground opacity-0 transition-none";
 
 	return html`<span data-slot="checkbox" class="relative inline-flex size-4 shrink-0">
 		<input
+			ref=${field}
 			type="checkbox"
 			id="${props.id}"
 			name="${props.name}"

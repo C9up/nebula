@@ -49,20 +49,43 @@
  *   sonner does not offer: Escape or Delete on a focused toast dismisses it.
  * - `action` and `cancel` take `{ label, onClick }` only, not an arbitrary
  *   element; `toast.custom` is the way to render something of your own.
+ * - **The `hotkey` shortcut is aurora's `hotkey`.** Alt+T still reaches the
+ *   region from a text field, as sonner's does; a shortcut with no Ctrl, Cmd or
+ *   Alt does not. None fires while an input method composes, and the keys are
+ *   exactly those given: Alt+Shift+T is not Alt+T.
+ *
+ * THE SWIPE STAYS HAND-WRITTEN, not aurora's `@pan` or `@swipe`, because they
+ * would not dismiss the same toasts as sonner:
+ *
+ * - it starts past 1px and locks its axis there, `@pan` starts past 10px, so a
+ *   short quick flick would no longer count;
+ * - its velocity is the whole travel over the whole time since the press
+ *   (0.11 px/ms), aurora's `vx` and `vy` are those of the last 100ms, and
+ *   `@swipe` asks for 500 px/s;
+ * - a press on a button or a field starts nothing, and a text selection holds
+ *   the toast, which a pan's payload says nothing about.
+ *
+ * The finger's offset stays in the row's `.style` property rather than a
+ * `MotionValue`: the exit and the return are CSS transitions that start from
+ * it, and a `MotionValue` updated at each move cost more in Chromium, not less.
  */
 
 import {
 	component,
 	each,
 	effect,
+	hotkey,
 	html,
 	isEach,
 	isTemplateResult,
+	memo,
+	on,
 	onMount,
 	onUnmount,
 	type ReadSignal,
+	ref,
 	signal,
-	uid,
+	timeout,
 	untrack,
 } from "@c9up/aurora";
 import type { Child, Slot } from "../lib/children.js";
@@ -331,6 +354,8 @@ function remove(id: ToastId, reason: "dismiss" | "autoClose" | "silent"): void {
 	);
 	if (reason === "dismiss") notify(target.onDismiss, target);
 	if (reason === "autoClose") notify(target.onAutoClose, target);
+	// A plain timer: aurora's `timeout` would end with the scope that dismisses,
+	// and the toast would stay in the list for good.
 	setTimeout(() => {
 		records(records().filter((entry) => entry.serial !== target.serial));
 	}, TIME_BEFORE_UNMOUNT);
@@ -625,6 +650,64 @@ function axesOf(position: Position): {
 	};
 }
 
+/** The `KeyboardEvent` flags a `hotkey` entry names, as aurora writes them. */
+const HELD_FLAGS: ReadonlyMap<string, string> = new Map([
+	["altKey", "alt"],
+	["ctrlKey", "ctrl"],
+	["metaKey", "meta"],
+	["shiftKey", "shift"],
+]);
+
+/** The `KeyboardEvent.code` values aurora does not spell by rule. */
+const NAMED_CODES: ReadonlyMap<string, string> = new Map([
+	["Enter", "enter"],
+	["Escape", "escape"],
+	["Space", "space"],
+	["Tab", "tab"],
+	["Backspace", "backspace"],
+	["Delete", "delete"],
+	["ArrowUp", "up"],
+	["ArrowDown", "down"],
+	["ArrowLeft", "left"],
+	["ArrowRight", "right"],
+	["Home", "home"],
+	["End", "end"],
+	["PageUp", "pageup"],
+	["PageDown", "pagedown"],
+	["Backquote", "`"],
+	["Minus", "-"],
+	["Equal", "="],
+	["BracketLeft", "["],
+	["BracketRight", "]"],
+	["Backslash", "\\"],
+	["Semicolon", ";"],
+	["Quote", "'"],
+	["Comma", ","],
+	["Period", "."],
+	["Slash", "/"],
+]);
+
+/**
+ * sonner's `hotkey` list, `["altKey", "KeyT"]`, in aurora's words, `"alt+t"`.
+ * A name it cannot say is passed on as it is, and aurora reports it while
+ * developing.
+ */
+function shortcutOf(keys: readonly string[]): string {
+	return keys
+		.map(
+			(key) =>
+				HELD_FLAGS.get(key) ??
+				NAMED_CODES.get(key) ??
+				/^(?:Key([A-Z])|Digit(\d)|(F\d{1,2}))$/
+					.exec(key)
+					?.slice(1)
+					.find((part) => part !== undefined)
+					?.toLowerCase() ??
+				key,
+		)
+		.join("+");
+}
+
 type ThemeMode = "light" | "dark" | "system";
 
 /**
@@ -772,18 +855,16 @@ interface Announcement {
  */
 export const Toaster = component<ToasterProps>((props) => {
 	const position = props.position ?? "bottom-right";
-	const hotkey = props.hotkey ?? ["altKey", "KeyT"];
-	const hotkeyLabel = hotkey
-		.join("+")
-		.replace(/Key/g, "")
-		.replace(/Digit/g, "");
+	const keys = props.hotkey ?? ["altKey", "KeyT"];
+	const hotkeyLabel = keys.join("+").replace(/Key/g, "").replace(/Digit/g, "");
 	const label =
 		props.customAriaLabel ??
 		`${props.containerAriaLabel ?? "Notifications"} ${hotkeyLabel}`;
 	const offset = sidesOf(props.offset, VIEWPORT_OFFSET);
 	const mobile = sidesOf(props.mobileOffset, MOBILE_VIEWPORT_OFFSET);
 	const gap = props.gap ?? GAP;
-	const sectionId = uid("sonner");
+	/** The list of the region's own corner, where the shortcut takes the focus. */
+	const mainList = ref<HTMLOListElement>();
 
 	const expanded = signal(false);
 	const interacting = signal(false);
@@ -794,6 +875,8 @@ export const Toaster = component<ToasterProps>((props) => {
 	const polite = signal<readonly Announcement[]>([]);
 	const assertive = signal<readonly Announcement[]>([]);
 	let announcements = 0;
+	/** The announcements still to clear, stopped with the region. */
+	const clearing = new Set<() => void>();
 
 	/**
 	 * Off until mounted, as sonner's list is state filled from an effect: the
@@ -811,14 +894,21 @@ export const Toaster = component<ToasterProps>((props) => {
 		);
 
 	/** One list per corner in use, the region's own first. */
-	const positions = (): Position[] => [
-		...new Set<Position>([
-			position,
-			...mine().flatMap((entry) =>
-				entry.position === undefined ? [] : [entry.position],
-			),
-		]),
-	];
+	const positions = memo(
+		(): Position[] => [
+			...new Set<Position>([
+				position,
+				...mine().flatMap((entry) =>
+					entry.position === undefined ? [] : [entry.position],
+				),
+			]),
+		],
+		{
+			// The same corners in a new array leave the lists alone.
+			equals: (a, b) =>
+				a.length === b.length && a.every((corner, at) => corner === b[at]),
+		},
+	);
 
 	const state: ToasterState = {
 		expanded,
@@ -853,9 +943,11 @@ export const Toaster = component<ToasterProps>((props) => {
 			announcements += 1;
 			const entry: Announcement = { key: announcements, text };
 			region([...region(), entry]);
-			setTimeout(() => {
+			const stop = timeout(() => {
+				clearing.delete(stop);
 				region(region().filter((candidate) => candidate !== entry));
 			}, ANNOUNCEMENT_LIFETIME);
+			clearing.add(stop);
 		},
 	};
 
@@ -866,30 +958,22 @@ export const Toaster = component<ToasterProps>((props) => {
 			if (mine().length <= 1) expanded(false);
 		});
 
-		const onKeyDown = (event: KeyboardEvent): void => {
-			const pressed =
-				hotkey.length > 0 &&
-				hotkey.every(
-					(key) => Reflect.get(event, key) === true || event.code === key,
-				);
-			const section = document.getElementById(sectionId);
-			if (pressed) {
-				expanded(true);
-				section?.querySelector<HTMLElement>("[data-sonner-toaster]")?.focus();
-			}
-			if (
-				event.code === "Escape" &&
-				section !== null &&
-				section.contains(document.activeElement)
-			) {
-				expanded(false);
-			}
-		};
+		// The listeners below end with the region.
+		if (keys.length > 0) {
+			hotkey(
+				shortcutOf(keys),
+				() => {
+					expanded(true);
+					mainList()?.focus();
+				},
+				// sonner's neither prevents the keys nor ignores a repeat.
+				{ prevent: false, repeat: true },
+			);
+		}
 		const onVisibility = (): void => {
 			hidden(document.hidden);
 		};
-		document.addEventListener("keydown", onKeyDown);
-		document.addEventListener("visibilitychange", onVisibility);
+		on("document", "visibilitychange", onVisibility);
 		onVisibility();
 
 		const queries =
@@ -905,17 +989,15 @@ export const Toaster = component<ToasterProps>((props) => {
 		const onDark = (): void => {
 			prefersDark(queries?.dark.matches ?? false);
 		};
-		queries?.narrow.addEventListener("change", onNarrow);
-		queries?.dark.addEventListener("change", onDark);
+		on(queries?.narrow, "change", onNarrow);
+		on(queries?.dark, "change", onDark);
 		onNarrow();
 		onDark();
 
 		return () => {
 			stopCollapse();
-			document.removeEventListener("keydown", onKeyDown);
-			document.removeEventListener("visibilitychange", onVisibility);
-			queries?.narrow.removeEventListener("change", onNarrow);
-			queries?.dark.removeEventListener("change", onDark);
+			for (const stop of clearing) stop();
+			clearing.clear();
 		};
 	});
 
@@ -963,6 +1045,7 @@ export const Toaster = component<ToasterProps>((props) => {
 					: entry.position === corner(),
 			);
 		return html`<ol
+			ref=${corner() === position ? mainList : null}
 			data-sonner-toaster
 			data-sonner-theme="${resolvedTheme}"
 			data-y-position="${() => axesOf(corner()).y}"
@@ -996,11 +1079,11 @@ export const Toaster = component<ToasterProps>((props) => {
 	}
 
 	return html`<section
-		id="${sectionId}"
 		data-slot="sonner"
 		data-nebula-live
 		aria-label="${label}"
 		tabindex="-1"
+		@keydown.escape="${() => expanded(false)}"
 	>
 		<div role="status" aria-live="polite" aria-atomic="false" class="sr-only">${each(
 			polite,
@@ -1031,7 +1114,9 @@ interface ToastRowProps {
  */
 const ToastRow = component<ToastRowProps>((props) => {
 	const { state } = props;
-	const rowId = uid("sonner-toast");
+	const row = ref<HTMLLIElement>();
+	const titleNode = ref<HTMLDivElement>();
+	const descriptionNode = ref<HTMLDivElement>();
 	const swipeAmount = signal({ x: 0, y: 0 });
 	const swiping = signal(false);
 	/** The way a released swipe sent it out; its exit follows that way. */
@@ -1152,8 +1237,9 @@ const ToastRow = component<ToastRowProps>((props) => {
 		return rules.join(";");
 	}
 
+	// Untracked: an effect that measures must not run again because of the element.
 	function element(): HTMLElement | null {
-		return document.getElementById(rowId);
+		return untrack(row);
 	}
 
 	/** The height the content asks for, whatever the stack has set. */
@@ -1170,11 +1256,9 @@ const ToastRow = component<ToastRowProps>((props) => {
 
 	/** What a screen reader is told: the title and the description, as text. */
 	function spoken(): string {
-		const node = element();
-		if (node === null) return "";
 		const parts = [
-			node.querySelector("[data-title]")?.textContent ?? "",
-			node.querySelector("[data-description]")?.textContent ?? "",
+			untrack(titleNode)?.textContent ?? "",
+			untrack(descriptionNode)?.textContent ?? "",
 		];
 		return parts
 			.map((part) => part.trim())
@@ -1282,7 +1366,6 @@ const ToastRow = component<ToastRowProps>((props) => {
 
 	/** The keyboard's swipe: Escape or Delete on a focused toast dismisses it. */
 	function keyDown(event: KeyboardEvent): void {
-		if (event.key !== "Escape" && event.key !== "Delete") return;
 		if (!dismissible() || record().removing) return;
 		event.preventDefault();
 		remove(record().id, "dismiss");
@@ -1314,14 +1397,10 @@ const ToastRow = component<ToastRowProps>((props) => {
 			});
 		});
 
-		let timer: ReturnType<typeof setTimeout> | undefined;
+		let counting = false;
 		let startedAt = 0;
 		let remaining = duration();
 		let lastDuration = remaining;
-		const clear = (): void => {
-			if (timer !== undefined) clearTimeout(timer);
-			timer = undefined;
-		};
 		const stopTimer = effect(() => {
 			const current = record();
 			const total = duration();
@@ -1329,8 +1408,10 @@ const ToastRow = component<ToastRowProps>((props) => {
 				remaining = total;
 				lastDuration = total;
 			}
+			// A `timeout` started by the last run ended with it.
+			const wasCounting = counting;
+			counting = false;
 			if (current.removing) {
-				clear();
 				// Untracked: this writes the heights the offset is read from.
 				untrack(() => {
 					offsetBeforeRemove = offset();
@@ -1339,26 +1420,20 @@ const ToastRow = component<ToastRowProps>((props) => {
 				return;
 			}
 			if (current.type === "loading" || total === Number.POSITIVE_INFINITY) {
-				clear();
 				return;
 			}
 			if (state.paused()) {
-				if (timer !== undefined) remaining -= Date.now() - startedAt;
-				clear();
+				if (wasCounting) remaining -= Date.now() - startedAt;
 				return;
 			}
-			clear();
+			counting = true;
 			startedAt = Date.now();
-			timer = setTimeout(
-				() => remove(current.id, "autoClose"),
-				Math.max(remaining, 0),
-			);
+			timeout(() => remove(current.id, "autoClose"), Math.max(remaining, 0));
 		});
 
 		return () => {
 			stopContent();
 			stopTimer();
-			clear();
 		};
 	});
 
@@ -1496,6 +1571,7 @@ const ToastRow = component<ToastRowProps>((props) => {
 		const current = record();
 		if (current.description === undefined) return null;
 		return html`<div
+			ref=${descriptionNode}
 			data-description
 			class="${cn(
 				"font-normal leading-[1.4]",
@@ -1509,7 +1585,7 @@ const ToastRow = component<ToastRowProps>((props) => {
 	}
 
 	return html`<li
-		id="${rowId}"
+		ref=${row}
 		tabindex="0"
 		data-slot="sonner-toast"
 		data-sonner-toast
@@ -1533,7 +1609,7 @@ const ToastRow = component<ToastRowProps>((props) => {
 		@pointermove="${swipeMove}"
 		@pointerup="${swipeUp}"
 		@pointercancel="${swipeCancel}"
-		@keydown="${keyDown}"
+		@keydown.escape.delete="${keyDown}"
 		data-invert="${() => String(inverted())}"
 		data-expanded="${() => String(isExpanded())}"
 		data-testid="${() => record().testId}"
@@ -1548,6 +1624,7 @@ const ToastRow = component<ToastRowProps>((props) => {
 					record().classNames?.content,
 				)}"
 		><div
+				ref=${titleNode}
 				data-title
 				class="${() =>
 					cn(

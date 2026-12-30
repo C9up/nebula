@@ -29,11 +29,14 @@ import {
 	effect,
 	html,
 	memo,
+	on,
 	onMount,
 	onUnmount,
 	type ReadSignal,
+	ref,
 	signal,
 	type TemplateResult,
+	timeout,
 	untrack,
 } from "@c9up/aurora";
 import { Button } from "../atoms/Button.js";
@@ -43,7 +46,6 @@ import { ansiClass, parseAnsi, stripAnsi } from "../lib/ansi.js";
 import type { Child } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { ArrowDownIcon } from "../lib/icons.js";
-import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
 import { type VirtualItem, virtualList } from "../primitives/virtualList.js";
@@ -214,9 +216,8 @@ function body(props: LogViewProps): TemplateResult {
 	const rowHeight = props.rowHeight ?? 20;
 	const labels = props.labels ?? {};
 	const prefix = props.anchor === false ? undefined : (props.anchor ?? "L");
-	const id = uid("log");
 	const mounted = signal(false);
-	let scroller: HTMLElement | null = null;
+	const scroller = ref<HTMLElement>();
 
 	const filter = controllable<string>({
 		value: props.filter,
@@ -349,7 +350,7 @@ function body(props: LogViewProps): TemplateResult {
 	const following = signal(props.follow ?? true);
 	const initialCount = untrack(rowCount);
 	const list = virtualList({
-		container: () => scroller,
+		container: () => scroller(),
 		count: rowCount,
 		size: rowHeight,
 		overscan: 10,
@@ -389,8 +390,10 @@ function body(props: LogViewProps): TemplateResult {
 	const target = signal(-1);
 
 	function toEnd(): void {
-		if (scroller === null) return;
-		scroller.scrollTop = scroller.scrollHeight;
+		const box = untrack(scroller);
+		// Null once unmounted: a frame asked for before then does nothing.
+		if (box === null) return;
+		box.scrollTop = box.scrollHeight;
 		list.refresh();
 	}
 
@@ -424,8 +427,23 @@ function body(props: LogViewProps): TemplateResult {
 	// Follow the end as lines arrive; tell a reader about them, once a second.
 	const announcement = signal("");
 	let pending = 0;
-	let timer: ReturnType<typeof setTimeout> | undefined;
 	let last = "";
+	/** Lines are waiting to be told: one announcement a second. */
+	const telling = signal(false);
+	effect(() => {
+		if (!telling()) return;
+		// Ended with this run, or with the component.
+		timeout(() => {
+			announcement(
+				pending === 1
+					? last.slice(0, 200)
+					: (labels.newLines?.(pending) ??
+							`${pending.toLocaleString("en-US")} new lines`),
+			);
+			pending = 0;
+			telling(false);
+		}, 1000);
+	});
 	effect(() => {
 		const count = rowCount();
 		version();
@@ -437,42 +455,28 @@ function body(props: LogViewProps): TemplateResult {
 		pending += added;
 		last = catalog.plain.at(-1) ?? "";
 		added = 0;
-		if (timer !== undefined) return;
-		timer = setTimeout(() => {
-			timer = undefined;
-			announcement(
-				pending === 1
-					? last.slice(0, 200)
-					: (labels.newLines?.(pending) ??
-							`${pending.toLocaleString("en-US")} new lines`),
-			);
-			pending = 0;
-		}, 1000);
+		untrack(() => telling(true));
 	});
 
 	function onScroll(): void {
-		if (scroller === null) return;
+		const box = untrack(scroller);
+		if (box === null) return;
 		const atEnd =
-			scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <=
-			rowHeight / 2;
+			box.scrollHeight - box.scrollTop - box.clientHeight <= rowHeight / 2;
 		if (atEnd !== untrack(() => following())) following(atEnd);
 	}
 
+	// In the setup, so that it is heard before the list's own scroll listener.
+	on(scroller, "scroll", onScroll, { passive: true });
+	on("window", "hashchange", fromHash);
+
 	onMount(() => {
-		scroller = document.getElementById(id);
-		scroller?.addEventListener("scroll", onScroll, { passive: true });
-		window.addEventListener("hashchange", fromHash);
 		mounted(true);
 		list.attach();
 		if (untrack(() => following())) toEnd();
 		fromHash();
 	});
-	onUnmount(() => {
-		scroller?.removeEventListener("scroll", onScroll);
-		window.removeEventListener("hashchange", fromHash);
-		if (timer !== undefined) clearTimeout(timer);
-		list.destroy();
-	});
+	onUnmount(() => list.destroy());
 
 	function text(raw: string): Child {
 		const spans = parseAnsi(raw);
@@ -632,7 +636,7 @@ function body(props: LogViewProps): TemplateResult {
 		${toolbar}
 		<div class="relative flex min-h-0 flex-1 flex-col">
 			<div
-				id="${id}"
+				ref=${scroller}
 				role="region"
 				tabindex="0"
 				aria-label="${props.label ?? "Log"}"

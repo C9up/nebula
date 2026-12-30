@@ -97,6 +97,10 @@ export function layerCount(): number {
  * Listeners attach on the first layer and detach with the last, rather than
  * living for the lifetime of the page. An app that never opens an overlay
  * pays nothing, and a test that opens and closes one leaves no residue.
+ *
+ * Added and removed by hand, not with `on`: these belong to the stack, not to
+ * the component or effect that happened to open the first layer. `on` would
+ * end them with that one while the other layers are still open.
  */
 function startListening(): void {
 	if (listening || typeof document === "undefined") return;
@@ -114,6 +118,8 @@ function stopListeningIfIdle(): void {
 	document.removeEventListener("focusin", onFocusIn, true);
 }
 
+// One key, compared by hand: this is a document listener of the stack, which
+// has no template to write `.escape` on and no component for `hotkey`.
 function onKeyDown(event: KeyboardEvent): void {
 	if (event.key !== "Escape") return;
 

@@ -56,7 +56,9 @@ import { CheckIcon, SearchIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { InputGroup, InputGroupAddon } from "../molecules/InputGroup.js";
+import { selector } from "../primitives/selector.js";
 import {
+	stableEntries,
 	stickyFlowMargin,
 	type VirtualList,
 	virtualList,
@@ -136,6 +138,8 @@ interface CommandApi {
 	readonly listId: string;
 	readonly query: () => string;
 	readonly active: () => string | undefined;
+	/** Is this value the highlighted one? Follows that answer alone. */
+	isActive(value: string): boolean;
 	setActive(value: string | undefined): void;
 	register(item: Omit<RegisteredItem, "id">): Registration;
 	/** A `CommandItems`, in its place among the items. */
@@ -148,6 +152,8 @@ interface CommandApi {
 	sorting(): boolean;
 	/** Mark the letters of this text the query matches. */
 	readonly highlight: boolean;
+	/** For `ref=${…}` on an item, a group or a list of items, under its id. */
+	bind(id: string): (element: HTMLElement) => () => void;
 	/** This palette's element id for a value. Per instance: ids are page-wide. */
 	itemId(value: string): string;
 	/** Does this item survive the current query? */
@@ -233,6 +239,16 @@ export const Command = component<CommandProps>((props) => {
 	/** Per instance, not per module: two palettes may offer the same value. */
 	const itemIds = new Map<string, string>();
 	const query = signal("");
+	/** The items, groups and item lists in the document, by their id. */
+	const elements = new Map<string, HTMLElement>();
+	const bind =
+		(id: string) =>
+		(element: HTMLElement): (() => void) => {
+			elements.set(id, element);
+			return () => {
+				if (elements.get(id) === element) elements.delete(id);
+			};
+		};
 
 	function itemId(value: string): string {
 		let id = itemIds.get(value);
@@ -283,12 +299,6 @@ export const Command = component<CommandProps>((props) => {
 		revision(revision() + 1);
 	}
 
-	function active(): string | undefined {
-		const chosen = explicitActive();
-		if (chosen !== undefined) return chosen;
-		return firstReachable()?.value;
-	}
-
 	/** The built-in scores of the current query: one pass per query. */
 	/** Each candidate's text, lower-cased once rather than once per keystroke. */
 	const readied = new WeakMap<object, ScoreText>();
@@ -322,14 +332,14 @@ export const Command = component<CommandProps>((props) => {
 		return score(candidate) > 0;
 	}
 
-	function sorting(): boolean {
-		return (
+	/** A memo: what reads it follows the answer, not each keystroke. */
+	const sorting = memo(
+		() =>
 			props.shouldFilter !== false &&
 			props.shouldSort !== false &&
 			query() !== "" &&
-			(props.filter !== undefined || props.matching !== "substring")
-		);
-	}
+			(props.filter !== undefined || props.matching !== "substring"),
+	);
 
 	/** The items by score, best first, ties in their order. */
 	function byScore(list: readonly RegisteredItem[]): RegisteredItem[] {
@@ -409,6 +419,14 @@ export const Command = component<CommandProps>((props) => {
 		return kept;
 	});
 
+	/** The highlighted value. A memo: most keystrokes leave it where it was. */
+	const active = memo((): string | undefined => {
+		const chosen = explicitActive();
+		if (chosen !== undefined) return chosen;
+		return firstReachable()?.value;
+	});
+	const isActive = selector(active);
+
 	// The sorted order is shown by the CSS `order` of the elements, so the DOM
 	// the highlight and the scroll position live in is never moved.
 	onMount(() =>
@@ -416,8 +434,8 @@ export const Command = component<CommandProps>((props) => {
 			const shown = sorting() ? units() : [];
 			const next = new Set<HTMLElement>();
 			const place = (id: string, order: number): HTMLElement | null => {
-				const element = document.getElementById(id);
-				if (element === null) return null;
+				const element = elements.get(id);
+				if (element === undefined) return null;
 				element.style.order = String(order);
 				next.add(element);
 				return element;
@@ -519,8 +537,7 @@ export const Command = component<CommandProps>((props) => {
 		// An option of a long list is likely not built: its list scrolls to it,
 		// and builds it, before the input names it.
 		if (target.source !== undefined) target.source.reveal(target.value);
-		else
-			document.getElementById(target.id)?.scrollIntoView({ block: "nearest" });
+		else elements.get(target.id)?.scrollIntoView({ block: "nearest" });
 	}
 
 	function move(delta: number): void {
@@ -546,7 +563,9 @@ export const Command = component<CommandProps>((props) => {
 		listId,
 		query: () => query(),
 		active,
+		isActive,
 		setActive: (value) => explicitActive(value),
+		bind,
 		itemId,
 		register(item) {
 			const registered: RegisteredItem = { ...item, id: itemId(item.value) };
@@ -607,6 +626,7 @@ export const Command = component<CommandProps>((props) => {
 			const first = firstReachable();
 			if (first?.source !== undefined) first.source.reveal(first.value);
 		},
+		// Hand-written: one dispatcher for several keys, walking the items shown.
 		onKeyDown(event) {
 			// A key that is composing a character (an IME) is not a command.
 			if (event.isComposing || event.keyCode === 229) return;
@@ -749,6 +769,7 @@ export const CommandGroup = component<CommandGroupProps>((props) => {
 	provide<CommandGroupApi | undefined>(CommandGroupContext, { groupId });
 	const rows = props.children?.();
 	return html`<div
+		ref=${command.bind(groupId)}
 		data-slot="command-group"
 		id="${groupId}"
 		role="group"
@@ -804,7 +825,7 @@ export const CommandItem = component<CommandItemProps>((props) => {
 	onMount(() => registration.mounted());
 	onUnmount(() => registration.unregister());
 
-	const chosen = (): boolean => command.active() === props.value;
+	const chosen = (): boolean => command.isActive(props.value);
 	const content =
 		command.highlight && typeof children === "string"
 			? () => highlighted(children, command.query())
@@ -813,8 +834,12 @@ export const CommandItem = component<CommandItemProps>((props) => {
 	// `in-data-[slot=dialog-content]` rule for nebula's palette, whose panel
 	// keeps its own `command-dialog` slot.
 	return html`<div
+		ref=${command.bind(id)}
 		data-slot="command-item"
-		id="${id}"
+		id="${
+			// A binding, so hydration writes the id the input will name.
+			() => id
+		}"
 		role="option"
 		?hidden="${() => !command.isVisible(props.value)}"
 		aria-selected="${() => (chosen() ? "true" : "false")}"
@@ -975,6 +1000,7 @@ export function CommandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 	const command = inject(CommandContext);
 	const containerId = uid("command-items");
+	const bindToPalette = command.bind(containerId);
 	let container: HTMLElement | null = null;
 
 	// Declared first: each option points back to it. Its methods read the
@@ -1063,6 +1089,9 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 		return at;
 	});
 
+	/** A memo: an option's bindings follow the count, not the array. */
+	const total = memo(() => kept().length);
+
 	const windowed = virtualList({
 		container: () => container,
 		scrollElement: () =>
@@ -1082,7 +1111,6 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 	const unregister = command.registerSource(source);
 
 	onMount(() => {
-		container = document.getElementById(containerId);
 		windowed.attach();
 	});
 	onUnmount(() => {
@@ -1090,24 +1118,26 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 		unregister();
 	});
 
-	const built = memo((): readonly BuiltRow<T>[] => {
-		const all = rows();
-		const items = windowed.items();
-		const out: BuiltRow<T>[] = [];
-		items.forEach((item, position) => {
-			const row = all[item.index];
-			if (row === undefined) return;
-			out.push({
-				row,
-				index: item.index,
-				group: {
-					size: item.groupSize ?? item.size,
-					margin: stickyFlowMargin(items, position),
-				},
+	const built = memo(
+		stableEntries((): readonly BuiltRow<T>[] => {
+			const all = rows();
+			const items = windowed.items();
+			const out: BuiltRow<T>[] = [];
+			items.forEach((item, position) => {
+				const row = all[item.index];
+				if (row === undefined) return;
+				out.push({
+					row,
+					index: item.index,
+					group: {
+						size: item.groupSize ?? item.size,
+						margin: stickyFlowMargin(items, position),
+					},
+				});
 			});
-		});
-		return out;
-	});
+			return out;
+		}),
+	);
 	const above = memo(() => windowed.items()[0]?.start ?? 0);
 	const below = memo(() => {
 		const last = windowed.items().at(-1);
@@ -1118,14 +1148,16 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 
 	function renderOption(option: () => OptionRow<T>, index: () => number) {
 		const item = (): RegisteredItem => option().item;
-		const chosen = (): boolean => command.active() === item().value;
+		/** A memo: a keystroke rebuilds the places, and moves few options. */
+		const place = memo(() => positions().get(item().value));
+		const chosen = (): boolean => command.isActive(item().value);
 		return html`<div
 			data-slot="command-item"
 			id="${() => item().id}"
 			role="option"
 			data-index="${index}"
-			aria-setsize="${() => kept().length}"
-			aria-posinset="${() => positions().get(item().value)}"
+			aria-setsize="${total}"
+			aria-posinset="${place}"
 			aria-selected="${() => (chosen() ? "true" : "false")}"
 			aria-disabled="${() => (item().disabled ? "true" : undefined)}"
 			data-active="${() => (chosen() ? "" : undefined)}"
@@ -1168,20 +1200,33 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 		>${() => heading().text}</div></div>`;
 	}
 
+	// A spacer is built once; its height follows through its own binding.
+	const hasAbove = memo(() => above() > 0);
+	const hasBelow = memo(() => below() > 0);
 	const spacer = (height: () => number) =>
 		html`<div aria-hidden="true" .style="${() => `height:${height()}px`}"></div>`;
 
 	return html`<div
+		ref=${(element: HTMLDivElement) => {
+			// Before `onMount`, which attaches the list to it.
+			container = element;
+			const unbind = bindToPalette(element);
+			return () => {
+				if (container === element) container = null;
+				unbind();
+			};
+		}}
 		data-slot="command-items"
 		id="${containerId}"
 		role="presentation"
 		class="${() => cn("px-1", read(props.class))}"
-	>${() => (above() > 0 ? spacer(above) : null)}${each(
+	>${() => (hasAbove() ? spacer(above) : null)}${each(
 		built,
 		(entry) => entry.row.key,
 		(entry) => {
 			const index = () => entry().index;
-			const row = () => entry().row;
+			// A memo: a row that only moved keeps what it drew.
+			const row = memo(() => entry().row);
 			// The key holds the kind: a row stays a heading or an option, and
 			// keeps its last value of that kind.
 			const initial = row();
@@ -1204,5 +1249,5 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 				return last;
 			}, index);
 		},
-	)}${() => (below() > 0 ? spacer(below) : null)}</div>`;
+	)}${() => (hasBelow() ? spacer(below) : null)}</div>`;
 }

@@ -28,6 +28,16 @@ function relativeImportsOf(file: string): string[] {
 }
 
 describe("registry", () => {
+	it("names the aurora range a copied component needs, as package.json does", () => {
+		const manifest: unknown = JSON.parse(
+			readFileSync(join(root, "package.json"), "utf8"),
+		);
+		const peers = Reflect.get(Object(manifest), "peerDependencies");
+		expect(registry.peerDependencies?.["@c9up/aurora"]).toBe(
+			Reflect.get(Object(peers), "@c9up/aurora"),
+		);
+	});
+
 	it("is not empty", () => {
 		expect(registry.items.length).toBeGreaterThan(50);
 	});

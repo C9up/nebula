@@ -55,9 +55,11 @@ import {
 	html,
 	onMount,
 	onUnmount,
+	ref,
 	type Signal,
 	signal,
 	type TemplateResult,
+	untrack,
 } from "@c9up/aurora";
 import { Progress } from "../atoms/Progress.js";
 import { type Child, type Slot, slot } from "../lib/children.js";
@@ -69,7 +71,7 @@ import {
 	releasePreview,
 } from "../lib/files.js";
 import { FileTextIcon, RotateCwIcon, XIcon } from "../lib/icons.js";
-import { byId, uid } from "../lib/id.js";
+import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import {
 	Attachment,
@@ -290,10 +292,8 @@ export const FileDropzone = component<FileDropzoneProps>((props) => {
 	const invalid = (): boolean =>
 		read(props.invalid) === true || (ownsError && error() !== undefined);
 
-	function input(): HTMLInputElement | null {
-		const element = byId(inputId);
-		return element instanceof HTMLInputElement ? element : null;
-	}
+	const field = ref<HTMLInputElement>();
+	const input = (): HTMLInputElement | null => untrack(field);
 
 	function announce(text: string): void {
 		// The same words twice in a row would not change the region, and would
@@ -469,6 +469,7 @@ export const FileDropzone = component<FileDropzoneProps>((props) => {
 				? button.closest("[data-slot=file-dropzone-item]")
 				: null;
 		start(entry);
+		// The row is the one the button sits in, its actions drawn by Attachment.
 		// The retry button is gone with the error: the cancel button, last of
 		// the row's actions, takes the focus.
 		const actions = row?.querySelectorAll("[data-slot=attachment-action]");
@@ -641,6 +642,7 @@ export const FileDropzone = component<FileDropzoneProps>((props) => {
 					>${slot(props.description)}</p>`
 			}
 			<input
+				ref=${field}
 				data-slot="file-dropzone-input"
 				type="file"
 				id="${inputId}"

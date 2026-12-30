@@ -44,13 +44,14 @@ import {
 	inject,
 	onMount,
 	provide,
+	type Ref,
+	ref,
 	signal,
 } from "@c9up/aurora";
 import { Button, type ButtonVariants } from "../atoms/Button.js";
 import { type Parts, type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { TerminalIcon, Trash2Icon } from "../lib/icons.js";
-import { uid } from "../lib/id.js";
 import { type Reactive, read, readOr } from "../lib/props.js";
 import {
 	CodeBlock,
@@ -74,7 +75,8 @@ interface TerminalApi {
 	readonly open: () => boolean;
 	readonly autoScroll: boolean;
 	readonly onClear?: () => void;
-	readonly codeId: string;
+	/** Around the output's code block, once it is shown. */
+	readonly code: Ref<HTMLElement>;
 }
 
 const TerminalContext = createContext<TerminalApi>("Terminal");
@@ -123,7 +125,7 @@ export const Terminal = component<TerminalProps>((props) => {
 		open,
 		autoScroll: props.autoScroll ?? true,
 		onClear: props.onClear,
-		codeId: uid("terminal-code"),
+		code: ref<HTMLElement>(),
 	});
 
 	const parts: Parts =
@@ -308,9 +310,8 @@ export const TerminalContent = component<TerminalContentProps>((props) => {
 				if (!terminal.open()) return;
 				// After the bindings: the new text and the shown panel.
 				queueMicrotask(() => {
-					const code = document
-						.getElementById(terminal.codeId)
-						?.querySelector("pre");
+					// The code block is nebula's own: its first `pre` is the output's.
+					const code = terminal.code()?.querySelector("pre");
 					if (code) code.scrollTop = code.scrollHeight;
 				});
 			}),
@@ -318,14 +319,15 @@ export const TerminalContent = component<TerminalContentProps>((props) => {
 	}
 
 	return TraceCollapsibleContent({
-		children: CodeBlock({
-			id: terminal.codeId,
+		// The wrapper only holds the ref: `CodeBlock` takes none, and it lays
+		// out nothing (`contents`).
+		children: html`<div class="contents" ref=${terminal.code}>${CodeBlock({
 			size: "sm",
 			children: CodeBlockContent({
 				wrap: true,
 				class: () => cn("max-h-64", read(props.class)),
 				children: props.children ?? terminal.output,
 			}),
-		}),
+		})}</div>`,
 	});
 });

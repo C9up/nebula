@@ -37,6 +37,7 @@ import {
 	onMount,
 	onUnmount,
 	provide,
+	ref,
 	signal,
 } from "@c9up/aurora";
 import type { Parts, Slot } from "../lib/children.js";
@@ -179,12 +180,12 @@ export interface TabsListProps extends TabsListVariants {
  */
 export const TabsList = component<TabsListProps>((props) => {
 	const tabs = inject(TabsContext);
-	const listId = uid("tabs-list");
+	const list = ref<HTMLDivElement>();
 	let group: RovingFocus | undefined;
 
 	onMount(() => {
 		group = rovingFocus({
-			container: () => document.getElementById(listId),
+			container: list,
 			itemSelector: "[role='tab']",
 			orientation: tabs.orientation,
 			onFocusChange: (item) => {
@@ -203,7 +204,7 @@ export const TabsList = component<TabsListProps>((props) => {
 
 	return html`<div
 		data-slot="tabs-list"
-		id="${listId}"
+		ref=${list}
 		role="tablist"
 		data-variant="${props.variant ?? "default"}"
 		aria-orientation="${tabs.orientation}"

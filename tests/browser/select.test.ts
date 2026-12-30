@@ -306,6 +306,27 @@ describe("SelectItems in a browser", () => {
 		expect(errors).toEqual([]);
 	});
 
+	it("still follows the scroll after closing and opening again", async () => {
+		cleanups.push(render(picker({ position: "popper" }), host));
+		await settle();
+		for (let round = 0; round < 2; round++) {
+			await open();
+			const box = panel();
+			for (const offset of [30_000, 90_000]) {
+				box.scrollTop = offset;
+				await settle(4);
+				expectBoxCovered();
+			}
+			trigger().focus();
+			await key("Escape");
+			await settle(30);
+			expect(
+				document.querySelector("[data-slot=select-content][data-state=open]"),
+			).toBeNull();
+		}
+		expect(errors).toEqual([]);
+	});
+
 	it("measures options of their own heights", async () => {
 		cleanups.push(render(picker({ long: true, position: "popper" }), host));
 		await settle();

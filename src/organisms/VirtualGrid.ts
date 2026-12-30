@@ -37,9 +37,11 @@ import {
 	effect,
 	html,
 	memo,
+	onCleanup,
 	onMount,
 	onUnmount,
 	type ReadSignal,
+	ref,
 	signal,
 	type TemplateResult,
 	untrack,
@@ -101,9 +103,8 @@ export function VirtualGrid<T>(props: VirtualGridProps<T>): TemplateResult {
 
 function body<T>(props: VirtualGridProps<T>): TemplateResult {
 	const gridId = uid("virtual-grid");
-	const rowsId = `${gridId}-rows`;
-	let scroller: HTMLElement | null = null;
-	let rowsBox: HTMLElement | null = null;
+	const scroller = ref<HTMLElement>();
+	const rowsBox = ref<HTMLElement>();
 	const mounted = signal(false);
 	const minWidth = Math.max(1, props.minItemWidth ?? 200);
 
@@ -113,8 +114,8 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 	const rowCount = (): number => Math.ceil(count() / columns());
 
 	const list = virtualList({
-		container: () => rowsBox,
-		scrollElement: () => scroller,
+		container: () => rowsBox(),
+		scrollElement: () => scroller(),
 		count: rowCount,
 		size: props.rowHeight ?? 240,
 		measure: true,
@@ -136,11 +137,13 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 
 	/** The first item of the first row in view, or 0 at the very top. */
 	function topItem(): number {
-		if (scroller === null || rowsBox === null) return 0;
+		const viewport = untrack(scroller);
+		const rows = untrack(rowsBox);
+		if (viewport === null || rows === null) return 0;
 		const local =
-			scroller.getBoundingClientRect().top +
-			scroller.clientTop -
-			rowsBox.getBoundingClientRect().top;
+			viewport.getBoundingClientRect().top +
+			viewport.clientTop -
+			rows.getBoundingClientRect().top;
 		if (local <= 0) return 0;
 		const row = untrack(() => list.items()).find(
 			(item) => item.start + item.size > local,
@@ -148,13 +151,18 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 		return row === undefined ? 0 : row.index * untrack(() => columns());
 	}
 
+	/** The frame that brings the top item back after a change of columns. */
+	let frame = 0;
+
 	/** As many cells of `minItemWidth` as the width holds, gaps between. */
 	function readColumns(): void {
-		if (rowsBox === null) return;
-		const width = rowsBox.clientWidth;
+		const box = untrack(rowsBox);
+		if (box === null) return;
+		const width = box.clientWidth;
 		// Not laid out (a hidden tab): keep what it had.
 		if (width === 0) return;
-		const row = rowsBox.querySelector("[data-slot=virtual-grid-row]");
+		// A search inside the element held: the rows are built by the list.
+		const row = box.querySelector("[data-slot=virtual-grid-row]");
 		const gap =
 			row === null ? 0 : Number.parseFloat(getComputedStyle(row).columnGap);
 		const space = Number.isFinite(gap) ? gap : 0;
@@ -164,7 +172,8 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 		columns(next);
 		if (top === 0) return;
 		// Once the rows of the new count are built: the top item stays on top.
-		requestAnimationFrame(() =>
+		cancelAnimationFrame(frame);
+		frame = requestAnimationFrame(() =>
 			list.scrollToIndex(Math.floor(top / next), { align: "start" }),
 		);
 	}
@@ -259,7 +268,7 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 		const column = index % cols;
 		const lastRow = Math.ceil(total / cols) - 1;
 		const ctrl = event.ctrlKey || event.metaKey;
-		const rtl = isRightToLeft(scroller);
+		const rtl = isRightToLeft(untrack(scroller));
 		const forward = rtl ? "ArrowLeft" : "ArrowRight";
 		const back = rtl ? "ArrowRight" : "ArrowLeft";
 		// The first key on a grid with no active cell takes the first one.
@@ -309,22 +318,19 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 		if (untrack(() => current()) === -1) setActive(topItem());
 	}
 
-	let widthObserver: ResizeObserver | undefined;
 	onMount(() => {
-		scroller = document.getElementById(gridId);
-		rowsBox = document.getElementById(rowsId);
 		mounted(true);
 		readColumns();
 		list.attach();
-		if (rowsBox !== null && typeof ResizeObserver !== "undefined") {
-			widthObserver = new ResizeObserver(() => readColumns());
-			widthObserver.observe(rowsBox);
+		onCleanup(() => cancelAnimationFrame(frame));
+		const box = rowsBox();
+		if (box !== null && typeof ResizeObserver !== "undefined") {
+			const widths = new ResizeObserver(() => readColumns());
+			widths.observe(box);
+			onCleanup(() => widths.disconnect());
 		}
 	});
-	onUnmount(() => {
-		widthObserver?.disconnect();
-		list.destroy();
-	});
+	onUnmount(() => list.destroy());
 
 	const empty = memo(() => count() === 0);
 
@@ -333,7 +339,7 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 		class="${cn("relative flex h-[32rem] min-h-0 flex-col overflow-hidden [--grid-gap:--spacing(4)]", props.class)}"
 	>
 		<div
-			id="${gridId}"
+			ref=${scroller}
 			data-slot="virtual-grid-viewport"
 			role="grid"
 			tabindex="0"
@@ -347,7 +353,7 @@ function body<T>(props: VirtualGridProps<T>): TemplateResult {
 			@focus="${onFocus}"
 		>
 			<div
-				id="${rowsId}"
+				ref=${rowsBox}
 				data-slot="virtual-grid-rows"
 				role="presentation"
 				class="relative"

@@ -15,7 +15,7 @@
  * unambiguous.
  */
 
-import { component, html, signal } from "@c9up/aurora";
+import { component, html, ref, signal, untrack } from "@c9up/aurora";
 import { buttonVariants } from "../atoms/Button.js";
 import { cn } from "../lib/cn.js";
 import { CalendarIcon } from "../lib/icons.js";
@@ -61,7 +61,7 @@ export interface DateRangePickerProps {
 }
 
 export const DateRangePicker = component<DateRangePickerProps>((props) => {
-	const triggerId = uid("date-range-trigger");
+	const trigger = ref<HTMLButtonElement>();
 	const contentId = uid("date-range-content");
 	const open = signal(false);
 
@@ -83,7 +83,7 @@ export const DateRangePicker = component<DateRangePickerProps>((props) => {
 		// Only a completed span closes the popover.
 		if (range.to === undefined) return;
 		open(false);
-		focusSilently(document.getElementById(triggerId));
+		focusSilently(untrack(() => trigger()));
 	}
 
 	function label(): string {
@@ -94,7 +94,8 @@ export const DateRangePicker = component<DateRangePickerProps>((props) => {
 	}
 
 	floatingSurface({
-		anchor: () => document.getElementById(triggerId),
+		// Untracked: the surface's effect follows `open` alone.
+		anchor: () => untrack(() => trigger()),
 		open: () => open(),
 		onClose: () => open(false),
 		placement: "bottom-start",
@@ -135,7 +136,7 @@ export const DateRangePicker = component<DateRangePickerProps>((props) => {
 	>
 		<button
 			type="button"
-			id="${triggerId}"
+			ref=${trigger}
 			data-slot="date-range-picker-trigger"
 			aria-haspopup="dialog"
 			aria-expanded="${() => (open() ? "true" : "false")}"

@@ -36,10 +36,14 @@ import {
 	component,
 	effect,
 	html,
+	interval,
 	memo,
+	onCleanup,
 	onMount,
 	onUnmount,
+	ref,
 	signal,
+	timeout,
 	untrack,
 } from "@c9up/aurora";
 import { buttonVariants } from "../atoms/Button.js";
@@ -144,10 +148,7 @@ export const NumberField = component<NumberFieldProps>((props) => {
 	// False on the server and during hydration, where onMount has not run.
 	const mounted = signal(false);
 
-	const field = (): HTMLInputElement | null => {
-		const found = document.getElementById(id);
-		return found instanceof HTMLInputElement ? found : null;
-	};
+	const field = ref<HTMLInputElement>();
 	const display = (value: number | null): string =>
 		value === null ? "" : formatter().format(value);
 	/** Show the committed number, formatted. */
@@ -221,12 +222,9 @@ export const NumberField = component<NumberFieldProps>((props) => {
 	};
 	const steppable = (): boolean => mounted() && !disabled() && !readonly();
 
+	// The keys that step: several of them share one move, so they are told apart
+	// here rather than by a modifier each. Enter has its own listener.
 	function onKeyDown(event: KeyboardEvent): void {
-		if (event.key === "Enter") {
-			// Committed before the form, which the same key may submit, reads it.
-			commitText();
-			return;
-		}
 		if (!steppable()) return;
 		let steps = 0;
 		switch (event.key) {
@@ -275,15 +273,11 @@ export const NumberField = component<NumberFieldProps>((props) => {
 	// A held button repeats. The press steps once at once; the click that
 	// follows it is then ignored, so a click from a screen reader or a script
 	// — which comes with no press — still steps once.
-	let delay: ReturnType<typeof setTimeout> | undefined;
-	let repeat: ReturnType<typeof setInterval> | undefined;
+	// Stops whichever of the two timers is running: the wait, then the repeat.
+	let release = (): void => {};
 	let pressed = false;
-	function release(): void {
-		clearTimeout(delay);
-		clearInterval(repeat);
-		delay = undefined;
-		repeat = undefined;
-	}
+	// Started by a press, outside the component's setup: ended with it here.
+	onCleanup(() => release());
 	function press(steps: number, event: MouseEvent): void {
 		if (event.button !== 0 || !steppable()) return;
 		// Keeps the focus, and the caret, where they were.
@@ -293,8 +287,8 @@ export const NumberField = component<NumberFieldProps>((props) => {
 		// click to swallow.
 		pressed = stepBy(steps);
 		if (!pressed) return;
-		delay = setTimeout(() => {
-			repeat = setInterval(() => {
+		release = timeout(() => {
+			release = interval(() => {
 				if (!stepBy(steps)) cancel();
 			}, REPEAT_INTERVAL);
 		}, REPEAT_DELAY);
@@ -316,23 +310,25 @@ export const NumberField = component<NumberFieldProps>((props) => {
 		// A number typed before the script, written as the server showed it
 		// (`1234.5`) or in the page's format, becomes the value.
 		const input = field();
+		// A text typed before the script that reads as no number yet (a lone
+		// "-") is left in the field: the person may still be typing it.
+		let unread = false;
 		if (input !== null && input.value !== initialRaw) {
 			const typed =
 				parseRaw(input.value) ?? parseNumber(input.value, symbols());
-			if (typed !== undefined) commit(typed);
+			if (typed === undefined) unread = true;
+			else commit(typed);
 		}
 		mounted(true);
 		stop = effect(() => {
 			const value = state.current();
 			formatter();
 			const target = field();
-			if (target !== null) target.value = display(value);
+			if (unread) unread = false;
+			else if (target !== null) target.value = display(value);
 		});
 	});
-	onUnmount(() => {
-		stop?.();
-		release();
-	});
+	onUnmount(() => stop?.());
 
 	const valueNow = (): string | undefined => {
 		const value = state.current();
@@ -353,7 +349,7 @@ export const NumberField = component<NumberFieldProps>((props) => {
 			?disabled="${() => !steppable() || (increment ? atMax() : atMin())}"
 			class="${stepperClasses}"
 			@pointerdown="${(event: MouseEvent) => press(steps, event)}"
-			@pointerup="${release}"
+			@pointerup="${() => release()}"
 			@pointerleave="${cancel}"
 			@pointercancel="${cancel}"
 			@contextmenu="${(event: Event) => event.preventDefault()}"
@@ -369,6 +365,7 @@ export const NumberField = component<NumberFieldProps>((props) => {
 	>${stepper(-1)}<input
 			data-slot="number-field-input"
 			id="${id}"
+			ref=${field}
 			name="${() => (mounted() ? undefined : props.name)}"
 			type="text"
 			inputmode="decimal"
@@ -393,6 +390,10 @@ export const NumberField = component<NumberFieldProps>((props) => {
 			?required="${accessor(props.required, false)}"
 			class="${() => cn(inputClasses, read(props.inputClass))}"
 			@keydown="${onKeyDown}"
+			@keydown.enter="${
+				// Committed before the form, which the same key may submit, reads it.
+				commitText
+			}"
 			@wheel="${onWheel}"
 			@blur="${(event: FocusEvent) => {
 				commitText();
@@ -413,7 +414,10 @@ function raw(value: number | null): string {
 	return value === null ? "" : String(value);
 }
 
-/** The page's language, then the browser's; the runtime's on the server. */
+/**
+ * The page's language, then the browser's; the runtime's on the server. The
+ * guards are for reading those, which a server does not have.
+ */
 function pageLocale(): string | undefined {
 	if (typeof document !== "undefined") {
 		const lang = document.documentElement.lang;

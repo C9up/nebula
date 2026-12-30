@@ -39,9 +39,11 @@ import {
 	effect,
 	html,
 	memo,
+	onCleanup,
 	onMount,
 	onUnmount,
 	type ReadSignal,
+	ref,
 	signal,
 	type TemplateResult,
 } from "@c9up/aurora";
@@ -62,7 +64,6 @@ import {
 	PlusIcon,
 	XIcon,
 } from "../lib/icons.js";
-import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import {
 	Pagination,
@@ -641,8 +642,22 @@ function body<Row>(
 
 	/** Whether the body shows the empty row — read apart, so the list survives. */
 	const isEmpty = memo(() => visible().length === 0);
+	/** How much of the page is selected: what the header's checkbox shows. */
+	const pageSelection = memo((): "all" | "some" | "none" => {
+		if (props.selectable !== true) return "none";
+		const keys = visible().map(props.rowKey);
+		const chosen = keys.filter((key) => selected().includes(key)).length;
+		if (chosen === 0) return "none";
+		return chosen === keys.length ? "all" : "some";
+	});
 
-	const tableId = uid("data-table");
+	/** The box around the table: `Table` takes no ref of its own. */
+	const frameBox = ref<HTMLElement>();
+	/** The table, under the box: not one a cell of the app holds. */
+	const tableElement = (): HTMLTableElement | null =>
+		frameBox()?.querySelector<HTMLTableElement>(
+			":scope > [data-slot=table-container] > table",
+		) ?? null;
 	let tableBody: HTMLElement | null = null;
 	let scrollBox: HTMLElement | null = null;
 	/** The rows in view, when virtual: the window over the sorted rows. */
@@ -668,7 +683,7 @@ function body<Row>(
 	 * class, so a row built later sticks in the right place with no work.
 	 */
 	function layoutPins(): void {
-		const table = document.getElementById(tableId);
+		const table = tableElement();
 		if (table === null) return;
 		const widths = new Map<string, number>();
 		for (const head of table.querySelectorAll<HTMLElement>(
@@ -704,11 +719,10 @@ function body<Row>(
 		}
 	}
 
-	let stopLayout: (() => void) | undefined;
 	onMount(() => {
-		const table = document.getElementById(tableId);
+		const table = tableElement();
 		if (list !== undefined) {
-			tableBody = table?.querySelector("tbody") ?? null;
+			tableBody = table?.querySelector(":scope > tbody") ?? null;
 			scrollBox =
 				table?.closest<HTMLElement>("[data-slot=table-container]") ?? null;
 			list.attach();
@@ -731,16 +745,13 @@ function body<Row>(
 				? undefined
 				: new ResizeObserver(schedule);
 		observer?.observe(table);
-		stopLayout = () => {
+		onCleanup(() => {
 			stop();
 			observer?.disconnect();
 			cancelAnimationFrame(frame);
-		};
+		});
 	});
-	onUnmount(() => {
-		list?.destroy();
-		stopLayout?.();
-	});
+	onUnmount(() => list?.destroy());
 
 	function toggleSort(column: Column<Row>): void {
 		if (column.sortable === false) return;
@@ -899,19 +910,8 @@ function body<Row>(
 					),
 					children: Checkbox({
 						label: props.selectAllLabel ?? "Select all rows on this page",
-						checked: () => {
-							const keys = visible().map(props.rowKey);
-							return (
-								keys.length > 0 && keys.every((key) => selected().includes(key))
-							);
-						},
-						indeterminate: () => {
-							const keys = visible().map(props.rowKey);
-							const chosen = keys.filter((key) =>
-								selected().includes(key),
-							).length;
-							return chosen > 0 && chosen < keys.length;
-						},
+						checked: () => pageSelection() === "all",
+						indeterminate: () => pageSelection() === "some",
 						onCheckedChange: toggleAllVisible,
 					}),
 				}),
@@ -1161,8 +1161,7 @@ function body<Row>(
 
 	return html`<div data-slot="data-table" class="${cn("flex flex-col gap-4", props.class)}">
 		${toolbar}
-		<div class="overflow-hidden rounded-lg border">${Table({
-			id: tableId,
+		<div ref=${frameBox} class="overflow-hidden rounded-lg border">${Table({
 			class: "transition-opacity aria-busy:opacity-60",
 			containerClass: virtual
 				? cn("overflow-y-auto", props.scrollClass ?? "max-h-96")
@@ -1377,11 +1376,13 @@ function body<Row>(
 	 */
 	function renderRow(row: ReadSignal<Row>, index?: () => number): Child {
 		const key = props.rowKey(row());
+		// A memo, so that checking one row re-runs no binding of the others.
+		const checked = memo(() => selected().includes(key));
 		return TableRow({
 			"aria-rowindex":
 				index === undefined ? undefined : () => index() + levels() + 1,
 			"data-index": index,
-			selected: () => selected().includes(key),
+			selected: checked,
 			// Rebuilt when a column is hidden or shown, and only then.
 			children: () => [
 				props.selectable === true
@@ -1393,7 +1394,7 @@ function body<Row>(
 							children: Checkbox({
 								label: () =>
 									props.selectRowLabel?.(row()) ?? `Select row ${key}`,
-								checked: () => selected().includes(key),
+								checked,
 								onCheckedChange: () => toggleRow(key),
 							}),
 						})

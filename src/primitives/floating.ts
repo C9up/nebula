@@ -523,6 +523,9 @@ export function autoPosition(
 	update();
 
 	const onScrollOrResize = (): void => update();
+	// By hand, not `on`: they last until `stop`. A surface is positioned from
+	// inside the effect that opens it, and `on` would drop them when that effect
+	// runs again with the surface still open.
 	window.addEventListener("scroll", onScrollOrResize, true);
 	window.addEventListener("resize", onScrollOrResize);
 

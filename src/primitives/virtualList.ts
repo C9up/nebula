@@ -33,13 +33,23 @@
  *   `aria-activedescendant`, and scrolled into view (hence mounted) on every
  *   move.
  *
+ * NAMED DEVIATION - why this is not aurora's `each(..., { lazy })`, and does
+ * not reuse its `LazyLayout` or `firstWindow`. A lazy `each` hands out no
+ * window: nothing can ask it where an unbuilt row is, scroll to it, or name it
+ * for `aria-activedescendant`. It has no sticky rows, no horizontal or
+ * right-to-left axis, no table rows, and its server spacers carry a `style`
+ * attribute, which a strict Content-Security-Policy drops. `LazyLayout` counts
+ * its overscan in pixels and knows no gap or padding, and `firstWindow`
+ * assumes a 1000px screen: neither is the computation made here, where the
+ * overscan counts items and the caller says how tall the first viewport is.
+ *
  * The server has no viewport. `initialViewport` stands in for it, so the
  * server renders the first window and the client, built from the same
  * options, starts from the same window: hydration adopts it without a jump,
  * and the real viewport is read once {@link VirtualList.attach} runs.
  */
 
-import { effect, type ReadSignal, signal, untrack } from "@c9up/aurora";
+import { effect, on, type ReadSignal, signal, untrack } from "@c9up/aurora";
 
 export type VirtualOrientation = "vertical" | "horizontal";
 
@@ -853,6 +863,31 @@ export function virtualList(options: VirtualListOptions): VirtualList {
 		publish();
 	}
 
+	/**
+	 * What the listeners below hear: the scroll element once `attach()` found
+	 * it, nothing before. They are made here, with the list, so they belong to
+	 * the component that made it: `attach()` often runs inside an effect (a
+	 * surface opening), and a listener made there would end with that effect's
+	 * next run while `attached` stays true. aurora ends them with the
+	 * component, and `destroy()` sooner.
+	 */
+	const listenTo = signal<HTMLElement | Window | null>(null);
+	function onResize(): void {
+		readGeometry();
+		publish();
+	}
+	cleanups.push(on(() => listenTo(), "scroll", onScroll, { passive: true }));
+	cleanups.push(
+		on(
+			() => {
+				const target = listenTo();
+				return target !== null && isWindow(target) ? target : null;
+			},
+			"resize",
+			onResize,
+		),
+	);
+
 	function attach(): void {
 		if (attached || destroyed) return;
 		const target = scroller();
@@ -873,17 +908,8 @@ export function virtualList(options: VirtualListOptions): VirtualList {
 		// A gap given as an accessor is read from the laid-out container now.
 		if (typeof options.gap === "function") rebuild();
 
-		target.addEventListener("scroll", onScroll, { passive: true });
-		cleanups.push(() => target.removeEventListener("scroll", onScroll));
-
-		const onResize = (): void => {
-			readGeometry();
-			publish();
-		};
-		if (isWindow(target)) {
-			target.addEventListener("resize", onResize);
-			cleanups.push(() => target.removeEventListener("resize", onResize));
-		} else if (typeof ResizeObserver !== "undefined") {
+		listenTo(target);
+		if (!isWindow(target) && typeof ResizeObserver !== "undefined") {
 			const viewportObserver = new ResizeObserver(onResize);
 			viewportObserver.observe(target);
 			cleanups.push(() => viewportObserver.disconnect());
@@ -923,11 +949,49 @@ export function virtualList(options: VirtualListOptions): VirtualList {
 			for (const cleanup of cleanups.splice(0)) cleanup();
 			itemObserver?.disconnect();
 			observed.clear();
+			// aurora has no frame helper, and a frame is asked for from
+			// handlers, where nothing would cancel it: cancelled here.
 			if (frame !== undefined) cancelAnimationFrame(frame);
 			if (measureFrame !== undefined) cancelAnimationFrame(measureFrame);
 			unapplied.clear();
 			pending = null;
 		},
+	};
+}
+
+/** A row of a list given as data, as built for the window. */
+interface PlacedEntry {
+	readonly row: { readonly key: string };
+	readonly index: number;
+	readonly group: { readonly size: number; readonly margin: number };
+}
+
+/**
+ * The body of the memo that lists the rows in view: a row drawn as before
+ * keeps its entry, and a window that shows the same entries keeps its array.
+ * A new object for the same row would re-run every binding of that row.
+ */
+export function stableEntries<E extends PlacedEntry>(
+	build: () => readonly E[],
+): () => readonly E[] {
+	let shown: readonly E[] = [];
+	return () => {
+		const before = new Map(shown.map((entry) => [entry.row.key, entry]));
+		const next = build().map((entry) => {
+			const known = before.get(entry.row.key);
+			return known !== undefined &&
+				known.row === entry.row &&
+				known.index === entry.index &&
+				known.group.size === entry.group.size &&
+				known.group.margin === entry.group.margin
+				? known
+				: entry;
+		});
+		const same =
+			next.length === shown.length &&
+			next.every((entry, at) => entry === shown[at]);
+		if (!same) shown = next;
+		return shown;
 	};
 }
 
@@ -1117,9 +1181,11 @@ export function virtualActive(options: VirtualActiveOptions): VirtualActive {
 		});
 	});
 
-	const hasDocument =
-		options.container !== undefined && typeof document !== "undefined";
-	if (hasDocument) document.addEventListener("keydown", onKeyDown, true);
+	// Nothing on the server, and ended with the component that made it.
+	const stopKeys =
+		options.container === undefined
+			? undefined
+			: on("document", "keydown", onKeyDown, { capture: true });
 
 	let destroyed = false;
 	return {
@@ -1137,7 +1203,7 @@ export function virtualActive(options: VirtualActiveOptions): VirtualActive {
 			if (destroyed) return;
 			destroyed = true;
 			stopCount();
-			if (hasDocument) document.removeEventListener("keydown", onKeyDown, true);
+			stopKeys?.();
 		},
 	};
 }

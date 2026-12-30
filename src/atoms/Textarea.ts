@@ -8,9 +8,9 @@
  * measurement on every keystroke.
  */
 
-import { component, html } from "@c9up/aurora";
+import { component, html, onMount, ref, untrack } from "@c9up/aurora";
 import { cn } from "../lib/cn.js";
-import { accessor, type Reactive, read } from "../lib/props.js";
+import { accessor, type Reactive, read, readOr } from "../lib/props.js";
 
 export const textareaClasses =
 	"flex field-sizing-content min-h-16 w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-base transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30 dark:disabled:bg-input/80 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40";
@@ -64,11 +64,27 @@ export const Textarea = component<TextareaProps>((props) => {
 	const onInput = (event: Event) => props.onInput?.(inputValue(event), event);
 	const onChange = (event: Event) => props.onChange?.(inputValue(event), event);
 
+	const field = ref<HTMLTextAreaElement>();
+	// Hydration keeps what the person typed before the script ran; `onInput` and
+	// `onChange` are told of it here. A field made in the browser never differs.
+	onMount(() => {
+		const textarea = untrack(field);
+		if (textarea === null || textarea.value === textarea.defaultValue) return;
+		if (props.value !== undefined) {
+			// The browser keeps one kind of line break.
+			const value = untrack(() => readOr(props.value, ""));
+			if (textarea.value === value.replace(/\r\n?/g, "\n")) return;
+		}
+		textarea.dispatchEvent(new Event("input", { bubbles: true }));
+		textarea.dispatchEvent(new Event("change", { bubbles: true }));
+	});
+
 	// As Input: with no value the DOM owns the text, so there is no `.value`
 	// slot at all. One bound to "" would erase, on hydration, what the person
 	// typed before the script ran.
 	if (props.value === undefined)
 		return html`<textarea
+			ref=${field}
 			data-slot="${slot}"
 			id="${props.id}"
 			name="${props.name}"
@@ -91,6 +107,7 @@ export const Textarea = component<TextareaProps>((props) => {
 		></textarea>`;
 
 	return html`<textarea
+		ref=${field}
 		data-slot="${slot}"
 		id="${props.id}"
 		name="${props.name}"

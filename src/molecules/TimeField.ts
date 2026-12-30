@@ -32,6 +32,7 @@ import {
 	html,
 	onMount,
 	onUnmount,
+	ref,
 	signal,
 	type TemplateResult,
 	untrack,
@@ -260,13 +261,18 @@ const groupClasses =
 
 export const TimeField = component<TimeFieldProps>((props) => {
 	const id = props.id ?? uid("time-field");
-	const groupId = `${id}-group`;
 	const withSeconds = props.granularity === "second";
 	const cycle = props.hourCycle ?? localeHourCycle(props.locale);
 	const layout = timeLayout(props.locale, cycle, withSeconds);
 	const segmentTypes = layout.flatMap((part) =>
 		part.type === "literal" ? [] : [part.type],
 	);
+	/** The segments, in the order they are shown. */
+	const segmentElements: (HTMLInputElement | undefined)[] = [];
+	/** Set when the native input had the focus the first segment takes over. */
+	let takeFocus = false;
+	const groupElement = ref<HTMLDivElement>();
+	const nativeElement = ref<HTMLInputElement>();
 	const periods = dayPeriodNames(props.locale);
 	const labels: TimeFieldLabels = { ...DEFAULT_LABELS, ...props.labels };
 	const minuteStep =
@@ -327,14 +333,23 @@ export const TimeField = component<TimeFieldProps>((props) => {
 	}
 
 	function segmentInputs(): HTMLInputElement[] {
-		const group = document.getElementById(groupId);
-		if (group === null) return [];
-		const found: HTMLInputElement[] = [];
-		for (const node of group.querySelectorAll("input[data-segment]")) {
-			if (node instanceof HTMLInputElement) found.push(node);
-		}
-		return found;
+		return segmentElements.flatMap((element) => element ?? []);
 	}
+
+	/**
+	 * The `ref` of one segment. The focus is handed over from here: a segment
+	 * made while the page hydrates is bound after the call that showed it.
+	 */
+	const holdSegment = (index: number) => (element: HTMLInputElement) => {
+		segmentElements[index] = element;
+		if (index === 0 && takeFocus) {
+			takeFocus = false;
+			element.focus();
+		}
+		return () => {
+			segmentElements[index] = undefined;
+		};
+	};
 
 	/** Focus the segment `offset` away from `type`, if there is one. */
 	function focusSibling(type: SegmentType, offset: number): void {
@@ -398,6 +413,9 @@ export const TimeField = component<TimeFieldProps>((props) => {
 		return true;
 	}
 
+	// Written by hand rather than with key modifiers: one handler decides for
+	// every key, since what a key does depends on readonly and on the segment,
+	// and every printable key is taken.
 	function onKeyDown(type: SegmentType, event: KeyboardEvent): void {
 		if (untrack(() => disabled())) return;
 		const key = event.key;
@@ -483,28 +501,27 @@ export const TimeField = component<TimeFieldProps>((props) => {
 	// one last reported is the caller echoing it back, and leaves a half-typed
 	// time alone.
 	let stop: (() => void) | undefined;
-	let unlisten: (() => void) | undefined;
 
 	onMount(() => {
 		// What was typed into the native input before the script ran.
-		const native = document.getElementById(id);
+		const native = nativeElement();
 		const hadFocus = native !== null && native === document.activeElement;
-		if (
-			native instanceof HTMLInputElement &&
-			native.value !== native.defaultValue
-		) {
+		if (native !== null && native.value !== native.defaultValue) {
 			commit(toSegments(parseTime(native.value), cycle));
 		}
 
 		// A `<label for>` names the group and, clicked, focuses the first segment
 		// (it does that alone for an input, but says nothing of the group).
 		if (props.labelledBy === undefined) {
-			const label = document.querySelector(`label[for="${CSS.escape(id)}"]`);
-			if (label !== null && label.id !== "") labelledBy(label.id);
+			// The browser knows the labels of the native input: none to look for.
+			const label = [...(native?.labels ?? [])].find(
+				(found) => found.id !== "",
+			);
+			if (label !== undefined) labelledBy(label.id);
 		}
 
+		takeFocus = hadFocus;
 		mounted(true);
-		if (hadFocus) segmentInputs()[0]?.focus();
 
 		const controlled = props.value;
 		if (controlled !== undefined) {
@@ -516,22 +533,16 @@ export const TimeField = component<TimeFieldProps>((props) => {
 				segments(toSegments(time, cycle));
 			});
 		}
+	});
+	onUnmount(() => stop?.());
 
-		const group = (): HTMLElement | null => document.getElementById(groupId);
-		const onFocusOut = (event: FocusEvent): void => {
-			const next = event.relatedTarget;
-			if (next instanceof Node && group()?.contains(next) === true) return;
-			typed = "";
-			props.onBlur?.(event);
-		};
-		const root = group();
-		root?.addEventListener("focusout", onFocusOut);
-		unlisten = () => root?.removeEventListener("focusout", onFocusOut);
-	});
-	onUnmount(() => {
-		stop?.();
-		unlisten?.();
-	});
+	/** Leaving the whole field, not moving from one segment to the next. */
+	function onFocusOut(event: FocusEvent): void {
+		const next = event.relatedTarget;
+		if (next instanceof Node && groupElement()?.contains(next) === true) return;
+		typed = "";
+		props.onBlur?.(event);
+	}
 
 	function segment(type: SegmentType, index: number): TemplateResult {
 		const [low, high] = range(type);
@@ -542,6 +553,7 @@ export const TimeField = component<TimeFieldProps>((props) => {
 		return html`<input
 			type="text"
 			id="${index === 0 ? id : `${id}-${type}`}"
+			ref=${holdSegment(index)}
 			role="spinbutton"
 			data-slot="time-field-segment"
 			data-segment="${type}"
@@ -574,7 +586,8 @@ export const TimeField = component<TimeFieldProps>((props) => {
 	function scripted(): TemplateResult {
 		let index = 0;
 		return html`<div
-			id="${groupId}"
+			ref=${groupElement}
+			@focusout="${onFocusOut}"
 			role="group"
 			data-slot="time-field-group"
 			aria-labelledby="${labelledBy}"
@@ -606,6 +619,7 @@ export const TimeField = component<TimeFieldProps>((props) => {
 		return html`<input
 			type="time"
 			id="${id}"
+			ref=${nativeElement}
 			name="${props.name}"
 			data-slot="time-field-input"
 			value="${initialText}"

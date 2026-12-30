@@ -4,7 +4,13 @@
  * Not a `.test.ts`, so vitest does not try to run it as a suite.
  */
 
-import { render, type TemplateResult } from "@c9up/aurora";
+import {
+	countRerenders,
+	type RerenderKind,
+	render,
+	type TemplateResult,
+} from "@c9up/aurora";
+import { expect } from "vitest";
 
 export interface Mounted {
 	/** The element the template was rendered into. */
@@ -90,4 +96,43 @@ export function press(
 /** Let queued microtasks and a frame of timers run. */
 export function tick(): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** An exact count, or a ceiling where the exact one is not stable. */
+export type ExpectedCount = number | { readonly atMost: number };
+
+/**
+ * Run an interaction and check what it re-rendered, per kind.
+ *
+ * A kind left out must not re-run at all. Async interactions are awaited, so
+ * what they schedule before resolving is counted too.
+ */
+export async function expectRerenders(
+	interaction: () => void | Promise<void>,
+	expected: Partial<Record<RerenderKind, ExpectedCount>>,
+): Promise<void> {
+	const counter = countRerenders();
+	let actual: Record<RerenderKind, number>;
+	try {
+		await interaction();
+		actual = counter.counts();
+	} finally {
+		counter.stop();
+	}
+	const wanted: Record<RerenderKind, number> = {
+		effect: 0,
+		memo: 0,
+		slot: 0,
+		list: 0,
+		attribute: 0,
+		property: 0,
+		setup: 0,
+	};
+	let kind: keyof typeof wanted;
+	for (kind in wanted) {
+		const count = expected[kind] ?? 0;
+		if (typeof count === "number") wanted[kind] = count;
+		else wanted[kind] = Math.min(actual[kind], count.atMost);
+	}
+	expect(actual).toEqual(wanted);
 }

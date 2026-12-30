@@ -29,6 +29,13 @@
  * included, outruns the few-pixel divider without dropping it; `touch-action`
  * is off on the handle so the browser does not scroll instead.
  *
+ * The drag keeps its own pointer handlers and does not use aurora's `@pan`,
+ * which waits for 10 px of travel before it starts: a divider follows from the
+ * first pixel, so a small correction is possible, and shows as dragged from the
+ * press. The drag does not use a `MotionValue` either: it changes the panes'
+ * layout (`flex`), and a motion value only animates translate, scale, opacity
+ * and visibility.
+ *
  * The two-pane API of earlier releases still works: the group's `defaultSize`,
  * `minSize` and `maxSize` are the first pane's share (the second takes the
  * rest, within 10 to 90 percent unless told otherwise), and `onResize` reports
@@ -41,6 +48,8 @@ import {
 	html,
 	inject,
 	provide,
+	type Ref,
+	ref,
 	signal,
 	untrack,
 } from "@c9up/aurora";
@@ -195,6 +204,7 @@ export interface ResizableStorage {
 
 interface Entry {
 	elementId: string;
+	element: Ref<HTMLDivElement>;
 	props: ResizablePanelProps;
 	lastExpanded: number | undefined;
 }
@@ -216,6 +226,7 @@ interface ResizableApi {
 	registerPanel(
 		props: ResizablePanelProps,
 		elementId: string,
+		element: Ref<HTMLDivElement>,
 	): {
 		index: number;
 		api: ResizablePanelHandle;
@@ -274,6 +285,7 @@ export const ResizablePanelGroup = component<ResizablePanelGroupProps>(
 	(props) => {
 		const horizontal = (props.orientation ?? props.direction) !== "vertical";
 		const rootId = props.id ?? uid("resizable");
+		const rootEl = ref<HTMLDivElement>();
 		const entries: Entry[] = [];
 		const layout = signal<number[]>([]);
 		const count = signal(0);
@@ -424,10 +436,9 @@ export const ResizablePanelGroup = component<ResizablePanelGroupProps>(
 		}
 
 		function elementSize(entry: Entry | undefined): number {
-			const element =
-				typeof document === "undefined" || entry === undefined
-					? null
-					: document.getElementById(entry.elementId);
+			// Untracked: an app's effect that asks for a size follows the layout,
+			// not the element.
+			const element = untrack(() => entry?.element() ?? null);
 			if (element === null) return 0;
 			const rect = element.getBoundingClientRect();
 			return horizontal ? rect.width : rect.height;
@@ -686,10 +697,7 @@ export const ResizablePanelGroup = component<ResizablePanelGroupProps>(
 			horizontal,
 			disabled: () => props.disabled === true,
 			rtl() {
-				const root =
-					typeof document === "undefined"
-						? null
-						: document.getElementById(rootId);
+				const root = untrack(() => rootEl());
 				return (
 					horizontal &&
 					root !== null &&
@@ -708,9 +716,10 @@ export const ResizablePanelGroup = component<ResizablePanelGroupProps>(
 				);
 				return { min: lowest(index), max: Math.min(max, 100 - others) };
 			},
-			registerPanel(panelProps, elementId) {
+			registerPanel(panelProps, elementId, element) {
 				const entry: Entry = {
 					elementId,
+					element,
 					props: panelProps,
 					lastExpanded: undefined,
 				};
@@ -795,6 +804,7 @@ export const ResizablePanelGroup = component<ResizablePanelGroupProps>(
 		});
 
 		return html`<div
+			ref=${rootEl}
 			data-slot="resizable-panel-group"
 			id="${rootId}"
 			data-direction="${horizontal ? "horizontal" : "vertical"}"
@@ -858,10 +868,12 @@ export interface ResizablePanelProps {
 export const ResizablePanel = component<ResizablePanelProps>((props) => {
 	const group = inject(ResizableContext);
 	const elementId = props.id === undefined ? uid("resizable-panel") : props.id;
-	const { index, api } = group.registerPanel(props, elementId);
+	const element = ref<HTMLDivElement>();
+	const { index, api } = group.registerPanel(props, elementId, element);
 	props.panelRef?.(api);
 	const size = (): number | undefined => group.layout()[index];
 	return html`<div
+		ref=${element}
 		data-slot="resizable-panel"
 		id="${elementId}"
 		data-state="${() =>
@@ -907,6 +919,13 @@ export const ResizableHandle = component<ResizableHandleProps>((props) => {
 	const off = (): boolean => group.disabled() || props.disabled === true;
 	const value = (): number => group.layout()[index] ?? 0;
 
+	/** The drag under way: whose pointer, where it started, what it moves. */
+	let press:
+		| { pointerId: number; origin: number; session: DragSession }
+		| undefined;
+	const along = (event: PointerEvent): number =>
+		group.horizontal ? event.clientX : event.clientY;
+
 	function onPointerDown(event: PointerEvent): void {
 		const target = event.currentTarget;
 		if (!(target instanceof HTMLElement) || off()) return;
@@ -918,28 +937,32 @@ export const ResizableHandle = component<ResizableHandleProps>((props) => {
 		try {
 			target.setPointerCapture(event.pointerId);
 		} catch {
-			// A synthetic pointer has nothing to capture; the listeners still run.
+			// A synthetic pointer has nothing to capture; the handlers still run.
 		}
+		// A release that never arrived: that drag ends before this one.
+		press?.session.end();
+		press = { pointerId: event.pointerId, origin: along(event), session };
 		dragging(true);
-		const origin = group.horizontal ? event.clientX : event.clientY;
+	}
 
-		const onMove = (move: PointerEvent): void => {
-			session.move((group.horizontal ? move.clientX : move.clientY) - origin);
-		};
-		const onUp = (): void => {
-			if (target.hasPointerCapture?.(event.pointerId)) {
-				target.releasePointerCapture(event.pointerId);
-			}
-			target.removeEventListener("pointermove", onMove);
-			target.removeEventListener("pointerup", onUp);
-			target.removeEventListener("pointercancel", onUp);
-			dragging(false);
-			session.end();
-		};
+	function onPointerMove(event: PointerEvent): void {
+		if (press?.pointerId !== event.pointerId) return;
+		press.session.move(along(event) - press.origin);
+	}
 
-		target.addEventListener("pointermove", onMove);
-		target.addEventListener("pointerup", onUp);
-		target.addEventListener("pointercancel", onUp);
+	function onPointerUp(event: PointerEvent): void {
+		if (press?.pointerId !== event.pointerId) return;
+		const { session } = press;
+		press = undefined;
+		const target = event.currentTarget;
+		if (
+			target instanceof HTMLElement &&
+			target.hasPointerCapture?.(event.pointerId)
+		) {
+			target.releasePointerCapture(event.pointerId);
+		}
+		dragging(false);
+		session.end();
 	}
 
 	function onKeyDown(event: KeyboardEvent): void {
@@ -976,6 +999,9 @@ export const ResizableHandle = component<ResizableHandleProps>((props) => {
 				read(props.class),
 			)}"
 		@pointerdown="${onPointerDown}"
+		@pointermove="${onPointerMove}"
+		@pointerup="${onPointerUp}"
+		@pointercancel="${onPointerUp}"
 		@keydown="${onKeyDown}"
 		@dblclick="${onDoubleClick}"
 	>${
@@ -985,6 +1011,8 @@ export const ResizableHandle = component<ResizableHandleProps>((props) => {
 	}</div>`;
 });
 
+// The saved layout is read during setup, which also runs on the server: that is
+// what the `typeof` guard is for.
 function browserStorage(): ResizableStorage | undefined {
 	try {
 		return typeof localStorage === "undefined" ? undefined : localStorage;

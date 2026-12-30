@@ -11,6 +11,11 @@
  * Reading it works as in the vertical chart: the plot is one focusable group,
  * the arrow keys walk the categories and the live region reads each one, and a
  * hidden `<table>` holds the same numbers.
+ *
+ * The pointer is read from `pointermove` and `pointerdown`, not through
+ * aurora's `@pan`: a chart follows a hover and a tap with no distance to pass,
+ * and `@pan` would set `touch-action: none`, which stops the page scrolling
+ * under a finger laid on the chart.
  */
 
 import { component, html, signal, type TemplateResult } from "@c9up/aurora";
@@ -164,6 +169,8 @@ export const ChartHorizontalBars = component<ChartHorizontalProps>((props) => {
 		active(Math.min(count - 1, Math.max(0, Math.floor(at / band))));
 	}
 
+	// Four arrows, Home, End and Escape, which is only taken while a point is
+	// read: one dispatcher by hand rather than a binding per key.
 	function onKeyDown(event: KeyboardEvent): void {
 		if (count === 0) return;
 		const current = active();

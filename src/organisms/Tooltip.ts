@@ -43,14 +43,19 @@
 import {
 	component,
 	createContext,
+	debounce,
 	effect,
 	html,
 	inject,
+	on,
 	onMount,
 	onUnmount,
 	provide,
+	type Ref,
+	ref,
 	signal,
 	type TemplateResult,
+	untrack,
 } from "@c9up/aurora";
 import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
@@ -147,7 +152,7 @@ interface RegisteredContent {
 }
 
 interface TooltipApi {
-	readonly triggerId: string;
+	declareTrigger(wrapper: Ref<HTMLElement>): void;
 	readonly contentId: string;
 	/** An accessor, not a signal: controlled tooltips read the caller's prop. */
 	readonly open: () => boolean;
@@ -220,11 +225,11 @@ export interface TooltipProps {
  */
 export const Tooltip = component<TooltipProps>((props) => {
 	const group = inject(TooltipProviderContext);
-	const triggerId = uid("tooltip-trigger");
 	const contentId = uid("tooltip-content");
 	const internal = signal(props.defaultOpen ?? false);
 	let content: RegisteredContent | undefined;
-	let timer: ReturnType<typeof setTimeout> | undefined;
+	let trigger: Ref<HTMLElement> | undefined;
+	const arrow = ref<HTMLElement>();
 
 	/** Controlled when `open` reads as anything but `undefined`, on every read. */
 	function isOpen(): boolean {
@@ -260,45 +265,51 @@ export const Tooltip = component<TooltipProps>((props) => {
 		props.onOpenChange?.(next);
 	}
 
+	const openLater = debounce(
+		() => setOpen(true),
+		props.delayDuration ?? group.delayDuration,
+	);
+	const closeLater = debounce(() => setOpen(false), CLOSE_DELAY_MS);
+
 	function cancelPending(): void {
-		if (timer !== undefined) clearTimeout(timer);
-		timer = undefined;
+		openLater.cancel();
+		closeLater.cancel();
 	}
 
 	function requestOpen(immediate: boolean): void {
 		cancelPending();
-		const delay =
-			immediate || !group.isOpenDelayed()
-				? 0
-				: (props.delayDuration ?? group.delayDuration);
-		if (delay === 0) {
+		if (
+			immediate ||
+			!group.isOpenDelayed() ||
+			(props.delayDuration ?? group.delayDuration) === 0
+		) {
 			setOpen(true);
 			return;
 		}
-		timer = setTimeout(() => setOpen(true), delay);
+		openLater();
 	}
 
 	function requestClose(): void {
 		cancelPending();
-		timer = setTimeout(() => setOpen(false), CLOSE_DELAY_MS);
+		closeLater();
 	}
 
 	/** Set from a press on the trigger until the pointer is released. */
 	let pressed = false;
-	const release = (): void => {
-		pressed = false;
-	};
+	/** Lets go of the `pointerup` a press waits for, if it has not come. */
+	let stopRelease: (() => void) | undefined;
 
 	onUnmount(() => {
-		cancelPending();
+		stopRelease?.();
 		if (shown === self) shown = undefined;
 		// Unmounted while open: the group must not count it as open forever.
 		if (counted) group.onDrop();
-		document.removeEventListener("pointerup", release);
 	});
 
 	provide<TooltipApi>(TooltipContext, {
-		triggerId,
+		declareTrigger(wrapper) {
+			trigger = wrapper;
+		},
 		contentId,
 		open: isOpen,
 		requestOpen,
@@ -308,7 +319,15 @@ export const Tooltip = component<TooltipProps>((props) => {
 			cancelPending();
 			if (isOpen()) setOpen(false);
 			pressed = true;
-			document.addEventListener("pointerup", release, { once: true });
+			stopRelease?.();
+			stopRelease = on(
+				"document",
+				"pointerup",
+				() => {
+					pressed = false;
+				},
+				{ once: true },
+			);
 		},
 		dismiss() {
 			cancelPending();
@@ -333,7 +352,8 @@ export const Tooltip = component<TooltipProps>((props) => {
 				? registered.side
 				: `${registered.side}-${registered.align}`;
 		floatingSurface({
-			anchor: () => document.getElementById(triggerId),
+			// Untracked: the surface's effect follows `open` alone.
+			anchor: () => untrack(() => trigger?.() ?? null),
 			open: isOpen,
 			onClose: () => {
 				cancelPending();
@@ -342,12 +362,13 @@ export const Tooltip = component<TooltipProps>((props) => {
 			placement,
 			offset: registered.sideOffset,
 			arrowSize: ARROW_SIZE_PX,
-			arrow: (element) => element.querySelector('[data-slot="tooltip-arrow"]'),
+			arrow: () => untrack(() => arrow()),
 			// A tooltip is not a layer the pointer dismisses: it closes because
 			// the pointer left, which the trigger's own handlers already say.
 			outsidePointer: false,
 			content: () =>
 				renderContent(registered, contentId, {
+					arrow,
 					hoverable: !(
 						props.disableHoverableContent ?? group.disableHoverableContent
 					),
@@ -383,17 +404,19 @@ export interface TooltipTriggerProps {
  */
 export const TooltipTrigger = component<TooltipTriggerProps>((props) => {
 	const tooltip = inject(TooltipContext);
+	const trigger = ref<HTMLElement>();
+	tooltip.declareTrigger(trigger);
 	onMount(() =>
 		effect(() => {
 			const open = tooltip.open();
-			const wrapper = document.getElementById(tooltip.triggerId);
+			const wrapper = trigger();
 			if (wrapper === null) return;
 			describe(describedControl(wrapper), tooltip.contentId, open);
 		}),
 	);
 	return html`<span
+		ref=${trigger}
 		data-slot="tooltip-trigger"
-		id="${tooltip.triggerId}"
 		data-state="${() => (tooltip.open() ? "open" : "closed")}"
 		class="${() => cn("inline-flex", read(props.class))}"
 		@pointerenter="${() => tooltip.requestOpen(false)}"
@@ -405,7 +428,10 @@ export const TooltipTrigger = component<TooltipTriggerProps>((props) => {
 	>${slot(props.children)}</span>`;
 });
 
-/** The element focus lands on: the wrapper's focusable child, or the wrapper. */
+/**
+ * The element focus lands on: the wrapper's focusable child, or the wrapper.
+ * A search inside the wrapper held by `ref`: its content comes from the app.
+ */
 function describedControl(wrapper: HTMLElement): HTMLElement {
 	for (const child of wrapper.children) {
 		if (child instanceof HTMLElement && child.matches(FOCUSABLE_SELECTOR)) {
@@ -485,6 +511,7 @@ const ARROW_CLASSES = [
 ].join(" ");
 
 interface ContentHandlers {
+	readonly arrow: Ref<HTMLElement>;
 	readonly hoverable: boolean;
 	cancelPending(): void;
 	requestClose(): void;
@@ -512,6 +539,7 @@ function renderContent(
 		@pointerenter="${enter}"
 		@pointerleave="${leave}"
 	>${registered.render()}<span
+			ref=${handlers.arrow}
 			data-slot="tooltip-arrow"
 			class="${ARROW_CLASSES}"
 		></span></div>`;

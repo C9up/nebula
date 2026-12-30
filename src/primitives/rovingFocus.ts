@@ -125,6 +125,8 @@ export function rovingFocus(options: RovingFocusOptions): RovingFocus {
 		options.onFocusChange?.(target);
 	}
 
+	// Written by hand rather than with event modifiers: which arrows move, and
+	// which way, depends on the orientation and the reading direction.
 	function onKeyDown(event: KeyboardEvent): void {
 		const container = options.container();
 		if (container === null) return;
@@ -166,6 +168,9 @@ export function rovingFocus(options: RovingFocusOptions): RovingFocus {
 		}
 	}
 
+	// By hand, not `on`: the listener lasts until `destroy`. A menu builds its
+	// group from inside the effect that opens it, and `on` would drop it when
+	// that effect runs again with the menu still open.
 	document.addEventListener("keydown", onKeyDown, true);
 
 	let destroyed = false;

@@ -34,6 +34,8 @@ import {
 	html,
 	inject,
 	provide,
+	type Ref,
+	ref,
 	type TemplateResult,
 } from "@c9up/aurora";
 import { type ButtonVariants, buttonVariants } from "../atoms/Button.js";
@@ -58,15 +60,17 @@ interface RegisteredContent {
 }
 
 interface AlertDialogApi {
-	readonly triggerId: string;
-	readonly panelId: string;
 	readonly titleId: string;
 	readonly descriptionId: string;
-	readonly cancelId: string;
 	readonly open: () => boolean;
-	setOpen(next: boolean): void;
 	confirm(): void;
 	cancel(): void;
+	/** A trigger announcing its button: where the focus returns. */
+	declareTrigger(button: Ref<HTMLElement>): void;
+	/** Open from one of the triggers, which then gets the focus back. */
+	openFrom(button: Ref<HTMLElement>): void;
+	/** Bound to each Cancel button: the first one is where the focus lands. */
+	bindCancel(button: HTMLElement): () => void;
 	declareTitle(): void;
 	declareDescription(): void;
 	register(content: RegisteredContent): void;
@@ -84,11 +88,11 @@ export interface AlertDialogProps {
 }
 
 export const AlertDialog = component<AlertDialogProps>((props) => {
-	const triggerId = uid("alert-dialog-trigger");
-	const panelId = uid("alert-dialog-panel");
+	const panel = ref<HTMLElement>();
+	const cancels = new Set<HTMLElement>();
+	let trigger: Ref<HTMLElement> | undefined;
 	const titleId = uid("alert-dialog-title");
 	const descriptionId = uid("alert-dialog-description");
-	const cancelId = uid("alert-dialog-cancel");
 	let hasTitle = false;
 	let hasDescription = false;
 	let content: RegisteredContent | undefined;
@@ -110,15 +114,22 @@ export const AlertDialog = component<AlertDialogProps>((props) => {
 	}
 
 	provide<AlertDialogApi>(AlertDialogContext, {
-		triggerId,
-		panelId,
 		titleId,
 		descriptionId,
-		cancelId,
 		open: () => state.current(),
-		setOpen: (next) => state.set(next),
 		confirm,
 		cancel,
+		declareTrigger(button) {
+			trigger ??= button;
+		},
+		openFrom(button) {
+			trigger = button;
+			state.set(true);
+		},
+		bindCancel(button) {
+			cancels.add(button);
+			return () => cancels.delete(button);
+		},
 		declareTitle() {
 			hasTitle = true;
 		},
@@ -144,13 +155,13 @@ export const AlertDialog = component<AlertDialogProps>((props) => {
 			// Escape cancels rather than confirms: the keyboard spelling of the
 			// safe way out.
 			onClose: cancel,
-			panel: (root) => root.querySelector(`#${CSS.escape(panelId)}`),
-			initialFocus: (panel) => panel.querySelector(`#${CSS.escape(cancelId)}`),
-			returnFocus: () => document.getElementById(triggerId),
+			panel: () => panel(),
+			initialFocus: () => cancels.values().next().value ?? null,
+			returnFocus: () => trigger?.() ?? null,
 			dismissOnOutside: false,
 			content: () =>
 				renderSurface(registered, {
-					panelId,
+					panel,
 					titleId: hasTitle ? titleId : undefined,
 					descriptionId: hasDescription ? descriptionId : undefined,
 				}),
@@ -168,15 +179,17 @@ export interface AlertDialogTriggerProps {
 export const AlertDialogTrigger = component<AlertDialogTriggerProps>(
 	(props) => {
 		const dialog = inject(AlertDialogContext);
+		const button = ref<HTMLElement>();
+		dialog.declareTrigger(button);
 		return html`<button
 			type="button"
 			data-slot="alert-dialog-trigger"
-			id="${dialog.triggerId}"
+			ref=${button}
 			aria-haspopup="dialog"
 			aria-expanded="${() => (dialog.open() ? "true" : "false")}"
 			data-state="${() => (dialog.open() ? "open" : "closed")}"
 			class="${() => cn(read(props.class))}"
-			@click="${() => dialog.setOpen(true)}"
+			@click="${() => dialog.openFrom(button)}"
 		>${slot(props.children)}</button>`;
 	},
 );
@@ -332,7 +345,7 @@ export const AlertDialogCancel = component<AlertDialogButtonProps>((props) => {
 	return html`<button
 		type="button"
 		data-slot="alert-dialog-cancel"
-		id="${dialog.cancelId}"
+		ref=${dialog.bindCancel}
 		class="${() =>
 			cn(
 				buttonVariants({
@@ -346,7 +359,7 @@ export const AlertDialogCancel = component<AlertDialogButtonProps>((props) => {
 });
 
 interface SurfaceIds {
-	readonly panelId: string;
+	readonly panel: Ref<HTMLElement>;
 	readonly titleId: string | undefined;
 	readonly descriptionId: string | undefined;
 }
@@ -360,7 +373,7 @@ function renderSurface(
 		<div
 			data-slot="alert-dialog-content"
 			data-size="${registered.size}"
-			id="${ids.panelId}"
+			ref=${ids.panel}
 			role="alertdialog"
 			aria-modal="true"
 			aria-labelledby="${ids.titleId}"

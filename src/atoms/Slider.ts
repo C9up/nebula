@@ -26,9 +26,17 @@
  * `writing-mode: vertical-lr` and `direction: rtl`, so its minimum is at the
  * bottom, as Radix's vertical slider. The arrows keep their meaning: Up and
  * Right raise the value.
+ *
+ * Dragging is the native input's own, not aurora's `@pan`: a press jumps to the
+ * point at once, where `@pan` waits for 10 px of travel, and `@pan` would not
+ * bring the keyboard or the value announcements.
+ *
+ * A thumb moved before the page was hydrated is kept: the slider takes its
+ * value on mount and reports it, as if it had just been moved. A controlled
+ * slider follows its `value` unless the caller takes the reported one.
  */
 
-import { component, html } from "@c9up/aurora";
+import { component, html, onMount, ref } from "@c9up/aurora";
 import { cn } from "../lib/cn.js";
 import { accessor, type Reactive, read, readOr } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
@@ -97,6 +105,20 @@ function inputValue(event: Event): number {
 	return target instanceof HTMLInputElement ? Number(target.value) : 0;
 }
 
+/**
+ * Whether the input was moved away from what its markup says. The markup's
+ * value is compared as the input would hold it, snapped to the step.
+ */
+function movedByUser(input: HTMLInputElement): boolean {
+	const untouched = input.ownerDocument.createElement("input");
+	untouched.type = "range";
+	untouched.min = input.min;
+	untouched.max = input.max;
+	untouched.step = input.step;
+	untouched.value = input.defaultValue;
+	return input.value !== untouched.value;
+}
+
 export const Slider = component<SliderProps>((props) => {
 	const min = accessor(props.min, 0);
 	const max = accessor(props.max, 100);
@@ -120,14 +142,33 @@ export const Slider = component<SliderProps>((props) => {
 		return span > 0 ? ((current() - min()) / span) * 100 : 0;
 	};
 
-	function change(event: Event): void {
-		const next = inputValue(event);
+	const input = ref<HTMLInputElement>();
+
+	function accept(
+		next: number,
+		event: Event,
+		target: EventTarget | null,
+	): void {
 		state.set(next);
 		props.onValueChange?.(next, event);
 		// A controlled value the caller left put: the thumb goes back to it.
-		const target = event.target;
 		if (target instanceof HTMLInputElement) target.value = String(current());
 	}
+
+	function change(event: Event): void {
+		accept(inputValue(event), event, event.target);
+	}
+
+	// What was moved before the script ran had its events with nobody to hear
+	// them: they are reported now.
+	onMount(() => {
+		const element = input();
+		if (element === null || !movedByUser(element)) return;
+		const next = Number(element.value);
+		const event = new Event("change");
+		accept(next, event, element);
+		props.onValueCommit?.(next, event);
+	});
 
 	return html`<span
 		data-slot="slider"
@@ -162,6 +203,7 @@ export const Slider = component<SliderProps>((props) => {
 							? `translate(0 ${100 - percent()})`
 							: `translate(${percent() - 100} 0)`}"
 				/></svg></span><input
+			ref=${input}
 			type="range"
 			data-slot="slider-thumb"
 			id="${props.id}"

@@ -480,6 +480,7 @@ export function wireMenu(
 				focusSilently(trigger);
 			},
 		});
+		// A lookup inside the panel held here: its rows come from the app.
 		const firstItem = element.querySelector("[data-nebula-item]");
 		if (firstItem instanceof HTMLElement) focusSilently(firstItem);
 
@@ -497,6 +498,9 @@ export function wireMenu(
 		});
 	}
 
+	// One listener by hand rather than event modifiers: the panel may not come
+	// from a template of ours, and what each of the three keys does depends on
+	// what is open, with everything else going to the type-ahead.
 	function onKeyDown(event: KeyboardEvent): void {
 		const active = document.activeElement;
 		const inside = active instanceof Node && panel.contains(active);
@@ -608,6 +612,9 @@ export function wireMenu(
 		leaveItem();
 	}
 
+	// By hand, not `on`: they last until the returned teardown. The panel is
+	// wired from inside the effect that opens it, and `on` would drop them when
+	// that effect runs again, leaving an open menu deaf.
 	panel.addEventListener("keydown", onKeyDown);
 	panel.addEventListener("pointerover", onPointerOver);
 	panel.addEventListener("pointerout", onPointerOut);

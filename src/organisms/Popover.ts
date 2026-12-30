@@ -29,8 +29,12 @@ import {
 	createContext,
 	html,
 	inject,
+	onCleanup,
 	provide,
+	type Ref,
+	ref,
 	type TemplateResult,
+	untrack,
 } from "@c9up/aurora";
 import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
@@ -59,10 +63,12 @@ interface PopoverApi {
 	readonly triggerId: string;
 	readonly contentId: string;
 	readonly open: () => boolean;
-	toggle(): void;
+	/** Each trigger hands its ref over, so the surface can find it. */
+	declareTrigger(button: Ref<HTMLElement>): void;
+	toggleFrom(button: Ref<HTMLElement>): void;
 	setOpen(next: boolean): void;
 	/** An explicit anchor wins over the trigger — see `PopoverAnchor`. */
-	useAnchor(id: string): void;
+	useAnchor(anchor: Ref<HTMLElement>): void;
 	register(content: RegisteredContent): void;
 }
 
@@ -85,7 +91,9 @@ export interface PopoverProps {
 export const Popover = component<PopoverProps>((props) => {
 	const triggerId = uid("popover-trigger");
 	const contentId = uid("popover-content");
-	let anchorId = triggerId;
+	const triggers = new Set<Ref<HTMLElement>>();
+	let opener: Ref<HTMLElement> | undefined;
+	let customAnchor: Ref<HTMLElement> | undefined;
 	let content: RegisteredContent | undefined;
 
 	const state = controllable<boolean>({
@@ -94,14 +102,37 @@ export const Popover = component<PopoverProps>((props) => {
 		onChange: props.onOpenChange,
 	});
 
+	/**
+	 * The explicit anchor, else the trigger that opened, else the first one in
+	 * the page. Untracked: the surface's effect follows `open` alone.
+	 */
+	const anchor = (): HTMLElement | null =>
+		untrack(() => {
+			if (customAnchor !== undefined) return customAnchor();
+			const current = opener?.();
+			if (current) return current;
+			for (const trigger of triggers) {
+				const element = trigger();
+				if (element !== null) return element;
+			}
+			return null;
+		});
+
 	provide<PopoverApi>(PopoverContext, {
 		triggerId,
 		contentId,
 		open: () => state.current(),
-		toggle: () => state.set(!state.current()),
+		declareTrigger(button) {
+			triggers.add(button);
+			onCleanup(() => triggers.delete(button));
+		},
+		toggleFrom(button) {
+			opener = button;
+			state.set(!state.current());
+		},
 		setOpen: (next) => state.set(next),
-		useAnchor(id) {
-			anchorId = id;
+		useAnchor(element) {
+			customAnchor = element;
 		},
 		register(registered) {
 			content = registered;
@@ -119,7 +150,7 @@ export const Popover = component<PopoverProps>((props) => {
 				? registered.side
 				: `${registered.side}-${registered.align}`;
 		floatingSurface({
-			anchor: () => document.getElementById(anchorId),
+			anchor,
 			open: () => state.current(),
 			onClose: () => state.set(false),
 			placement,
@@ -141,7 +172,10 @@ export interface PopoverTriggerProps {
 
 export const PopoverTrigger = component<PopoverTriggerProps>((props) => {
 	const popover = inject(PopoverContext);
+	const button = ref<HTMLElement>();
+	popover.declareTrigger(button);
 	return html`<button
+		ref=${button}
 		type="button"
 		data-slot="popover-trigger"
 		id="${popover.triggerId}"
@@ -150,7 +184,7 @@ export const PopoverTrigger = component<PopoverTriggerProps>((props) => {
 		aria-controls="${() => (popover.open() ? popover.contentId : undefined)}"
 		data-state="${() => (popover.open() ? "open" : "closed")}"
 		class="${() => cn(read(props.class))}"
-		@click="${() => popover.toggle()}"
+		@click="${() => popover.toggleFrom(button)}"
 	>${slot(props.children)}</button>`;
 });
 
@@ -168,11 +202,11 @@ export interface PopoverAnchorProps {
  */
 export const PopoverAnchor = component<PopoverAnchorProps>((props) => {
 	const popover = inject(PopoverContext);
-	const anchorId = uid("popover-anchor");
-	popover.useAnchor(anchorId);
+	const anchor = ref<HTMLElement>();
+	popover.useAnchor(anchor);
 	return html`<span
 		data-slot="popover-anchor"
-		id="${anchorId}"
+		ref=${anchor}
 		class="${() => cn(read(props.class))}"
 	>${slot(props.children)}</span>`;
 });

@@ -32,6 +32,7 @@ import {
 	onMount,
 	onUnmount,
 	provide,
+	ref,
 	signal,
 } from "@c9up/aurora";
 import type { Parts, Slot } from "../lib/children.js";
@@ -133,7 +134,7 @@ export const CollapsibleContent = component<CollapsibleContentProps>(
 		const collapsible = inject(CollapsibleContext);
 		// Leads `hidden`: still true while the exit animation plays.
 		const shown = signal(collapsible.open());
-		let panel: HTMLElement | null = null;
+		const panel = ref<HTMLDivElement>();
 		let cancelExit: (() => void) | undefined;
 		let queued = false;
 		let frame: number | undefined;
@@ -175,23 +176,23 @@ export const CollapsibleContent = component<CollapsibleContentProps>(
 		 */
 		function settle(): void {
 			queued = false;
-			if (panel === null) return;
+			const element = panel();
+			if (element === null) return;
 			if (collapsible.open()) {
-				measure(panel);
+				measure(element);
 				return;
 			}
 			if (!shown() || cancelExit !== undefined) return;
-			measure(panel);
-			cancelExit = onExitFinished(panel, () => {
+			measure(element);
+			cancelExit = onExitFinished(element, () => {
 				cancelExit = undefined;
 				shown(false);
 			});
 		}
 
 		onMount(() => {
-			panel = document.getElementById(collapsible.contentId);
-			if (panel === null) return;
-			const element = panel;
+			const element = panel();
+			if (element === null) return;
 			if (collapsible.open()) measure(element);
 			frame = requestAnimationFrame(() => {
 				mountAnimationPrevented = false;
@@ -218,12 +219,12 @@ export const CollapsibleContent = component<CollapsibleContentProps>(
 			stop?.();
 			cancelExit?.();
 			if (frame !== undefined) cancelAnimationFrame(frame);
-			panel = null;
 		});
 
 		return html`<div
 			data-slot="${props.dataSlot ?? "collapsible-content"}"
 			id="${collapsible.contentId}"
+			ref=${panel}
 			data-state="${() => (collapsible.open() ? "open" : "closed")}"
 			data-disabled="${() => (collapsible.disabled() ? "" : undefined)}"
 			?hidden="${() => !shown()}"

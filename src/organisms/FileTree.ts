@@ -80,7 +80,10 @@ export interface FileTreeProps {
 
 const ROW = "[role=treeitem]";
 
-/** The rows a reader can see: none of their folders is closed. */
+/**
+ * The rows a reader can see: none of their folders is closed. A search inside
+ * the tree's own element, whose rows are the app's to build.
+ */
 function shownRows(tree: HTMLElement): HTMLElement[] {
 	return [...tree.querySelectorAll<HTMLElement>(ROW)].filter(
 		(row) =>
@@ -91,7 +94,6 @@ function shownRows(tree: HTMLElement): HTMLElement[] {
 }
 
 export const FileTree = component<FileTreeProps>((props) => {
-	const id = uid("file-tree");
 	const expanded = controllable<ReadonlySet<string>>({
 		value: props.expanded,
 		initial: props.defaultExpanded ?? new Set(),
@@ -128,9 +130,10 @@ export const FileTree = component<FileTreeProps>((props) => {
 	provide<number>(LevelContext, 1);
 
 	function onKeyDown(event: KeyboardEvent): void {
-		const tree = document.getElementById(id);
+		const tree = event.currentTarget;
 		const target = event.target;
-		if (tree === null || !(target instanceof HTMLElement)) return;
+		if (!(tree instanceof HTMLElement) || !(target instanceof HTMLElement))
+			return;
 		const row = target.closest<HTMLElement>(ROW);
 		if (row === null || row !== target) return;
 		const rows = shownRows(tree);
@@ -173,7 +176,6 @@ export const FileTree = component<FileTreeProps>((props) => {
 
 	return html`<div
 		data-slot="file-tree"
-		id="${id}"
 		role="tree"
 		aria-label="${props.label ?? "Files"}"
 		class="${() => cn("flex w-full flex-col text-sm", read(props.class))}"
@@ -314,8 +316,10 @@ export const FileTreeIcon = component<{
 export const FileTreeName = styledSpan("file-tree-name", "truncate");
 
 /**
- * Buttons at the end of a row. A click or a key in them stays theirs: it does
- * not pick the file or toggle the folder.
+ * Buttons at the end of a row. A click in them stays theirs: it does not pick
+ * the file or toggle the folder. A key needs no stopping: the tree only acts on
+ * a key pressed on the row itself, and a page shortcut such as Ctrl+K must
+ * still reach the document from here.
  */
 export const FileTreeActions = component<{
 	children?: Slot;
@@ -327,6 +331,5 @@ export const FileTreeActions = component<{
 			role="group"
 			class="${() => cn("ml-auto flex items-center gap-1", read(props.class))}"
 			@click="${(event: Event) => event.stopPropagation()}"
-			@keydown="${(event: Event) => event.stopPropagation()}"
 		>${slot(props.children)}</div>`,
 );

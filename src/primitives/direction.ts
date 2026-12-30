@@ -49,7 +49,8 @@ export function isRightToLeft(element: Element | null | undefined): boolean {
  * `+1` for the next item, `-1` for the previous. ArrowRight is `+1` in a
  * left-to-right widget and `-1` in a right-to-left one — that mirroring is the
  * entire reason this exists, and getting it wrong makes every menu, tab list
- * and toolbar navigate backwards for half the world's readers.
+ * and toolbar navigate backwards for half the world's readers. It is also why
+ * callers compare these two keys by hand instead of using `.left`/`.right`.
  */
 export function forward(
 	key: "ArrowLeft" | "ArrowRight",

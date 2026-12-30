@@ -19,7 +19,16 @@
  * read the same.
  */
 
-import { component, createContext, html, inject, provide } from "@c9up/aurora";
+import {
+	component,
+	createContext,
+	html,
+	inject,
+	onMount,
+	provide,
+	ref,
+	untrack,
+} from "@c9up/aurora";
 import type { Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
@@ -96,8 +105,20 @@ export const RadioGroupItem = component<RadioGroupItemProps>((props) => {
 	const descriptionId =
 		props.description === undefined ? undefined : uid("radio-description");
 
+	const field = ref<HTMLInputElement>();
+	// A choice made before the script ran is kept by hydration: the group takes
+	// it here. Only the radio that is checked without being selected speaks.
+	onMount(() => {
+		const input = untrack(field);
+		if (input?.checked && untrack(group.selected) !== props.value) {
+			input.dispatchEvent(new Event("change", { bubbles: true }));
+		}
+	});
+
 	// Centred on its label, as shadcn's demo rows; a description below pins the
 	// radio to the first line instead.
+	// `?checked` is what the server writes and a form reset goes back to; without
+	// it hydration could not tell a choice already made from an untouched radio.
 	return html`<div class="${
 		props.description === undefined
 			? "flex items-center gap-3"
@@ -105,6 +126,7 @@ export const RadioGroupItem = component<RadioGroupItemProps>((props) => {
 	}"><span
 			class="relative flex size-4 shrink-0 items-center justify-center"
 		><input
+				ref=${field}
 				type="radio"
 				data-slot="radio-group-item"
 				id="${id}"
@@ -114,6 +136,7 @@ export const RadioGroupItem = component<RadioGroupItemProps>((props) => {
 				data-state="${() => (group.selected() === props.value ? "checked" : "unchecked")}"
 				?disabled="${() => props.disabled === true || group.disabled()}"
 				.checked="${() => group.selected() === props.value}"
+				?checked="${untrack(() => group.selected() === props.value)}"
 				class="${() => cn(radioClasses, read(props.class))}"
 				@change="${() => group.choose(props.value)}"
 			/><span

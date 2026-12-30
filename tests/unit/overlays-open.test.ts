@@ -1000,15 +1000,10 @@ describe("Popover parts", () => {
 		const anchor = one("[data-slot='popover-anchor']");
 		expect(anchor).not.toBeNull();
 
-		const positioned: Element[] = [];
-		const original = document.getElementById.bind(document);
-		vi.spyOn(document, "getElementById").mockImplementation((id) => {
-			const found = original(id);
-			if (found !== null) positioned.push(found);
-			return found;
-		});
+		// Positioning measures what it is anchored to.
+		const measured = vi.spyOn(Element.prototype, "getBoundingClientRect");
 		clickTrigger("popover-trigger");
-		expect(positioned).toContain(anchor);
+		expect(measured.mock.contexts).toContain(anchor);
 		vi.restoreAllMocks();
 		view.dispose();
 	});

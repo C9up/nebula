@@ -173,6 +173,25 @@ items.push(...kept);
 
 items.sort((left, right) => left.name.localeCompare(right.name));
 
+/** The peer ranges a copied component needs, read from `package.json`. */
+function peerRanges(): Record<string, string> {
+	const manifest: unknown = JSON.parse(
+		readFileSync(join(root, "package.json"), "utf8"),
+	);
+	const peers =
+		typeof manifest === "object" && manifest !== null
+			? Reflect.get(manifest, "peerDependencies")
+			: undefined;
+	const aurora =
+		typeof peers === "object" && peers !== null
+			? Reflect.get(peers, "@c9up/aurora")
+			: undefined;
+	if (typeof aurora !== "string") {
+		throw new Error("package.json declares no @c9up/aurora peer range");
+	}
+	return { "@c9up/aurora": aurora };
+}
+
 const registry = {
 	$schema: "https://reamjs.com/schemas/nebula-registry.json",
 	name: "@c9up/nebula",
@@ -182,6 +201,11 @@ const registry = {
 	 * file so a third-party consumer of this registry knows the same.
 	 */
 	layout: "mirror",
+	/**
+	 * What a copied component imports and the app installs itself. Taken from
+	 * this package's own peer ranges, so raising one here raises it for copies.
+	 */
+	peerDependencies: peerRanges(),
 	items,
 };
 

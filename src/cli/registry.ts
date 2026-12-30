@@ -28,6 +28,8 @@ export interface RegistryItem {
 
 export interface Registry {
 	name: string;
+	/** The packages a copied component imports, with the range it needs. */
+	peerDependencies?: Readonly<Record<string, string>>;
 	items: readonly RegistryItem[];
 }
 

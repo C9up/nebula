@@ -19,7 +19,7 @@
  * was never in the tab order to begin with.
  */
 
-import { component, html, onMount, onUnmount, uid } from "@c9up/aurora";
+import { component, html, onMount, onUnmount, ref } from "@c9up/aurora";
 import { Button, type ButtonProps } from "../atoms/Button.js";
 import { Separator } from "../atoms/Separator.js";
 import { type Slot, slot } from "../lib/children.js";
@@ -41,12 +41,12 @@ export interface ToolbarProps {
 
 export const Toolbar = component<ToolbarProps>((props) => {
 	const orientation = props.orientation ?? "horizontal";
-	const barId = uid("toolbar");
+	const bar = ref<HTMLDivElement>();
 	let group: RovingFocus | undefined;
 
 	onMount(() => {
 		group = rovingFocus({
-			container: () => document.getElementById(barId),
+			container: bar,
 			itemSelector: FOCUSABLE_SELECTOR,
 			orientation,
 			loop: props.loop !== false,
@@ -59,7 +59,7 @@ export const Toolbar = component<ToolbarProps>((props) => {
 
 	return html`<div
 		data-slot="toolbar"
-		id="${barId}"
+		ref=${bar}
 		role="toolbar"
 		aria-orientation="${orientation}"
 		aria-label="${() => read(props.label) ?? ""}"

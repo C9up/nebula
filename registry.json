@@ -3,6 +3,9 @@
   "name": "@c9up/nebula",
   "homepage": "https://github.com/C9up/nebula",
   "layout": "mirror",
+  "peerDependencies": {
+    "@c9up/aurora": "^0.1.49"
+  },
   "items": [
     {
       "name": "accessible-icon",
@@ -310,7 +313,6 @@
         "lib/children.ts",
         "lib/cn.ts",
         "lib/icons.ts",
-        "lib/id.ts",
         "lib/props.ts",
         "organisms/Carousel.ts"
       ],
@@ -517,6 +519,7 @@
         "primitives/focusable.ts",
         "primitives/portal.ts",
         "primitives/presence.ts",
+        "primitives/selector.ts",
         "primitives/virtualList.ts"
       ],
       "dependencies": [
@@ -537,6 +540,7 @@
         "lib/id.ts",
         "lib/props.ts",
         "organisms/Command.ts",
+        "primitives/selector.ts",
         "primitives/virtualList.ts"
       ],
       "dependencies": [
@@ -694,7 +698,6 @@
         "lib/cn.ts",
         "lib/column.ts",
         "lib/icons.ts",
-        "lib/id.ts",
         "lib/props.ts",
         "organisms/DataTable.ts",
         "primitives/virtualList.ts"
@@ -825,7 +828,6 @@
         "lib/cn.ts",
         "lib/diff.ts",
         "lib/icons.ts",
-        "lib/id.ts",
         "lib/props.ts",
         "organisms/DiffView.ts",
         "primitives/virtualList.ts"
@@ -1146,7 +1148,6 @@
         "lib/children.ts",
         "lib/cn.ts",
         "lib/icons.ts",
-        "lib/id.ts",
         "lib/props.ts",
         "molecules/InputOTP.ts"
       ],
@@ -1200,7 +1201,6 @@
         "lib/children.ts",
         "lib/cn.ts",
         "lib/icons.ts",
-        "lib/id.ts",
         "lib/props.ts",
         "organisms/LogView.ts",
         "primitives/controllable.ts",
@@ -1369,7 +1369,6 @@
         "lib/children.ts",
         "lib/cn.ts",
         "lib/icons.ts",
-        "lib/id.ts",
         "lib/props.ts",
         "organisms/MessageScroller.ts",
         "primitives/virtualList.ts"
@@ -1785,7 +1784,6 @@
         "atoms/ScrollArea.ts",
         "lib/children.ts",
         "lib/cn.ts",
-        "lib/id.ts",
         "lib/props.ts"
       ],
       "dependencies": []
@@ -1819,7 +1817,17 @@
         "primitives/focusable.ts",
         "primitives/portal.ts",
         "primitives/presence.ts",
+        "primitives/selector.ts",
         "primitives/virtualList.ts"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "selector",
+      "title": "selector",
+      "layer": "primitives",
+      "files": [
+        "primitives/selector.ts"
       ],
       "dependencies": []
     },
@@ -2117,7 +2125,6 @@
         "lib/children.ts",
         "lib/cn.ts",
         "lib/icons.ts",
-        "lib/id.ts",
         "lib/props.ts",
         "organisms/Terminal.ts"
       ],

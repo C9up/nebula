@@ -45,15 +45,19 @@
 import {
 	component,
 	createContext,
+	debounce,
 	each,
 	effect,
 	html,
 	inject,
 	memo,
+	onCleanup,
 	onMount,
 	onUnmount,
 	provide,
 	type ReadSignal,
+	type Ref,
+	ref,
 	signal,
 	type TemplateResult,
 	untrack,
@@ -62,7 +66,6 @@ import { type ButtonVariants, buttonVariants } from "../atoms/Button.js";
 import { type Parts, type Slot, slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { ArrowDownIcon } from "../lib/icons.js";
-import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import {
 	type VirtualLayout,
@@ -172,10 +175,10 @@ type Target = HTMLElement | VirtualTarget;
 const isVirtual = (target: Target): target is VirtualTarget => "kind" in target;
 
 interface MessageScrollerApi extends MessageScrollerCommands {
-	readonly rootId: string;
-	readonly viewportId: string;
-	readonly contentId: string;
-	readonly spacerId: string;
+	/** Bound by the parts: what the provider scrolls, lays out and pads. */
+	readonly viewportRef: Ref<HTMLElement>;
+	readonly contentRef: Ref<HTMLElement>;
+	readonly spacerRef: Ref<HTMLElement>;
 	readonly pending: ReadSignal<boolean>;
 	readonly scrollable: ReadSignal<MessageScrollerScrollable>;
 	readonly autoscrolling: ReadSignal<boolean>;
@@ -205,7 +208,6 @@ interface MessageScrollerApi extends MessageScrollerCommands {
 	readonly virtualized: ReadSignal<boolean>;
 	/** A source's messages changed; call once the DOM holds them. */
 	handleSourceChange(source: MessageSource, change: SourceChange): void;
-	dispose(): void;
 }
 
 const MessageScrollerContext = createContext<MessageScrollerApi | undefined>(
@@ -314,11 +316,11 @@ export const MessageScrollerProvider = component<MessageScrollerProviderProps>(
 	(props) => {
 		const api = createMessageScroller(props);
 		provide<MessageScrollerApi | undefined>(MessageScrollerContext, api);
-		onUnmount(() => api.dispose());
 		return html`${props.children?.()}`;
 	},
 );
 
+/** Called in a component's setup: what it starts ends with that component. */
 function createMessageScroller(
 	options: Omit<MessageScrollerProviderProps, "children">,
 ): MessageScrollerApi {
@@ -328,10 +330,9 @@ function createMessageScroller(
 	const peek = options.scrollPreviousItemPeek ?? PREVIOUS_ITEM_PEEK;
 	const margin = options.scrollMargin ?? SCROLL_MARGIN;
 
-	const rootId = uid("message-scroller");
-	const viewportId = uid("message-scroller-viewport");
-	const contentId = uid("message-scroller-content");
-	const spacerId = uid("message-scroller-spacer");
+	const viewportRef = ref<HTMLElement>();
+	const contentRef = ref<HTMLElement>();
+	const spacerRef = ref<HTMLElement>();
 
 	// Hidden only once the script is there to show it again: false on the
 	// server and in the HTML it renders, set by `attach()` on mount.
@@ -358,7 +359,6 @@ function createMessageScroller(
 		messageId: string;
 		options: MessageScrollerScrollOptions | undefined;
 	} | null = null;
-	let autoscrollTimer: ReturnType<typeof setTimeout> | null = null;
 	let stateFrame: number | null = null;
 	let visibilityFrame: number | null = null;
 	let pendingFrame: number | null = null;
@@ -398,10 +398,10 @@ function createMessageScroller(
 	let settleFrames = 0;
 	let settleFrame: number | null = null;
 
-	const byId = (id: string): HTMLElement | null => document.getElementById(id);
-	const viewport = (): HTMLElement | null => byId(viewportId);
-	const content = (): HTMLElement | null => byId(contentId);
-	const spacer = (): HTMLElement | null => byId(spacerId);
+	// Untracked: an effect that measures must not run again because of them.
+	const viewport = (): HTMLElement | null => untrack(viewportRef);
+	const content = (): HTMLElement | null => untrack(contentRef);
+	const spacer = (): HTMLElement | null => untrack(spacerRef);
 
 	function virtualTotal(): number {
 		let total = 0;
@@ -651,22 +651,19 @@ function createMessageScroller(
 		});
 	}
 
+	/** Restarted by each scroll the script writes; ends with the provider. */
+	const endAutoscroll = debounce(() => {
+		autoscrolling(false);
+		commitScrollState();
+	}, AUTOSCROLL_MS);
+
 	function setAutoscrolling(on: boolean): void {
-		if (autoscrollTimer !== null) {
-			clearTimeout(autoscrollTimer);
-			autoscrollTimer = null;
-		}
+		endAutoscroll.cancel();
 		if (autoscrolling() !== on) {
 			autoscrolling(on);
 			commitScrollState();
 		}
-		if (on) {
-			autoscrollTimer = setTimeout(() => {
-				autoscrollTimer = null;
-				autoscrolling(false);
-				commitScrollState();
-			}, AUTOSCROLL_MS);
-		}
+		if (on) endAutoscroll();
 	}
 
 	/**
@@ -1200,11 +1197,26 @@ function createMessageScroller(
 		visibility(NOTHING_VISIBLE);
 	}
 
+	// aurora has no frame or observer helper: what is asked for from handlers,
+	// where nothing would cancel it, is cancelled with the component here.
+	onCleanup(() => {
+		settling = null;
+		for (const frame of [
+			stateFrame,
+			visibilityFrame,
+			pendingFrame,
+			settleFrame,
+		]) {
+			if (frame !== null) cancelAnimationFrame(frame);
+		}
+		visibilityObserver?.disconnect();
+		resizes?.disconnect();
+	});
+
 	return {
-		rootId,
-		viewportId,
-		contentId,
-		spacerId,
+		viewportRef,
+		contentRef,
+		spacerRef,
 		pending,
 		scrollable,
 		autoscrolling,
@@ -1258,20 +1270,6 @@ function createMessageScroller(
 		},
 		observeVisibility,
 		unobserveVisibility,
-		dispose() {
-			settling = null;
-			for (const frame of [
-				stateFrame,
-				visibilityFrame,
-				pendingFrame,
-				settleFrame,
-			]) {
-				if (frame !== null) cancelAnimationFrame(frame);
-			}
-			if (autoscrollTimer !== null) clearTimeout(autoscrollTimer);
-			visibilityObserver?.disconnect();
-			resizes?.disconnect();
-		},
 		measureSpacerGap() {
 			// The spacer's negative margin cancels the content's gap above it.
 			spacerGap = gapOf(spacer()?.parentElement ?? null);
@@ -1327,7 +1325,6 @@ export const MessageScroller = component<MessageScrollerProps>((props) => {
 	const api = outer ?? createMessageScroller({ autoScroll: true });
 	if (outer === undefined) {
 		provide<MessageScrollerApi | undefined>(MessageScrollerContext, api);
-		onUnmount(() => api.dispose());
 	}
 	const children =
 		outer === undefined
@@ -1338,7 +1335,6 @@ export const MessageScroller = component<MessageScrollerProps>((props) => {
 			: slot(props.children);
 	return html`<div
 		data-slot="message-scroller"
-		id="${api.rootId}"
 		data-pending-scroll="${() => (api.pending() ? "" : undefined)}"
 		data-scrollable="${() => edgesAttribute(api.scrollable())}"
 		data-autoscrolling="${() => (api.autoscrolling() ? "" : undefined)}"
@@ -1372,25 +1368,24 @@ export const MessageScrollerViewport = component<MessageScrollerViewportProps>(
 	(props) => {
 		const api = useContext("MessageScrollerViewport");
 		api.setPreserveScrollOnPrepend(props.preserveScrollOnPrepend !== false);
-		let observer: ResizeObserver | undefined;
-		let frame = 0;
 		onMount(() => {
 			api.attach();
-			const element = document.getElementById(api.viewportId);
+			const element = untrack(api.viewportRef);
 			if (element === null || typeof ResizeObserver !== "function") return;
-			observer = new ResizeObserver(() => {
+			let frame = 0;
+			const observer = new ResizeObserver(() => {
 				cancelAnimationFrame(frame);
 				frame = requestAnimationFrame(() => api.handleResize());
 			});
 			observer.observe(element);
-		});
-		onUnmount(() => {
-			cancelAnimationFrame(frame);
-			observer?.disconnect();
+			onCleanup(() => {
+				cancelAnimationFrame(frame);
+				observer.disconnect();
+			});
 		});
 		return html`<div
 			data-slot="message-scroller-viewport"
-			id="${api.viewportId}"
+			ref=${api.viewportRef}
 			role="${props.role ?? "region"}"
 			aria-label="${props.label ?? "Messages"}"
 			tabindex="0"
@@ -1427,40 +1422,38 @@ export interface MessageScrollerContentProps {
 export const MessageScrollerContent = component<MessageScrollerContentProps>(
 	(props) => {
 		const api = useContext("MessageScrollerContent");
-		let mutations: MutationObserver | undefined;
-		let resizes: ResizeObserver | undefined;
-		let frame = 0;
 		onMount(() => {
-			const element = document.getElementById(api.contentId);
+			const element = untrack(api.contentRef);
 			if (element === null) return;
 			api.measureSpacerGap();
 			api.handleContentChange();
 			if (typeof MutationObserver === "function") {
-				mutations = new MutationObserver(() => api.handleContentChange());
+				const mutations = new MutationObserver(() => api.handleContentChange());
 				mutations.observe(element, { childList: true });
+				onCleanup(() => mutations.disconnect());
 			}
 			if (typeof ResizeObserver === "function") {
-				resizes = new ResizeObserver(() => {
+				let frame = 0;
+				const resizes = new ResizeObserver(() => {
 					cancelAnimationFrame(frame);
 					frame = requestAnimationFrame(() => api.handleResize());
 				});
 				resizes.observe(element);
+				onCleanup(() => {
+					cancelAnimationFrame(frame);
+					resizes.disconnect();
+				});
 			}
-		});
-		onUnmount(() => {
-			cancelAnimationFrame(frame);
-			mutations?.disconnect();
-			resizes?.disconnect();
 		});
 		return html`<div
 			data-slot="message-scroller-content"
-			id="${api.contentId}"
+			ref=${api.contentRef}
 			role="${props.role ?? "log"}"
 			aria-relevant="additions"
 			aria-busy="${() => (read(props.busy) === true ? "true" : undefined)}"
 			class="${() => cn("flex h-max min-h-full flex-col gap-6", read(props.class))}"
 		>${slot(props.children)}<div
-				id="${api.spacerId}"
+				ref=${api.spacerRef}
 				aria-hidden="true"
 				data-message-scroller-spacer=""
 				hidden
@@ -1489,19 +1482,19 @@ export const MessageScrollerItem = component<MessageScrollerItemProps>(
 	(props) => {
 		// Optional: an item built outside a provider's setup still renders.
 		const api = inject(MessageScrollerContext);
-		const id = uid("message-scroller-item");
 		const messageId = props.messageId;
-		let element: HTMLElement | null = null;
+		const item = ref<HTMLElement>();
 		if (api !== undefined && messageId !== undefined) {
 			onMount(() => {
-				element = document.getElementById(id);
+				// Kept: the ref may be empty by the time the item unmounts.
+				const element = item();
 				api.registerMessage(messageId, element, null);
+				onCleanup(() => api.registerMessage(messageId, null, element));
 			});
-			onUnmount(() => api.registerMessage(messageId, null, element));
 		}
 		return html`<div
 			data-slot="message-scroller-item"
-			id="${id}"
+			ref=${item}
 			data-message-id="${messageId}"
 			data-scroll-anchor="${props.scrollAnchor === true ? "true" : "false"}"
 			class="${() =>
@@ -1592,15 +1585,9 @@ export function MessageScrollerItems<T>(
 		item !== undefined && props.scrollAnchor?.(item) === true;
 
 	const block = component(() => {
-		const blockId = uid("message-scroller-items");
-		const announcerId = uid("message-scroller-announcer");
-		let element: HTMLElement | null = null;
-		const container = (): HTMLElement | null => {
-			if (element === null || !element.isConnected) {
-				element = document.getElementById(blockId);
-			}
-			return element;
-		};
+		const blockRef = ref<HTMLElement>();
+		const announcerRef = ref<HTMLElement>();
+		const container = (): HTMLElement | null => untrack(blockRef);
 		let gap = ITEMS_GAP;
 		const estimate = props.estimateSize ?? 160;
 
@@ -1613,7 +1600,7 @@ export function MessageScrollerItems<T>(
 
 		const windowed: VirtualList = virtualList({
 			container,
-			scrollElement: () => document.getElementById(api.viewportId),
+			scrollElement: () => untrack(api.viewportRef),
 			count: () => data().ids.length,
 			size: estimate,
 			measure: true,
@@ -1678,7 +1665,7 @@ export function MessageScrollerItems<T>(
 			items: readonly (T | undefined)[],
 			ids: readonly string[],
 		): void {
-			const announcer = document.getElementById(announcerId);
+			const announcer = untrack(announcerRef);
 			if (announcer === null || items.length === 0) return;
 			const texts: string[] = [];
 			items.forEach((item, at) => {
@@ -1720,15 +1707,21 @@ export function MessageScrollerItems<T>(
 			windowed.destroy();
 		});
 
+		// A row's entry is kept while its message is: a new object for the same
+		// message would re-run every binding of its row.
+		let entries = new Map<string, { id: string; item: T }>();
 		const built = memo((): readonly { id: string; item: T }[] => {
 			const { list, ids } = data();
-			const out: { id: string; item: T }[] = [];
+			const next = new Map<string, { id: string; item: T }>();
 			for (const entry of windowed.items()) {
 				const item = list[entry.index];
 				const id = ids[entry.index];
-				if (item !== undefined && id !== undefined) out.push({ id, item });
+				if (item === undefined || id === undefined) continue;
+				const known = entries.get(id);
+				next.set(id, known?.item === item ? known : { id, item });
 			}
-			return out;
+			entries = next;
+			return [...next.values()];
 		});
 		const first = memo(() => windowed.items()[0]?.index ?? 0);
 		// The flex gap stands between a spacer and the first or last row.
@@ -1743,16 +1736,19 @@ export function MessageScrollerItems<T>(
 			if (last === undefined || last.index >= data().ids.length - 1) return 0;
 			return Math.max(0, windowed.totalSize() - last.start - last.size - gap);
 		});
+		// A spacer is built once; its height follows through its own binding.
+		const hasAbove = memo(() => above() > 0);
+		const hasBelow = memo(() => below() > 0);
 		const spacer = (size: () => number) =>
 			html`<div aria-hidden="true" data-message-scroller-gap="" .style="${() => `height:${size()}px`}"></div>`;
 
 		return html`<div
 			data-slot="message-scroller-items"
 			data-message-scroller-items=""
-			id="${blockId}"
+			ref=${blockRef}
 			aria-live="off"
 			class="${() => cn("flex min-w-0 shrink-0 flex-col [gap:inherit]", read(props.class))}"
-		>${() => (above() > 0 ? spacer(above) : null)}${each(
+		>${() => (hasAbove() ? spacer(above) : null)}${each(
 			built,
 			(row) => row.id,
 			(row, position) => {
@@ -1765,8 +1761,8 @@ export function MessageScrollerItems<T>(
 					class="${() => cn("min-w-0 shrink-0", read(props.itemClass))}"
 				>${slot(props.render(() => row().item, index))}</div>`;
 			},
-		)}${() => (below() > 0 ? spacer(below) : null)}</div><div
-			id="${announcerId}"
+		)}${() => (hasBelow() ? spacer(below) : null)}</div><div
+			ref=${announcerRef}
 			data-message-scroller-announcer=""
 			class="sr-only"
 		></div>`;

@@ -31,8 +31,12 @@ import {
 	createContext,
 	html,
 	inject,
+	onCleanup,
 	provide,
+	type Ref,
+	ref,
 	type TemplateResult,
+	untrack,
 } from "@c9up/aurora";
 import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
@@ -57,9 +61,11 @@ interface DropdownMenuApi extends MenuOwner {
 	readonly triggerId: string;
 	readonly contentId: string;
 	readonly open: () => boolean;
-	setOpen(next: boolean): void;
+	/** Each trigger hands its ref over, so the surface can find it. */
+	declareTrigger(button: Ref<HTMLElement>): void;
+	toggleFrom(button: Ref<HTMLElement>): void;
 	/** Open and land on the first item — the keyboard path. */
-	openAndEnter(): void;
+	openAndEnter(button: Ref<HTMLElement>): void;
 	register(content: RegisteredContent): void;
 }
 
@@ -88,6 +94,23 @@ export const DropdownMenu = component<DropdownMenuProps>((props) => {
 	// the intent has to survive the gap.
 	let enterOnOpen = false;
 	let unwire: (() => void) | null = null;
+	const triggers = new Set<Ref<HTMLElement>>();
+	let opener: Ref<HTMLElement> | undefined;
+
+	/**
+	 * The trigger that opened the menu, else the first one in the page.
+	 * Untracked: the surface's effect follows `open` alone.
+	 */
+	const anchor = (): HTMLElement | null =>
+		untrack(() => {
+			const current = opener?.();
+			if (current) return current;
+			for (const trigger of triggers) {
+				const element = trigger();
+				if (element !== null) return element;
+			}
+			return null;
+		});
 
 	function close(): void {
 		state.set(false);
@@ -97,8 +120,16 @@ export const DropdownMenu = component<DropdownMenuProps>((props) => {
 		triggerId,
 		contentId,
 		open: () => state.current(),
-		setOpen: (next) => state.set(next),
-		openAndEnter() {
+		declareTrigger(button) {
+			triggers.add(button);
+			onCleanup(() => triggers.delete(button));
+		},
+		toggleFrom(button) {
+			opener = button;
+			state.set(!state.current());
+		},
+		openAndEnter(button) {
+			opener = button;
 			enterOnOpen = true;
 			state.set(true);
 		},
@@ -117,7 +148,7 @@ export const DropdownMenu = component<DropdownMenuProps>((props) => {
 				? registered.side
 				: `${registered.side}-${registered.align}`;
 		floatingSurface({
-			anchor: () => document.getElementById(triggerId),
+			anchor,
 			open: () => state.current(),
 			onClose: close,
 			placement,
@@ -161,18 +192,10 @@ export interface DropdownMenuTriggerProps {
 export const DropdownMenuTrigger = component<DropdownMenuTriggerProps>(
 	(props) => {
 		const menu = inject(DropdownMenuContext);
-		function onKeyDown(event: KeyboardEvent): void {
-			if (
-				event.key !== "ArrowDown" &&
-				event.key !== "Enter" &&
-				event.key !== " "
-			) {
-				return;
-			}
-			event.preventDefault();
-			menu.openAndEnter();
-		}
+		const button = ref<HTMLElement>();
+		menu.declareTrigger(button);
 		return html`<button
+			ref=${button}
 			type="button"
 			data-slot="dropdown-menu-trigger"
 			id="${menu.triggerId}"
@@ -182,8 +205,8 @@ export const DropdownMenuTrigger = component<DropdownMenuTriggerProps>(
 			data-state="${() => (menu.open() ? "open" : "closed")}"
 			aria-label="${() => read(props.label)}"
 			class="${() => cn(read(props.class))}"
-			@click="${() => menu.setOpen(!menu.open())}"
-			@keydown="${onKeyDown}"
+			@click="${() => menu.toggleFrom(button)}"
+			@keydown.prevent.down.enter.space="${() => menu.openAndEnter(button)}"
 		>${slot(props.children)}</button>`;
 	},
 );

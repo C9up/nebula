@@ -33,6 +33,7 @@ import {
 	onMount,
 	onUnmount,
 	provide,
+	ref,
 	signal,
 } from "@c9up/aurora";
 import type { Parts, Slot } from "../lib/children.js";
@@ -125,11 +126,14 @@ export const Accordion = component<AccordionProps>((props) => {
 		},
 	});
 
+	// Written by hand rather than with key modifiers: several keys share one
+	// move, and Left and Right are mirrored in a right-to-left page.
 	function onKeyDown(event: KeyboardEvent): void {
 		if (disabled() || !KEYS.includes(event.key)) return;
 		const root = event.currentTarget;
 		if (!(root instanceof HTMLElement)) return;
-		// Only this accordion's headers: a nested one handles its own.
+		// Only this accordion's headers: a nested one handles its own. They are
+		// the app's content, looked for inside the element that got the key.
 		const triggers = [
 			...root.querySelectorAll<HTMLButtonElement>(
 				"[data-slot='accordion-trigger']",
@@ -269,12 +273,13 @@ export const AccordionContent = component<AccordionContentProps>((props) => {
 	// render shows at once, server markup included, as Radix skips the mount
 	// animation.
 	const moved = signal(false);
+	const panel = ref<HTMLDivElement>();
 	let stop: (() => void) | undefined;
 
 	onMount(() => {
-		const panel = document.getElementById(item.panelId);
-		if (panel === null) return;
-		motion.attach(panel);
+		const element = panel();
+		if (element === null) return;
+		motion.attach(element);
 		// The first run only subscribes.
 		let first = true;
 		stop = effect(() => {
@@ -289,11 +294,13 @@ export const AccordionContent = component<AccordionContentProps>((props) => {
 			if (open) {
 				motion.open();
 				queueMicrotask(() => {
-					measure(panel);
-					release(panel, item.open);
+					measure(element);
+					// No keyframes, so no `animationend` will come to do it.
+					if (getComputedStyle(element).animationName === "none")
+						release(element);
 				});
 			} else {
-				measure(panel);
+				measure(element);
 				queueMicrotask(() => {
 					if (!item.open()) motion.close();
 				});
@@ -305,9 +312,17 @@ export const AccordionContent = component<AccordionContentProps>((props) => {
 		motion.dispose();
 	});
 
+	/** The opening keyframes of this panel ended, not those of its content. */
+	const onAnimationEnd = (event: Event): void => {
+		const element = event.target;
+		if (element !== event.currentTarget || !item.open()) return;
+		if (element instanceof HTMLElement) release(element);
+	};
+
 	return html`<div
 		data-slot="accordion-content"
 		id="${item.panelId}"
+		ref=${panel}
 		role="region"
 		aria-labelledby="${item.triggerId}"
 		data-state="${() => (item.open() ? "open" : "closed")}"
@@ -318,6 +333,8 @@ export const AccordionContent = component<AccordionContentProps>((props) => {
 			moved()
 				? "overflow-hidden text-sm data-open:animate-accordion-down data-closed:animate-accordion-up motion-reduce:animate-none"
 				: "overflow-hidden text-sm"}"
+		@animationend="${onAnimationEnd}"
+		@animationcancel="${onAnimationEnd}"
 	><div
 			class="${() =>
 				cn(
@@ -344,22 +361,12 @@ function measure(panel: HTMLElement): void {
 }
 
 /**
- * Drop the height once the opening keyframes end, so the open panel follows
- * its content again: the inner box is sized from the variable, and a fixed
- * height would clip text that reflows later.
+ * Drop the height once the panel is open, so it follows its content again: the
+ * inner box is sized from the variable, and a fixed height would clip text that
+ * reflows later.
  */
-function release(panel: HTMLElement, open: () => boolean): void {
-	const done = (): void => {
-		panel.removeEventListener("animationend", done);
-		panel.removeEventListener("animationcancel", done);
-		if (open()) panel.style.removeProperty(HEIGHT);
-	};
-	if (getComputedStyle(panel).animationName === "none") {
-		done();
-		return;
-	}
-	panel.addEventListener("animationend", done);
-	panel.addEventListener("animationcancel", done);
+function release(panel: HTMLElement): void {
+	panel.style.removeProperty(HEIGHT);
 }
 
 function normalise(

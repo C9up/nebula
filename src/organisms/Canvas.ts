@@ -40,6 +40,11 @@
  * scroll; a canvas inside a page of text would then trap the reader's wheel
  * whenever the pointer crosses it. `panOnScroll` turns Vercel's behaviour on.
  *
+ * The pan keeps its own pointer handlers and does not use aurora's `@pan`: it
+ * starts after 3 px where `@pan` waits for 10, it pinches with two pointers
+ * where `@pan` follows one, and a press on a control inside the canvas must
+ * not start it.
+ *
  * NAMED DEVIATION — dragging pans. Vercel's draws a selection box instead;
  * there is nothing to select here, as nodes are not edited.
  *
@@ -58,10 +63,12 @@ import {
 	html,
 	inject,
 	memo,
+	on,
 	onMount,
 	onUnmount,
 	provide,
 	type ReadSignal,
+	ref,
 	signal,
 	type TemplateResult,
 	untrack,
@@ -204,7 +211,6 @@ interface DrawnEdge {
 }
 
 function body<Data>(props: CanvasProps<Data>): TemplateResult {
-	const rootId = uid("canvas");
 	const markerId = uid("canvas-arrow");
 	const patternId = uid("canvas-dots");
 	const instructionsId = uid("canvas-instructions");
@@ -220,7 +226,7 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 	/** Each node's card, measured once mounted. */
 	const sizes = signal<ReadonlyMap<string, Size>>(new Map());
 	const pane = signal<Size>({ width: 0, height: 0 });
-	let root: HTMLElement | null = null;
+	const rootRef = ref<HTMLDivElement>();
 	let observer: ResizeObserver | undefined;
 	/** The node elements, by node id, so the observer can measure them. */
 	const elements = new Map<string, HTMLElement>();
@@ -359,6 +365,7 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 	}
 
 	function measurePane(): void {
+		const root = untrack(() => rootRef());
 		if (root === null) return;
 		const width = root.clientWidth;
 		const height = root.clientHeight;
@@ -389,6 +396,7 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 
 	/** A point of the pane, from a pointer or wheel event. */
 	function panePoint(event: { clientX: number; clientY: number }): Point {
+		const root = untrack(() => rootRef());
 		if (root === null) return { x: 0, y: 0 };
 		const rect = root.getBoundingClientRect();
 		return {
@@ -418,6 +426,7 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 
 	function startPan(): void {
 		panning(true);
+		const root = untrack(() => rootRef());
 		for (const id of pointers.keys()) {
 			try {
 				root?.setPointerCapture(id);
@@ -549,10 +558,14 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 		fitView: fitToView,
 	});
 
+	// Not passive: Ctrl and the wheel zoom instead of zooming the page.
+	on(rootRef, "wheel", onWheel, { passive: false });
+
 	onMount(() => {
-		root = document.getElementById(rootId);
+		const root = rootRef();
 		if (root === null) return;
 		mounted(true);
+		// A guard for hosts without the observer, jsdom among them.
 		if (typeof ResizeObserver === "function") {
 			observer = new ResizeObserver((entries) => {
 				for (const entry of entries) {
@@ -573,12 +586,8 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 			observer?.observe(element);
 		}
 		tryFit();
-		root.addEventListener("wheel", onWheel, { passive: false });
 	});
-	onUnmount(() => {
-		observer?.disconnect();
-		root?.removeEventListener("wheel", onWheel);
-	});
+	onUnmount(() => observer?.disconnect());
 
 	const content = props.children?.();
 
@@ -596,13 +605,15 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 		({ node }) => {
 			const itemId = uid("canvas-node");
 			const linksId = `${itemId}-links`;
+			const item = ref<HTMLLIElement>();
 			const nodeId = untrack(() => node().id);
 			onMount(() => {
-				const element = document.getElementById(itemId);
+				const element = item();
 				if (element !== null) track(nodeId, element);
 			});
 			onUnmount(() => untrackNode(nodeId));
 			return html`<li
+				ref=${item}
 				id="${itemId}"
 				data-slot="canvas-node"
 				data-id="${() => node().id}"
@@ -628,7 +639,7 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 	);
 
 	return html`<div
-		id="${rootId}"
+		ref=${rootRef}
 		data-slot="canvas"
 		role="group"
 		aria-label="${props.label ?? "Workflow"}"

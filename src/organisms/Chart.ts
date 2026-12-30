@@ -38,16 +38,14 @@
  * apart by colour alone: its name is written in the legend, the tooltip, the
  * table and the live region, and the legend and tooltip draw it in its own
  * shape.
+ *
+ * The pointer is read from `pointermove` and `pointerdown`, not through
+ * aurora's `@pan`: a chart follows a hover and a tap with no distance to pass,
+ * and `@pan` would set `touch-action: none`, which stops the page scrolling
+ * under a finger laid on the chart.
  */
 
-import {
-	component,
-	html,
-	onMount,
-	onUnmount,
-	signal,
-	type TemplateResult,
-} from "@c9up/aurora";
+import { component, html, signal, type TemplateResult } from "@c9up/aurora";
 import {
 	axisForRange,
 	type ChartBound,
@@ -195,7 +193,6 @@ export const Chart = component<ChartProps>((props) => {
 	if (props.layout === "vertical") return ChartHorizontalBars(props);
 
 	const titleId = uid("chart-title");
-	const plotId = uid("chart-plot");
 	const hintId = uid("chart-hint");
 	const height = props.height ?? 240;
 	const type = props.type ?? "line";
@@ -368,18 +365,17 @@ export const Chart = component<ChartProps>((props) => {
 		return `${categoryLabels[index] ?? ""} — ${values.join(", ")}`;
 	}
 
-	let observer: ResizeObserver | undefined;
-	onMount(() => {
-		if (typeof ResizeObserver !== "function") return;
-		const plot = document.getElementById(plotId);
-		if (plot === null) return;
-		observer = new ResizeObserver((entries) => {
+	/** Follows the plot's width for as long as the element is there. */
+	function measure(plot: Element): (() => void) | undefined {
+		// jsdom and old browsers have no ResizeObserver: the nominal width stays.
+		if (typeof ResizeObserver !== "function") return undefined;
+		const observer = new ResizeObserver((entries) => {
 			const width = entries[0]?.contentRect.width;
 			if (width !== undefined && width > 0) plotWidth(width);
 		});
 		observer.observe(plot);
-	});
-	onUnmount(() => observer?.disconnect());
+		return () => observer.disconnect();
+	}
 
 	function pointAt(event: PointerEvent): void {
 		const plot = event.currentTarget;
@@ -400,6 +396,8 @@ export const Chart = component<ChartProps>((props) => {
 		active(nearest);
 	}
 
+	// Four arrows, Home, End and Escape, which is only taken while a point is
+	// read: one dispatcher by hand rather than a binding per key.
 	function onKeyDown(event: KeyboardEvent): void {
 		if (count === 0) return;
 		const current = active();
@@ -438,7 +436,7 @@ export const Chart = component<ChartProps>((props) => {
 		<div class="flex w-full">
 			${props.valueAxis === false ? null : renderValueAxis()}
 			<div
-				id="${plotId}"
+				ref=${measure}
 				data-slot="chart-plot"
 				role="group"
 				aria-roledescription="${props.roleDescription ?? "chart"}"

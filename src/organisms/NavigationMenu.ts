@@ -32,12 +32,15 @@
 import {
 	component,
 	createContext,
+	debounce,
 	html,
 	inject,
-	onUnmount,
 	provide,
+	type Ref,
+	ref,
 	signal,
 	type TemplateResult,
+	untrack,
 } from "@c9up/aurora";
 import type { Child, Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
@@ -82,14 +85,14 @@ const panelClasses =
 	"z-50 origin-(--nebula-transform-origin) overflow-hidden rounded-lg bg-popover p-1 text-popover-foreground shadow ring-1 ring-foreground/10 duration-100 outline-hidden data-open:animate-in data-open:zoom-in-90 data-closed:animate-out data-closed:zoom-out-90 **:data-[slot=navigation-menu-link]:focus:ring-0 **:data-[slot=navigation-menu-link]:focus:outline-none motion-reduce:animate-none";
 
 interface PanelRegistration {
-	readonly triggerId: string;
+	trigger: Ref<HTMLElement> | undefined;
 	body: Child;
 	panelClass: Reactive<string> | undefined;
 }
 
 interface NavigationMenuApi {
 	readonly contentId: string;
-	claim(triggerId: string): number;
+	claim(): number;
 	describe(index: number, patch: Partial<PanelRegistration>): void;
 	readonly openIndex: () => number;
 	/** After the open delay, unless `immediate`. */
@@ -104,7 +107,6 @@ const NavigationMenuContext =
 
 interface NavigationMenuItemApi {
 	readonly index: number;
-	readonly triggerId: string;
 }
 
 const NavigationMenuItemContext =
@@ -116,11 +118,10 @@ export interface NavigationMenuProps {
 }
 
 export const NavigationMenu = component<NavigationMenuProps>((props) => {
-	const rootId = uid("navigation-menu");
+	const root = ref<HTMLElement>();
 	const contentId = uid("navigation-menu-content");
 	const panels: PanelRegistration[] = [];
 	const openIndex = signal(-1);
-	let timer: ReturnType<typeof setTimeout> | undefined;
 	/** When the last panel closed, for the skip delay. */
 	let closedAt = Number.NEGATIVE_INFINITY;
 
@@ -129,18 +130,17 @@ export const NavigationMenu = component<NavigationMenuProps>((props) => {
 		openIndex(index);
 	}
 
+	const openLater = debounce(setIndex, OPEN_DELAY_MS);
+	const closeLater = debounce(() => setIndex(-1), CLOSE_DELAY_MS);
+
 	function cancelPending(): void {
-		if (timer !== undefined) clearTimeout(timer);
-		timer = undefined;
+		openLater.cancel();
+		closeLater.cancel();
 	}
 
-	function schedule(index: number, delay: number): void {
+	function scheduleClose(): void {
 		cancelPending();
-		if (delay === 0) {
-			setIndex(index);
-			return;
-		}
-		timer = setTimeout(() => setIndex(index), delay);
+		closeLater();
 	}
 
 	function close(): void {
@@ -154,12 +154,10 @@ export const NavigationMenu = component<NavigationMenuProps>((props) => {
 		return Date.now() - closedAt < SKIP_DELAY_MS ? 0 : OPEN_DELAY_MS;
 	}
 
-	onUnmount(cancelPending);
-
 	provide<NavigationMenuApi>(NavigationMenuContext, {
 		contentId,
-		claim(triggerId) {
-			panels.push({ triggerId, body: null, panelClass: undefined });
+		claim() {
+			panels.push({ trigger: undefined, body: null, panelClass: undefined });
 			return panels.length - 1;
 		},
 		describe(index, patch) {
@@ -174,9 +172,11 @@ export const NavigationMenu = component<NavigationMenuProps>((props) => {
 				cancelPending();
 				return;
 			}
-			schedule(index, immediate ? 0 : hoverDelay());
+			cancelPending();
+			if (immediate || hoverDelay() === 0) setIndex(index);
+			else openLater(index);
 		},
-		scheduleClose: () => schedule(-1, CLOSE_DELAY_MS),
+		scheduleClose,
 		cancelPending,
 		close,
 	});
@@ -184,15 +184,14 @@ export const NavigationMenu = component<NavigationMenuProps>((props) => {
 	const parts = props.children?.();
 
 	floatingSurface({
+		// Both untracked: the surface's effect follows `openIndex` alone.
 		anchor: () => {
 			const entry = panels[openIndex()];
-			return entry === undefined
-				? null
-				: document.getElementById(entry.triggerId);
+			return untrack(() => entry?.trigger?.() ?? null);
 		},
 		// Radix draws every panel in one viewport under the bar, at its start
 		// edge, not under the trigger that opened it.
-		positionAnchor: () => document.getElementById(rootId),
+		positionAnchor: () => untrack(() => root()),
 		open: () => openIndex() !== -1,
 		onClose: close,
 		placement: "bottom-start",
@@ -200,13 +199,13 @@ export const NavigationMenu = component<NavigationMenuProps>((props) => {
 		content: () =>
 			renderPanel(panels[openIndex()], contentId, {
 				enter: cancelPending,
-				leave: () => schedule(-1, CLOSE_DELAY_MS),
+				leave: scheduleClose,
 			}),
 	});
 
 	return html`<nav
+		ref=${root}
 		data-slot="navigation-menu"
-		id="${rootId}"
 		data-viewport="true"
 		class="${() =>
 			cn(
@@ -221,7 +220,10 @@ export interface NavigationMenuListProps {
 	class?: Reactive<string>;
 }
 
-/** The bar's own triggers and links, in order, leaving out disabled ones. */
+/**
+ * The bar's own triggers and links, in order, leaving out disabled ones. Looked
+ * up inside the list the key was pressed in: its content comes from the app.
+ */
 function barEntries(list: HTMLElement): HTMLElement[] {
 	return [
 		...list.querySelectorAll<HTMLElement>(
@@ -237,7 +239,8 @@ function barEntries(list: HTMLElement): HTMLElement[] {
 /**
  * Left/right and Home/End between the bar's entries. On the list, not on
  * each entry: a trigger's own keydown runs first and keeps ArrowDown, and a
- * panel is portalled, so its keys never bubble up here.
+ * panel is portalled, so its keys never bubble up here. Hand-written rather
+ * than event modifiers: what an arrow means follows the reading direction.
  */
 function onListKeyDown(event: KeyboardEvent): void {
 	const list = event.currentTarget;
@@ -307,12 +310,8 @@ export interface NavigationMenuItemProps {
 export const NavigationMenuItem = component<NavigationMenuItemProps>(
 	(props) => {
 		const menu = inject(NavigationMenuContext);
-		const triggerId = uid("navigation-menu-trigger");
-		const index = menu.claim(triggerId);
-		provide<NavigationMenuItemApi>(NavigationMenuItemContext, {
-			index,
-			triggerId,
-		});
+		const index = menu.claim();
+		provide<NavigationMenuItemApi>(NavigationMenuItemContext, { index });
 		return html`<li
 			data-slot="navigation-menu-item"
 			class="${() => cn("relative", read(props.class))}"
@@ -331,21 +330,13 @@ export const NavigationMenuTrigger = component<NavigationMenuTriggerProps>(
 		const item = inject(NavigationMenuItemContext);
 		const open = (): boolean => menu.openIndex() === item.index;
 
-		function onKeyDown(event: KeyboardEvent): void {
-			if (
-				event.key === "ArrowDown" ||
-				event.key === "Enter" ||
-				event.key === " "
-			) {
-				event.preventDefault();
-				menu.scheduleOpen(item.index, true);
-			}
-		}
+		const button = ref<HTMLElement>();
+		menu.describe(item.index, { trigger: button });
 
 		return html`<button
 			type="button"
+			ref=${button}
 			data-slot="navigation-menu-trigger"
-			id="${item.triggerId}"
 			aria-expanded="${() => (open() ? "true" : "false")}"
 			aria-controls="${() => (open() ? menu.contentId : undefined)}"
 			data-state="${() => (open() ? "open" : "closed")}"
@@ -354,7 +345,8 @@ export const NavigationMenuTrigger = component<NavigationMenuTriggerProps>(
 				open() ? menu.close() : menu.scheduleOpen(item.index, true)}"
 			@pointerenter="${() => menu.scheduleOpen(item.index, false)}"
 			@pointerleave="${() => menu.scheduleClose()}"
-			@keydown="${onKeyDown}"
+			@keydown.prevent.down.enter.space="${() =>
+				menu.scheduleOpen(item.index, true)}"
 		>${slot(props.children)}${ChevronDownIcon({
 			class:
 				"relative top-px ml-1 size-3 transition duration-300 group-data-popup-open/navigation-menu-trigger:rotate-180 group-data-open/navigation-menu-trigger:rotate-180",

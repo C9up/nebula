@@ -38,6 +38,7 @@
 import {
 	component,
 	createContext,
+	debounce,
 	each,
 	effect,
 	html,
@@ -70,7 +71,9 @@ import { isRightToLeft } from "../primitives/direction.js";
 import type { Align, Placement, Side } from "../primitives/floating.js";
 import { floatingSurface } from "../primitives/floatingSurface.js";
 import { focusSilently } from "../primitives/focusable.js";
+import { selector } from "../primitives/selector.js";
 import {
+	stableEntries,
 	stickyFlowMargin,
 	type VirtualList,
 	virtualList,
@@ -179,9 +182,10 @@ export type ComboboxAnchorTarget =
 	ComboboxAnchor | string | HTMLElement | (() => HTMLElement | null);
 
 /**
- * The anchor of nova's `useComboboxAnchor`. In React it is a ref; Aurora has
- * none, so it is an id to put on the element, which `ComboboxChips`' `anchor`
- * does for the chips.
+ * The anchor of nova's `useComboboxAnchor`. In React it is a ref; here it is
+ * an id to put on the element, which `ComboboxChips`' `anchor` does for the
+ * chips and an app may do on a box of its own. An id given by the app is the
+ * one thing still looked up in the document.
  *
  *   const anchor = useComboboxAnchor();
  *   ComboboxChips({ anchor, children: ... })
@@ -208,6 +212,35 @@ interface RegisteredContent {
 	readonly class?: Reactive<string>;
 }
 
+/**
+ * The elements bound to one of the parts. The popup's parts can be built
+ * twice, shown and closed outside the document, so the one in the document is
+ * the one that counts.
+ */
+function bound<T extends Element>(): Bound<T> {
+	const elements = new Set<T>();
+	return {
+		bind(element) {
+			elements.add(element);
+			return () => {
+				elements.delete(element);
+			};
+		},
+		current() {
+			for (const element of elements) {
+				if (element.isConnected) return element;
+			}
+			return null;
+		},
+	};
+}
+
+interface Bound<T extends Element> {
+	/** Give it to `ref=${…}`. */
+	bind(element: T): () => void;
+	current(): T | null;
+}
+
 /** How the popup was asked to open, which decides what it highlights. */
 type OpenReason = "pointer" | "first" | "last" | "typing";
 
@@ -215,6 +248,10 @@ interface ComboboxApi {
 	readonly multiple: boolean;
 	readonly listId: string;
 	readonly popupId: string;
+	/** The fields, the trigger that is the control and the chips' box. */
+	readonly fields: Bound<HTMLInputElement>;
+	readonly triggers: Bound<HTMLButtonElement>;
+	readonly chips: Bound<HTMLDivElement>;
 	/** The input's id: the one it was given, the root's, or one minted here. */
 	claimInputId(id: string | undefined, insidePopup: boolean): string;
 	claimTriggerId(id: string | undefined): void;
@@ -237,6 +274,8 @@ interface ComboboxApi {
 	/** What the input shows: the typed text, or the chosen label. */
 	readonly inputValue: () => string;
 	readonly active: () => string | undefined;
+	/** Is this value the highlighted one? Follows that answer alone. */
+	isActive(value: string): boolean;
 	readonly empty: () => boolean;
 	isVisible(value: string): boolean;
 	/** Whether the query matches the item, built or not. */
@@ -385,6 +424,9 @@ export const Combobox = component<ComboboxProps>((props) => {
 	let triggerIdProp: string | undefined;
 	let insidePopup = false;
 	let chipsId: string | undefined;
+	const fields = bound<HTMLInputElement>();
+	const triggers = bound<HTMLButtonElement>();
+	const chipBoxes = bound<HTMLDivElement>();
 
 	const registry = new Map<string, RegisteredItem>();
 	const attached = new Map<string, number>();
@@ -402,6 +444,7 @@ export const Combobox = component<ComboboxProps>((props) => {
 	const open = signal(false);
 	const selection = selectionOf(props);
 	const active = signal<string | undefined>(undefined);
+	const isActive = selector<string | undefined>(() => active());
 	/**
 	 * What the user typed since the field last showed the choice. `null` means
 	 * the field shows the chosen label (or nothing): Base UI resets it to that
@@ -504,16 +547,20 @@ export const Combobox = component<ComboboxProps>((props) => {
 		}
 		const id = itemIds.get(value);
 		if (id !== undefined) {
-			document.getElementById(id)?.scrollIntoView({ block: "nearest" });
+			// The options come from the app: found among the popup's own.
+			panel
+				?.querySelector(`#${CSS.escape(id)}`)
+				?.scrollIntoView({ block: "nearest" });
 		}
 	}
 
-	function input(): HTMLElement | null {
-		return document.getElementById(inputId);
-	}
-
 	function focusInput(): void {
-		focusSilently(input());
+		// Chips may hold a field of the app's own (TagsInput's plain one).
+		focusSilently(
+			fields.current() ??
+				chipBoxes.current()?.querySelector<HTMLInputElement>("input") ??
+				null,
+		);
 	}
 
 	function triggerId(): string {
@@ -527,16 +574,18 @@ export const Combobox = component<ComboboxProps>((props) => {
 			const given = resolveAnchor(content.anchor);
 			if (given !== null) return given;
 		}
-		if (insidePopup) return document.getElementById(triggerId());
-		if (chipsId !== undefined) return document.getElementById(chipsId);
-		const field = input();
+		if (insidePopup) return triggers.current();
+		if (chipsId !== undefined) return chipBoxes.current();
+		const field = fields.current();
 		const group = field?.closest("[data-slot=input-group]");
 		return group instanceof HTMLElement ? group : field;
 	}
 
 	/** Keys typed on the closed trigger build one search, for a second. */
 	let ahead = "";
-	let aheadTimer: ReturnType<typeof setTimeout> | undefined;
+	const forgetAhead = debounce(() => {
+		ahead = "";
+	}, 1000);
 
 	/** The enabled items in the order they were written, open or not. */
 	function itemsInOrder(): string[] {
@@ -560,10 +609,7 @@ export const Combobox = component<ComboboxProps>((props) => {
 		// A space opens the button, unless it continues a search.
 		if (event.key === " " && ahead === "") return false;
 		ahead += event.key.toLowerCase();
-		if (aheadTimer !== undefined) clearTimeout(aheadTimer);
-		aheadTimer = setTimeout(() => {
-			ahead = "";
-		}, 1000);
+		forgetAhead();
 		const items = itemsInOrder();
 		if (items.length === 0) return true;
 		// One letter repeated cycles through the items it starts: the next one
@@ -688,11 +734,12 @@ export const Combobox = component<ComboboxProps>((props) => {
 			return;
 		}
 		// A new query starts the list from its top, where its first match is.
-		const list = document.getElementById(listId);
-		if (list !== null) list.scrollTop = 0;
+		const list = panel?.querySelector<HTMLElement>("[data-slot=combobox-list]");
+		if (list) list.scrollTop = 0;
 		highlight(props.autoHighlight === true ? reachable()[0] : undefined);
 	}
 
+	// Hand-written: one dispatcher for several keys, walking the items shown.
 	function onInputKeyDown(event: KeyboardEvent): void {
 		if (event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) {
 			return;
@@ -731,6 +778,9 @@ export const Combobox = component<ComboboxProps>((props) => {
 		multiple,
 		listId,
 		popupId,
+		fields,
+		triggers,
+		chips: chipBoxes,
 		claimInputId(id, inside) {
 			if (inside) insidePopup = true;
 			inputId = id ?? (inside ? ownInputId : (props.id ?? ownInputId));
@@ -760,6 +810,7 @@ export const Combobox = component<ComboboxProps>((props) => {
 		labelOf,
 		inputValue,
 		active: () => active(),
+		isActive,
 		empty: emptyNow,
 		isVisible,
 		accepts: matches,
@@ -820,6 +871,19 @@ export const Combobox = component<ComboboxProps>((props) => {
 	});
 
 	const parts = props.children?.() ?? shorthand(props);
+
+	// What was typed before the script stays in the field, which aurora does
+	// not write over: take it as the query. Declared before the closed list is
+	// built below, which would give the field its chosen label back.
+	onMount(() => {
+		const field = fields.current();
+		if (field === null || disabled() || field.value === inputValue()) return;
+		draft(field.value);
+		if (field.value === "" && !multiple && !insidePopup) selection.set(NONE);
+		else if (field === document.activeElement && field.value.trim() !== "") {
+			openWith("typing");
+		}
+	});
 
 	if (content !== undefined) {
 		const registered = content;
@@ -1081,6 +1145,7 @@ function comboboxInputElement(
 ): TemplateResult {
 	const opened = (): string | undefined => (combobox.open() ? "" : undefined);
 	return html`<input
+		ref=${combobox.fields.bind}
 		type="text"
 		data-slot="${options.dataSlot}"
 		id="${options.id}"
@@ -1150,6 +1215,7 @@ function triggerButton(
 		!options.inGroup && combobox.inputInsidePopup();
 	const opened = (): string | undefined => (combobox.open() ? "" : undefined);
 	return html`<button
+		ref=${options.inGroup ? undefined : combobox.triggers.bind}
 		type="button"
 		data-slot="${options.inGroup ? "input-group-button" : "combobox-trigger"}"
 		id="${() => (options.inGroup ? undefined : combobox.triggerId())}"
@@ -1179,6 +1245,7 @@ function triggerButton(
 			if (!isControl()) combobox.focusInput();
 		}}"
 		@keydown="${(event: KeyboardEvent) => {
+			// Hand-written: two arrows, and every other key is type-ahead.
 			if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
 				// The trigger that is the control picks by type-ahead while closed.
 				if (isControl() && combobox.typeAhead(event)) event.preventDefault();
@@ -1371,7 +1438,7 @@ export const ComboboxItem = component<ComboboxItemProps>((props) => {
 		aria-selected="${() => (chosen() ? "true" : "false")}"
 		aria-disabled="${disabled ? "true" : undefined}"
 		data-selected="${() => (chosen() ? "true" : undefined)}"
-		data-highlighted="${() => (combobox.active() === props.value ? "" : undefined)}"
+		data-highlighted="${() => (combobox.isActive(props.value) ? "" : undefined)}"
 		data-disabled="${disabled ? "" : undefined}"
 		?hidden="${() => !combobox.isVisible(props.value)}"
 		class="${() => cn(itemClasses, read(props.class))}"
@@ -1586,6 +1653,8 @@ export function ComboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 	const combobox = inject(ComboboxContext);
 	const containerId = uid("combobox-items");
+	// Built once, and shown both closed and open when written as a child.
+	const boxes = bound<HTMLDivElement>();
 	let container: HTMLElement | null = null;
 
 	// Declared first: the combobox reads it as soon as it is registered. Its
@@ -1664,6 +1733,9 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 		return at;
 	});
 
+	/** A memo: an option's bindings follow the count, not the array. */
+	const total = memo(() => kept().length);
+
 	const windowed = virtualList({
 		container: () => container,
 		scrollElement: () =>
@@ -1686,7 +1758,7 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 		// The popup is portalled: the container may join the document a frame
 		// after it is built. Closed, it never does, and the list stays unattached.
 		const attach = (): boolean => {
-			const element = document.getElementById(containerId);
+			const element = boxes.current();
 			if (element === null) return false;
 			container = element;
 			windowed.attach();
@@ -1697,33 +1769,35 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 			}
 			return true;
 		};
-		if (!attach() && typeof requestAnimationFrame !== "undefined") {
-			requestAnimationFrame(() => attach());
-		}
+		if (attach()) return;
+		const frame = requestAnimationFrame(() => attach());
+		return () => cancelAnimationFrame(frame);
 	});
 	onUnmount(() => {
 		windowed.destroy();
 		unregister();
 	});
 
-	const built = memo((): readonly BuiltRow<T>[] => {
-		const all = rows();
-		const items = windowed.items();
-		const out: BuiltRow<T>[] = [];
-		items.forEach((item, position) => {
-			const row = all[item.index];
-			if (row === undefined) return;
-			out.push({
-				row,
-				index: item.index,
-				group: {
-					size: item.groupSize ?? item.size,
-					margin: stickyFlowMargin(items, position),
-				},
+	const built = memo(
+		stableEntries((): readonly BuiltRow<T>[] => {
+			const all = rows();
+			const items = windowed.items();
+			const out: BuiltRow<T>[] = [];
+			items.forEach((item, position) => {
+				const row = all[item.index];
+				if (row === undefined) return;
+				out.push({
+					row,
+					index: item.index,
+					group: {
+						size: item.groupSize ?? item.size,
+						margin: stickyFlowMargin(items, position),
+					},
+				});
 			});
-		});
-		return out;
-	});
+			return out;
+		}),
+	);
 	const above = memo(() => windowed.items()[0]?.start ?? 0);
 	const below = memo(() => {
 		const last = windowed.items().at(-1);
@@ -1734,6 +1808,8 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 
 	function renderOption(option: () => ItemsOptionRow<T>, index: () => number) {
 		const item = (): RegisteredItem => option().item;
+		/** A memo: a keystroke rebuilds the places, and moves few options. */
+		const place = memo(() => positions().get(item().value));
 		const chosen = (): boolean => combobox.isSelected(item().value);
 		return html`<div
 			data-slot="combobox-item"
@@ -1741,12 +1817,12 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 			role="option"
 			data-index="${index}"
 			data-value="${() => item().value}"
-			aria-setsize="${() => kept().length}"
-			aria-posinset="${() => positions().get(item().value)}"
+			aria-setsize="${total}"
+			aria-posinset="${place}"
 			aria-selected="${() => (chosen() ? "true" : "false")}"
 			aria-disabled="${() => (item().disabled ? "true" : undefined)}"
 			data-selected="${() => (chosen() ? "true" : undefined)}"
-			data-highlighted="${() => (combobox.active() === item().value ? "" : undefined)}"
+			data-highlighted="${() => (combobox.isActive(item().value) ? "" : undefined)}"
 			data-disabled="${() => (item().disabled ? "" : undefined)}"
 			class="${itemClasses}"
 			@mousedown="${(event: MouseEvent) => event.preventDefault()}"
@@ -1787,20 +1863,25 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 		>${() => label().text}</div></div>`;
 	}
 
+	// A spacer is built once; its height follows through its own binding.
+	const hasAbove = memo(() => above() > 0);
+	const hasBelow = memo(() => below() > 0);
 	const spacer = (height: () => number) =>
 		html`<div aria-hidden="true" .style="${() => `height:${height()}px`}"></div>`;
 
 	return html`<div
+		ref=${boxes.bind}
 		data-slot="combobox-items"
 		id="${containerId}"
 		role="presentation"
 		class="${() => cn(read(props.class))}"
-	>${() => (above() > 0 ? spacer(above) : null)}${each(
+	>${() => (hasAbove() ? spacer(above) : null)}${each(
 		built,
 		(entry) => entry.row.key,
 		(entry) => {
 			const index = () => entry().index;
-			const row = () => entry().row;
+			// A memo: a row that only moved keeps what it drew.
+			const row = memo(() => entry().row);
 			// The key holds the kind: a row stays a label or an option, and
 			// keeps its last value of that kind.
 			const initial = row();
@@ -1823,7 +1904,7 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 				return last;
 			}, index);
 		},
-	)}${() => (below() > 0 ? spacer(below) : null)}</div>`;
+	)}${() => (hasBelow() ? spacer(below) : null)}</div>`;
 }
 
 export interface ComboboxChipsProps {
@@ -1841,6 +1922,7 @@ export const ComboboxChips = component<ComboboxChipsProps>((props) => {
 	const combobox = inject(ComboboxContext);
 	const id = combobox.claimChipsAnchor(props.anchor?.id);
 	return html`<div
+		ref=${combobox.chips.bind}
 		data-slot="combobox-chips"
 		id="${id}"
 		role="${() => (combobox.selected().length > 0 ? "toolbar" : undefined)}"
@@ -1884,6 +1966,8 @@ function chipsOf(from: Element): HTMLElement[] {
 export const ComboboxChip = component<ComboboxChipProps>((props) => {
 	const combobox = inject(ComboboxContext);
 
+	// Hand-written: the arrows swap in a right-to-left page, and the other
+	// keys move the focus too.
 	function onKeyDown(event: KeyboardEvent): void {
 		const chip = event.currentTarget;
 		if (!(chip instanceof HTMLElement) || combobox.disabled()) return;
@@ -1980,6 +2064,7 @@ export const ComboboxChipsInput = component<ComboboxChipsInputProps>(
 		const combobox = inject(ComboboxContext);
 		const id = combobox.claimInputId(props.id, false);
 
+		// Hand-written: the arrow to the chips swaps in a right-to-left page.
 		function onKeyDown(event: KeyboardEvent): void {
 			props.onKeyDown?.(event);
 			if (event.defaultPrevented) return;

@@ -14,7 +14,7 @@ import {
 	CarouselNext,
 	CarouselPlayPause,
 } from "../../src/organisms/Carousel.js";
-import { mount } from "./helpers.js";
+import { disposeAll, mount } from "./helpers.js";
 
 const proto = HTMLElement.prototype;
 let moves = 0;
@@ -105,12 +105,12 @@ describe("nebula > Carousel autoplay", () => {
 		build(1000);
 		vi.advanceTimersByTime(1000);
 		expect(moves).toBe(1);
-		document.body.innerHTML = "";
+		disposeAll();
 		moves = 0;
 		build({ delay: 500, playOnInit: false });
 		vi.advanceTimersByTime(5000);
 		expect(moves).toBe(0);
-		document.body.innerHTML = "";
+		disposeAll();
 		build(false);
 		vi.advanceTimersByTime(5000);
 		expect(moves).toBe(0);

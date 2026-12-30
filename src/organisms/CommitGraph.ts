@@ -35,6 +35,7 @@ import {
 	onMount,
 	onUnmount,
 	type ReadSignal,
+	ref,
 	signal,
 	type TemplateResult,
 } from "@c9up/aurora";
@@ -126,7 +127,7 @@ function body<Row>(props: CommitGraphProps<Row>): TemplateResult {
 	const laneWidth = props.laneWidth ?? 12;
 	const listId = uid("commit-graph");
 	const optionId = (index: number): string => `${listId}-${index}`;
-	let listbox: HTMLElement | null = null;
+	const listbox = ref<HTMLElement>();
 	/**
 	 * False on the server and through hydration. Until then the rows sit in
 	 * the flow, one under the other: the server's window starts at the first
@@ -163,7 +164,7 @@ function body<Row>(props: CommitGraphProps<Row>): TemplateResult {
 	const count = (): number => shown().length;
 
 	const list = virtualList({
-		container: () => listbox,
+		container: () => listbox(),
 		count,
 		size: rowHeight,
 		overscan: 10,
@@ -179,7 +180,7 @@ function body<Row>(props: CommitGraphProps<Row>): TemplateResult {
 	const selectedId = (): string | undefined => read(props.selected);
 	const keys = virtualActive({
 		list,
-		container: () => listbox,
+		container: () => listbox(),
 		count,
 		id: optionId,
 		initial: shown().findIndex((entry) => entry.node.id === selectedId()),
@@ -203,7 +204,6 @@ function body<Row>(props: CommitGraphProps<Row>): TemplateResult {
 		lanes() === 0 ? 0 : lanes() * laneWidth + 4;
 
 	onMount(() => {
-		listbox = document.getElementById(listId);
 		mounted(true);
 		list.attach();
 	});
@@ -226,7 +226,7 @@ function body<Row>(props: CommitGraphProps<Row>): TemplateResult {
 	>
 		${withHeader ? renderHeader() : null}
 		<div
-			id="${listId}"
+			ref=${listbox}
 			data-slot="commit-graph-list"
 			role="listbox"
 			tabindex="0"

@@ -580,6 +580,8 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 		props.onComplete(finalAnswers());
 	}
 
+	// One handler for Enter, mod+Enter and the answers' digit or letter keys,
+	// whose set is only known from the page: not written with key modifiers.
 	function onKeyDown(event: KeyboardEvent): void {
 		if (event.defaultPrevented || event.isComposing) return;
 		const root = event.currentTarget;
@@ -610,6 +612,7 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 		if (props.shortcuts === undefined || typesText(event.target)) return;
 		const key =
 			props.shortcuts === "letters" ? event.key.toUpperCase() : event.key;
+		// The options are content the app gives the questionnaire.
 		const choice = [
 			...root.querySelectorAll<HTMLInputElement>(
 				"fieldset[data-active] input[data-shortcut]",

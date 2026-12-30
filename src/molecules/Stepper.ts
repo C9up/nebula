@@ -41,7 +41,6 @@
  */
 
 import {
-	byId,
 	component,
 	createContext,
 	effect,
@@ -49,6 +48,8 @@ import {
 	inject,
 	onMount,
 	provide,
+	type Ref,
+	ref,
 	signal,
 	untrack,
 } from "@c9up/aurora";
@@ -67,10 +68,19 @@ export type StepState = "upcoming" | "active" | "completed" | "error";
 type Orientation = "horizontal" | "vertical";
 
 interface StepIds {
-	readonly trigger: string;
 	readonly title: string;
 	readonly description: string;
 	readonly content: string;
+}
+
+/**
+ * A step's elements, held by `ref`: the part that renders one binds it, and
+ * arriving at the step reads them.
+ */
+interface StepElements {
+	readonly trigger: Ref<HTMLButtonElement>;
+	readonly title: Ref<HTMLElement>;
+	readonly content: Ref<HTMLDivElement>;
 }
 
 interface StepRecord {
@@ -88,6 +98,7 @@ interface StepperApi {
 	readonly completedLabel: string;
 	readonly errorLabel: string;
 	ids(step: number): StepIds;
+	elements(step: number): StepElements;
 	register(step: number, record: StepRecord): void;
 	stateOf(step: number): StepState;
 	reachable(step: number): boolean;
@@ -175,14 +186,24 @@ export const Stepper = component<StepperProps>((props) => {
 	function ids(step: number): StepIds {
 		let found = idsByStep.get(step);
 		if (found === undefined) {
-			const trigger = uid("stepper-trigger");
+			const base = uid("stepper-step");
 			found = {
-				trigger,
-				title: `${trigger}-title`,
-				description: `${trigger}-description`,
-				content: `${trigger}-content`,
+				title: `${base}-title`,
+				description: `${base}-description`,
+				content: `${base}-content`,
 			};
 			idsByStep.set(step, found);
+		}
+		return found;
+	}
+
+	const elementsByStep = new Map<number, StepElements>();
+
+	function elements(step: number): StepElements {
+		let found = elementsByStep.get(step);
+		if (found === undefined) {
+			found = { trigger: ref(), title: ref(), content: ref() };
+			elementsByStep.set(step, found);
 		}
 		return found;
 	}
@@ -209,17 +230,18 @@ export const Stepper = component<StepperProps>((props) => {
 
 	/** Focus the new step's title and say where the person now is. */
 	function arrive(step: number): void {
-		const stepIds = ids(step);
-		const panel = byId(stepIds.content);
+		const found = elements(step);
+		const panel = found.content();
+		// The heading comes from the app, inside a panel already held.
 		const heading = panel?.querySelector<HTMLElement>("h1, h2, h3, h4, h5, h6");
 		if (heading !== null && heading !== undefined) {
 			if (!heading.hasAttribute("tabindex")) heading.tabIndex = -1;
 			heading.focus();
 		} else {
-			(panel ?? byId(stepIds.trigger))?.focus();
+			(panel ?? found.trigger())?.focus();
 		}
 		const all = steps();
-		const title = byId(stepIds.title)?.textContent?.trim() ?? "";
+		const title = found.title()?.textContent?.trim() ?? "";
 		announced(
 			(props.announcement ?? stepOf)(all.indexOf(step) + 1, all.length, title),
 		);
@@ -244,6 +266,7 @@ export const Stepper = component<StepperProps>((props) => {
 		completedLabel: props.completedLabel ?? "Completed",
 		errorLabel: props.errorLabel ?? "Error",
 		ids,
+		elements,
 		register(step, record) {
 			records.set(step, record);
 			registered(untrack(() => registered()) + 1);
@@ -354,7 +377,6 @@ export interface StepperPartProps {
 export const StepperTrigger = component<StepperPartProps>((props) => {
 	const stepper = inject(StepperContext);
 	const step = useStep("StepperTrigger");
-	const ids = stepper.ids(step);
 	const status = (): string => {
 		const state = stepper.stateOf(step);
 		if (state === "completed") return stepper.completedLabel;
@@ -365,7 +387,7 @@ export const StepperTrigger = component<StepperPartProps>((props) => {
 	return html`<button
 		type="button"
 		data-slot="stepper-trigger"
-		id="${ids.trigger}"
+		ref=${stepper.elements(step).trigger}
 		data-state="${() => stepper.stateOf(step)}"
 		aria-current="${() => (stepper.current() === step ? "step" : undefined)}"
 		aria-disabled="${() => (stepper.reachable(step) ? undefined : "true")}"
@@ -416,6 +438,7 @@ export const StepperTitle = component<StepperPartProps>((props) => {
 	return html`<span
 		data-slot="stepper-title"
 		id="${stepper.ids(step).title}"
+		ref=${stepper.elements(step).title}
 		class="${() =>
 			cn(
 				"block text-sm font-medium group-data-[state=active]/stepper-item:font-semibold",
@@ -480,6 +503,7 @@ export const StepperContent = component<StepperContentProps>((props) => {
 	return html`<div
 		data-slot="stepper-content"
 		id="${ids.content}"
+		ref=${stepper.elements(step).content}
 		role="group"
 		aria-labelledby="${ids.title}"
 		tabindex="-1"

@@ -30,26 +30,34 @@
  * scroll rests, which looks the same, so nothing rewinds. `autoplay` rotates
  * the strip, holds on hover and focus, stops under `prefers-reduced-motion`,
  * and a `CarouselPlayPause` lets a person stop it (WCAG 2.2.2).
+ *
+ * There is no drag handling here, and no aurora `@swipe` or `@pan`: a finger
+ * scrolls the strip natively, with its momentum and the snap, and either
+ * gesture would set a `touch-action` that stops that scroll.
  */
 
 import {
 	component,
 	createContext,
+	debounce,
 	html,
 	inject,
 	memo,
+	on,
 	onMount,
 	onUnmount,
 	provide,
 	type ReadSignal,
+	type Ref,
+	ref,
 	signal,
+	untrack,
 } from "@c9up/aurora";
 import { type ButtonVariants, buttonVariants } from "../atoms/Button.js";
 import type { Parts, Slot } from "../lib/children.js";
 import { slot } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { ChevronLeftIcon, ChevronRightIcon } from "../lib/icons.js";
-import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 
 /** The events `on` and `off` know, as embla's `select` and `settle`. */
@@ -99,7 +107,8 @@ export interface CarouselApi {
 
 interface CarouselInternals {
 	readonly api: CarouselApi;
-	readonly trackId: string;
+	/** The scrolling element, which `CarouselContent` binds. */
+	readonly trackRef: Ref<HTMLDivElement>;
 	readonly horizontal: boolean;
 	readonly align: "start" | "center" | "end";
 	readonly dragFree: boolean;
@@ -194,7 +203,8 @@ interface Snaps {
 }
 
 export const Carousel = component<CarouselProps>((props) => {
-	const trackId = uid("carousel-track");
+	const trackRef = ref<HTMLDivElement>();
+	const rootRef = ref<HTMLDivElement>();
 	const horizontal = props.orientation !== "vertical";
 	const options = props.opts ?? {};
 	const loop = options.loop === true;
@@ -218,16 +228,19 @@ export const Carousel = component<CarouselProps>((props) => {
 		select: new Set(),
 		settle: new Set(),
 	};
-	let settleTimer: ReturnType<typeof setTimeout> | undefined;
-	let playTimer: ReturnType<typeof setTimeout> | undefined;
-	let motion: MediaQueryList | undefined;
-	let root: HTMLElement | null = null;
+	// Both end with the carousel: a waiting call is dropped when it unmounts.
+	// The first is the fallback where the browser has no `scrollend`, the
+	// second the autoplay's next move.
+	const settleLater = debounce(() => settle(), SETTLE_MS);
+	const moveLater = debounce(() => tick(), auto?.delay ?? 0);
 
 	const playing = memo(() => wanted() && !reduced());
 	const rotating = memo(() => playing() && !hovering() && !focusing());
 
+	// Untracked: an app's effect that scrolls or asks for the snaps does not
+	// run again because the element arrived or left.
 	function track(): HTMLElement | null {
-		return document.getElementById(trackId);
+		return untrack(() => trackRef());
 	}
 
 	/**
@@ -395,8 +408,7 @@ export const Carousel = component<CarouselProps>((props) => {
 	 * usual strips.
 	 */
 	function settle(): void {
-		if (settleTimer !== undefined) clearTimeout(settleTimer);
-		settleTimer = undefined;
+		settleLater.cancel();
 		const element = track();
 		if (element === null) return;
 		const found = snaps(element);
@@ -434,8 +446,7 @@ export const Carousel = component<CarouselProps>((props) => {
 		syncEdges();
 		// `scrollend` settles it at once where the browser has it; the timer
 		// is the fallback for those that do not.
-		if (settleTimer !== undefined) clearTimeout(settleTimer);
-		settleTimer = setTimeout(settle, SETTLE_MS);
+		settleLater();
 	}
 
 	/**
@@ -529,16 +540,17 @@ export const Carousel = component<CarouselProps>((props) => {
 
 	/** Autoplay: schedule the next move, or none when it should not rotate. */
 	function rearm(): void {
-		if (playTimer !== undefined) clearTimeout(playTimer);
-		playTimer = undefined;
-		if (auto === undefined || !rotating()) return;
-		playTimer = setTimeout(tick, auto.delay);
+		if (auto === undefined || !rotating()) {
+			moveLater.cancel();
+			return;
+		}
+		// Calling it again starts the delay over.
+		moveLater();
 	}
 
 	function tick(): void {
-		playTimer = undefined;
 		if (!rotating()) return;
-		if (typeof document !== "undefined" && document.hidden) {
+		if (document.hidden) {
 			rearm();
 			return;
 		}
@@ -597,11 +609,13 @@ export const Carousel = component<CarouselProps>((props) => {
 
 	function onFocusOut(event: FocusEvent): void {
 		const next = event.relatedTarget;
-		if (next instanceof Node && root?.contains(next) === true) return;
+		if (next instanceof Node && rootRef()?.contains(next) === true) return;
 		focusing(false);
 		rearm();
 	}
 
+	// The queries here look inside elements already held, whose content is the
+	// app's.
 	function clones(element: HTMLElement): void {
 		const own = real(element);
 		if (own.length === 0 || element.querySelector("[data-clone]") !== null)
@@ -623,11 +637,9 @@ export const Carousel = component<CarouselProps>((props) => {
 		element.append(...after);
 	}
 
+	on("window", "resize", onResize);
+
 	onMount(() => {
-		const own = document
-			.getElementById(trackId)
-			?.closest("[data-slot=carousel]");
-		root = own instanceof HTMLElement ? own : null;
 		const element = track();
 		if (element !== null) {
 			if (loop) clones(element);
@@ -643,11 +655,14 @@ export const Carousel = component<CarouselProps>((props) => {
 			}
 		}
 		syncEdges();
-		window.addEventListener("resize", onResize);
+		// Some test hosts have no `matchMedia`.
 		if (typeof window.matchMedia === "function") {
-			motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+			const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 			reduced(motion.matches);
-			motion.addEventListener("change", onMotion);
+			on(motion, "change", () => {
+				reduced(motion.matches);
+				rearm();
+			});
 		}
 		ready(true);
 		props.setApi?.(api);
@@ -659,16 +674,7 @@ export const Carousel = component<CarouselProps>((props) => {
 		refreshSnaps();
 	}
 
-	function onMotion(): void {
-		reduced(motion?.matches === true);
-		rearm();
-	}
-
 	onUnmount(() => {
-		if (settleTimer !== undefined) clearTimeout(settleTimer);
-		if (playTimer !== undefined) clearTimeout(playTimer);
-		window.removeEventListener("resize", onResize);
-		motion?.removeEventListener("change", onMotion);
 		listeners.clear();
 		for (const set of Object.values(events)) set.clear();
 	});
@@ -715,7 +721,7 @@ export const Carousel = component<CarouselProps>((props) => {
 
 	provide<CarouselInternals>(CarouselContext, {
 		api,
-		trackId,
+		trackRef,
 		horizontal,
 		align,
 		dragFree,
@@ -737,6 +743,7 @@ export const Carousel = component<CarouselProps>((props) => {
 	// (a new slide every few seconds would talk over the reader), and it is
 	// polite again as soon as a hover or the focus holds the rotation.
 	return html`<div
+		ref=${rootRef}
 		data-slot="carousel"
 		role="region"
 		aria-roledescription="${props.roleDescription ?? "carousel"}"
@@ -820,7 +827,7 @@ export const CarouselContent = component<CarouselContentProps>((props) => {
 	const carousel = inject(CarouselContext);
 	return html`<div data-slot="carousel-content" class="overflow-hidden">
 		<div
-			id="${carousel.trackId}"
+			ref=${carousel.trackRef}
 			tabindex="0"
 			@scroll="${() => carousel.onScroll()}"
 			@scrollend="${() => carousel.onScrollEnd()}"

@@ -156,6 +156,8 @@ export const ToggleGroup = component<ToggleGroupProps>((props) => {
 		return (pressed ?? enabled[0])?.value === value;
 	}
 
+	// Written by hand rather than with key modifiers: several keys share one
+	// move, and Left and Right are mirrored in a right-to-left page.
 	function onKeyDown(event: KeyboardEvent): void {
 		const root = event.currentTarget;
 		if (!(root instanceof HTMLElement)) return;
@@ -165,6 +167,8 @@ export const ToggleGroup = component<ToggleGroupProps>((props) => {
 			step = forward(event.key, root);
 		else if (vertical && event.key === "ArrowDown") step = 1;
 		else if (vertical && event.key === "ArrowUp") step = -1;
+		// The items are the app's content, looked for inside the element that got
+		// the key.
 		const buttons = [
 			...root.querySelectorAll<HTMLButtonElement>(
 				"[data-slot='toggle-group-item']",

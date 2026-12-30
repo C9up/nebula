@@ -37,12 +37,14 @@
 
 import {
 	component,
+	debounce,
 	each,
 	html,
 	memo,
 	onMount,
 	onUnmount,
 	type ReadSignal,
+	ref,
 	signal,
 	type TemplateResult,
 	untrack,
@@ -218,6 +220,23 @@ function isThenable<T>(
 	return "then" in value && typeof value.then === "function";
 }
 
+/** Whether two flattenings show one row alike; `parent` is not shown. */
+function sameNode<T>(
+	a: TreeNode<T> | undefined,
+	b: TreeNode<T> | undefined,
+): boolean {
+	if (a === undefined || b === undefined) return a === b;
+	return (
+		a.item === b.item &&
+		a.level === b.level &&
+		a.setsize === b.setsize &&
+		a.posinset === b.posinset &&
+		a.branch === b.branch &&
+		a.expanded === b.expanded &&
+		a.status === b.status
+	);
+}
+
 /** Above the first row and below the last, in pixels (`py-1`). */
 const PADDING = 4;
 
@@ -236,7 +255,7 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 	const labels = props.labels ?? {};
 	const treeId = uid("tree");
 	const rowId = (index: number): string => `${treeId}-${index}`;
-	let tree: HTMLElement | null = null;
+	const tree = ref<HTMLElement>();
 	/** False on the server and through hydration: the rows sit in the flow. */
 	const mounted = signal(false);
 	const announcement = signal("");
@@ -331,7 +350,7 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 	// ── The list and the active row ────────────────────────────────────────
 
 	const list = virtualList({
-		container: () => tree,
+		container: () => tree(),
 		count,
 		size: rowHeight,
 		overscan: 8,
@@ -421,14 +440,13 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 	}
 
 	let buffer = "";
-	let bufferTimer: ReturnType<typeof setTimeout> | undefined;
+	const forget = debounce(() => {
+		buffer = "";
+	}, TYPEAHEAD_RESET);
 
 	function typeAhead(character: string): void {
 		buffer += character.toLowerCase();
-		if (bufferTimer !== undefined) clearTimeout(bufferTimer);
-		bufferTimer = setTimeout(() => {
-			buffer = "";
-		}, TYPEAHEAD_RESET);
+		forget();
 		const flat = untrack(nodes);
 		const from = untrack(activeIndex);
 		// One letter repeated steps through the rows starting with it.
@@ -462,7 +480,7 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 		const index = at === -1 ? 0 : at;
 		const node = flat[index];
 		if (node === undefined) return;
-		const rtl = isRightToLeft(tree);
+		const rtl = isRightToLeft(untrack(tree));
 		const into = rtl ? "ArrowLeft" : "ArrowRight";
 		const out = rtl ? "ArrowRight" : "ArrowLeft";
 		switch (event.key) {
@@ -535,14 +553,10 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 	}
 
 	onMount(() => {
-		tree = document.getElementById(treeId);
 		mounted(true);
 		list.attach();
 	});
-	onUnmount(() => {
-		list.destroy();
-		if (bufferTimer !== undefined) clearTimeout(bufferTimer);
-	});
+	onUnmount(() => list.destroy());
 
 	const empty = memo(() => count() === 0);
 
@@ -551,7 +565,7 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 		class="${cn("relative flex h-80 min-h-0 flex-col overflow-hidden rounded-lg border", props.class)}"
 	>
 		<div
-			id="${treeId}"
+			ref=${tree}
 			data-slot="tree"
 			role="tree"
 			tabindex="0"
@@ -582,7 +596,14 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 
 	/** One row, built once per node id; its index follows the node. */
 	function renderRow(item: ReadSignal<VirtualItem>): TemplateResult {
-		const node = (): TreeNode<T> | undefined => nodes()[item().index];
+		// Found by the row's id, not its place: when the list changes, the place
+		// is stale until the window is published again, and the row showed
+		// another node in between. A memo, so that the bindings re-run only when
+		// this node changed, not each time the list was flattened anew.
+		const key = String(untrack(item).key);
+		const node = memo(() => nodes()[indexById().get(key) ?? -1], {
+			equals: sameNode,
+		});
 		// The last node the row showed: a row on its way out still reads one.
 		const first = untrack(node);
 		if (first === undefined) return html``;
@@ -592,10 +613,11 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 			if (found !== undefined) last = found;
 			return last;
 		};
-		const isSelected = (): boolean => {
+		const isSelected = memo((): boolean => {
 			const found = node();
 			return found !== undefined && selected.current().has(found.id);
-		};
+		});
+		const isActive = memo(() => activeIndex() === item().index);
 		const level = (): number => node()?.level ?? 1;
 		const status = (): TreeLoadStatus => node()?.status ?? "idle";
 		const textId = (): string => `${rowId(item().index)}-text`;
@@ -604,7 +626,7 @@ function body<T>(props: TreeProps<T>): TemplateResult {
 			id="${() => rowId(item().index)}"
 			data-slot="tree-item"
 			data-index="${() => item().index}"
-			data-active="${() => (activeIndex() === item().index ? "true" : undefined)}"
+			data-active="${() => (isActive() ? "true" : undefined)}"
 			data-state="${() => {
 				const found = node();
 				if (found === undefined || !found.branch) return undefined;

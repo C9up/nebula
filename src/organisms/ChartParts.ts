@@ -20,7 +20,7 @@
  * name written as text wherever its colour appears.
  */
 
-import { component, html, onMount, type TemplateResult } from "@c9up/aurora";
+import { component, html, type TemplateResult } from "@c9up/aurora";
 import type { Child } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
 import { uid } from "../lib/id.js";
@@ -167,11 +167,8 @@ export interface ChartContainerProps {
  */
 export const ChartContainer = component<ChartContainerProps>((props) => {
 	const chartId = `chart-${props.id ?? uid("chart")}`;
-	onMount(() => {
-		const node = document.querySelector<HTMLElement>(
-			`[data-chart="${chartId}"]`,
-		);
-		if (node === null) return;
+	/** Set through the CSSOM, on this container's own element. */
+	const paint = (node: HTMLElement): void => {
 		const variables = chartStyleVariables(props.config, "light");
 		for (const [key, entry] of Object.entries(props.config)) {
 			if (entry.theme !== undefined) {
@@ -186,8 +183,9 @@ export const ChartContainer = component<ChartContainerProps>((props) => {
 				);
 			}
 		}
-	});
+	};
 	return html`<div
+		ref=${paint}
 		data-slot="chart-container"
 		data-chart="${chartId}"
 		class="${cn(

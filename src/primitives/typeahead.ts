@@ -17,6 +17,8 @@
  * hit in the list and the cycling rule could never take effect.
  */
 
+import { timeout } from "@c9up/aurora";
+
 const RESET_AFTER_MS = 1000;
 
 export interface TypeaheadOptions {
@@ -45,17 +47,19 @@ export interface Typeahead {
 export function typeahead(options: TypeaheadOptions): Typeahead {
 	const resetAfter = options.resetAfter ?? RESET_AFTER_MS;
 	let buffer = "";
-	let timer: ReturnType<typeof setTimeout> | undefined;
+	let stopTimer: (() => void) | undefined;
 
 	function reset(): void {
 		buffer = "";
-		if (timer !== undefined) clearTimeout(timer);
-		timer = undefined;
+		stopTimer?.();
+		stopTimer = undefined;
 	}
 
+	// Started from a keydown, so no component or effect owns the timer: it
+	// ends on its own, or through `reset`.
 	function restartTimer(): void {
-		if (timer !== undefined) clearTimeout(timer);
-		timer = setTimeout(reset, resetAfter);
+		stopTimer?.();
+		stopTimer = timeout(reset, resetAfter);
 	}
 
 	return {
@@ -85,6 +89,9 @@ export function typeahead(options: TypeaheadOptions): Typeahead {
 
 /**
  * Is this keypress search input?
+ *
+ * Any key can be input, so this is read from `event.key` by hand: there is no
+ * one key for an event modifier to name.
  *
  * Single printable characters only. `event.key` is `"a"` for a letter but
  * `"ArrowDown"` or `"Enter"` for a control key, so a length check separates

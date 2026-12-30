@@ -14,6 +14,11 @@
  * told apart by colour alone: slices are separated by a line, every entry has
  * its name in the legend, the tooltip and the table (and on the drawing with
  * `labels`), and the legend draws each in its own shape.
+ *
+ * The pointer is read from `pointermove` and `pointerdown`, not through
+ * aurora's `@pan`: a chart follows a hover and a tap with no distance to pass,
+ * and `@pan` would set `touch-action: none`, which stops the page scrolling
+ * under a finger laid on the chart.
  */
 
 import { component, html, signal, type TemplateResult } from "@c9up/aurora";
@@ -80,6 +85,8 @@ function polarFigure(options: PolarFigure): TemplateResult {
 	const count = options.count;
 	const active = signal<number | undefined>(undefined);
 
+	// Four arrows, Home, End and Escape, which is only taken while a point is
+	// read: one dispatcher by hand rather than a binding per key.
 	function onKeyDown(event: KeyboardEvent): void {
 		if (count === 0) return;
 		const current = active();
