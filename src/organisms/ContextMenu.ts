@@ -16,6 +16,9 @@
  * Touch gets a long press, because there is no right button. It is cancelled
  * by movement, so a scroll that starts on the region does not open a menu
  * under the thumb.
+ *
+ * Closing gives the focus back to what held it before the menu, since the
+ * point the menu is anchored to cannot take it.
  */
 
 import {
@@ -51,6 +54,8 @@ interface ContextMenuApi extends MenuOwner {
 	readonly open: () => boolean;
 	/** `anchor` is the zero-size element of the region that was asked. */
 	openAt(anchor: Ref<HTMLElement>, x: number, y: number): void;
+	/** A press on a region: note what holds the focus before it moves. */
+	pressed(): void;
 	startLongPress(anchor: Ref<HTMLElement>, event: PointerEvent): void;
 	cancelLongPress(): void;
 	register(content: RegisteredContent): void;
@@ -69,6 +74,8 @@ export const ContextMenu = component<ContextMenuProps>((props) => {
 	let content: RegisteredContent | undefined;
 	let unwire: (() => void) | null = null;
 	let anchor: Ref<HTMLElement> | undefined;
+	let beforePress: HTMLElement | null = null;
+	let returnTo: HTMLElement | null = null;
 
 	function setOpen(next: boolean): void {
 		open(next);
@@ -81,6 +88,9 @@ export const ContextMenu = component<ContextMenuProps>((props) => {
 
 	function openAt(from: Ref<HTMLElement>, x: number, y: number): void {
 		anchor = from;
+		// Already open when a long press is followed by the browser's own
+		// `contextmenu`: the focus is in the menu by then.
+		if (!untrack(() => open())) returnTo = focusedElement() ?? beforePress;
 		const element = anchorElement();
 		if (element !== null) {
 			element.style.left = `${x}px`;
@@ -94,6 +104,9 @@ export const ContextMenu = component<ContextMenuProps>((props) => {
 	provide<ContextMenuApi>(ContextMenuContext, {
 		open: () => open(),
 		openAt,
+		pressed() {
+			beforePress = focusedElement();
+		},
 		startLongPress(from, event) {
 			if (event.pointerType !== "touch") return;
 			longPress(from, event.clientX, event.clientY);
@@ -111,6 +124,7 @@ export const ContextMenu = component<ContextMenuProps>((props) => {
 		const registered = content;
 		floatingSurface({
 			anchor: anchorElement,
+			returnFocus: () => returnTo,
 			open: () => open(),
 			onClose: () => setOpen(false),
 			placement: "bottom-start",
@@ -146,8 +160,10 @@ export const ContextMenuTrigger = component<ContextMenuTriggerProps>(
 			class="${() => cn("select-none", read(props.class))}"
 			@contextmenu.prevent="${(event: MouseEvent) =>
 				menu.openAt(anchor, event.clientX, event.clientY)}"
-			@pointerdown="${(event: PointerEvent) =>
-				menu.startLongPress(anchor, event)}"
+			@pointerdown="${(event: PointerEvent) => {
+				menu.pressed();
+				menu.startLongPress(anchor, event);
+			}}"
 			@pointerup="${() => menu.cancelLongPress()}"
 			@pointermove="${() => menu.cancelLongPress()}"
 			@pointercancel="${() => menu.cancelLongPress()}"
@@ -205,6 +221,19 @@ export type {
 	MenuSubProps as ContextMenuSubProps,
 	MenuSubTriggerProps as ContextMenuSubTriggerProps,
 } from "../primitives/menuParts.js";
+
+/**
+ * The element that holds the focus, or null when nothing does.
+ *
+ * Read at the press as well as at the opening: a right press on something that
+ * cannot take the focus drops it to `<body>` before `contextmenu` fires.
+ */
+function focusedElement(): HTMLElement | null {
+	const active = document.activeElement;
+	return active instanceof HTMLElement && active !== document.body
+		? active
+		: null;
+}
 
 function renderPanel(
 	registered: RegisteredContent,

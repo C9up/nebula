@@ -14,6 +14,9 @@ import {
 	ContextMenu,
 	ContextMenuContent,
 	ContextMenuItem,
+	ContextMenuSub,
+	ContextMenuSubContent,
+	ContextMenuSubTrigger,
 	ContextMenuTrigger,
 } from "../../src/organisms/ContextMenu.js";
 import { DatePicker } from "../../src/organisms/DatePicker.js";
@@ -23,6 +26,9 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
+	DropdownMenuSub,
+	DropdownMenuSubContent,
+	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "../../src/organisms/DropdownMenu.js";
 import {
@@ -195,16 +201,46 @@ describe("hydrated anchored surfaces", () => {
 		await gone("dropdown-menu-content");
 	});
 
+	it("DropdownMenu, after an item of a submenu is chosen", async () => {
+		hydrated(() =>
+			DropdownMenu({
+				children: () =>
+					html`${DropdownMenuTrigger({ children: "Open" })}${DropdownMenuContent(
+						{
+							children: () =>
+								DropdownMenuSub({
+									children: () =>
+										html`${DropdownMenuSubTrigger({ children: "More" })}${DropdownMenuSubContent(
+											{
+												children: () => DropdownMenuItem({ children: "Print" }),
+											},
+										)}`,
+								}),
+						},
+					)}`,
+			}),
+		);
+		const trigger = find("[data-slot=dropdown-menu-trigger]");
+		trigger.focus();
+		await userEvent.keyboard("{ArrowDown}{ArrowRight}");
+		expect(document.activeElement?.textContent?.trim()).toBe("Print");
+		await userEvent.keyboard("{Enter}");
+		expect(document.activeElement).toBe(trigger);
+		await gone("dropdown-menu-content");
+	});
+
 	it("ContextMenu", async () => {
 		hydrated(() =>
 			ContextMenu({
 				children: () =>
-					html`${ContextMenuTrigger({ children: html`<div style="width:300px;height:100px">Here</div>` })}${ContextMenuContent(
+					html`${ContextMenuTrigger({ children: html`<div style="width:300px;height:100px"><button id="in">In</button></div>` })}${ContextMenuContent(
 						{ children: () => ContextMenuItem({ children: "Cut" }) },
 					)}`,
 			}),
 		);
 		const region = find("[data-slot=context-menu-trigger]");
+		const inside = find("#in");
+		inside.focus();
 		await userEvent.click(region, {
 			button: "right",
 			position: { x: 40, y: 30 },
@@ -217,7 +253,81 @@ describe("hydrated anchored surfaces", () => {
 			expect(Math.abs((panel?.top ?? 0) - at.top - 32)).toBeLessThan(2);
 		});
 		await userEvent.keyboard("{Escape}");
+		expect(document.activeElement).toBe(inside);
 		await gone("context-menu-content");
+	});
+
+	describe("ContextMenu gives the focus back", () => {
+		const page = () =>
+			html`<button id="before">Before</button>${ContextMenu({
+				children: () =>
+					html`${ContextMenuTrigger({ children: html`<div style="width:300px;height:100px">Here</div>` })}${ContextMenuContent(
+						{
+							children: () =>
+								html`${ContextMenuItem({ children: "Cut" })}${ContextMenuSub({
+									children: () =>
+										html`${ContextMenuSubTrigger({ children: "More" })}${ContextMenuSubContent(
+											{
+												children: () => ContextMenuItem({ children: "Print" }),
+											},
+										)}`,
+								})}`,
+						},
+					)}`,
+			})}<button id="after" style="position:fixed;right:8px;bottom:8px">After</button>`;
+
+		async function opened(): Promise<HTMLElement> {
+			hydrated(page);
+			const before = find("#before");
+			before.focus();
+			await userEvent.click(find("[data-slot=context-menu-trigger]"), {
+				button: "right",
+				position: { x: 40, y: 30 },
+			});
+			await vi.waitFor(() =>
+				expect(document.activeElement).toBe(
+					find("[data-slot=context-menu-content]"),
+				),
+			);
+			return before;
+		}
+
+		it("to an element outside the region, after Escape", async () => {
+			const before = await opened();
+			await userEvent.keyboard("{Escape}");
+			expect(document.activeElement).toBe(before);
+		});
+
+		it("after an item is chosen", async () => {
+			const before = await opened();
+			await userEvent.keyboard("{ArrowDown}{Enter}");
+			expect(document.activeElement).toBe(before);
+			await gone("context-menu-content");
+		});
+
+		it("after an item of a submenu is chosen", async () => {
+			const before = await opened();
+			await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowRight}");
+			expect(document.activeElement?.textContent?.trim()).toBe("Print");
+			await userEvent.keyboard("{Enter}");
+			expect(document.activeElement).toBe(before);
+			await gone("context-menu-content");
+		});
+
+		it("after Escape in a submenu", async () => {
+			const before = await opened();
+			await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowRight}{Escape}");
+			expect(document.activeElement).toBe(before);
+			await gone("context-menu-content");
+		});
+
+		it("but not over an element clicked outside", async () => {
+			await opened();
+			const after = find("#after");
+			await userEvent.click(after);
+			await gone("context-menu-content");
+			expect(document.activeElement).toBe(after);
+		});
 	});
 
 	it("Menubar", async () => {

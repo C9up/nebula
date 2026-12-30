@@ -42,6 +42,11 @@ export interface FloatingSurfaceOptions {
 	 */
 	positionAnchor?: () => HTMLElement | null;
 	/**
+	 * What focus returns to, when it is not the trigger. ContextMenu's anchor is
+	 * a point under the pointer, which cannot hold focus.
+	 */
+	returnFocus?: () => HTMLElement | null;
+	/**
 	 * Place the surface yourself instead of against a side of the anchor.
 	 * Select's item-aligned position lays the chosen option over its trigger,
 	 * which no side/align pair expresses. `wrapper` is the bare portal host;
@@ -255,9 +260,16 @@ export function floatingSurface(options: FloatingSurfaceOptions): void {
 		// Detach behaviour first, then animate out. A surface that is fading
 		// should not still be answering Escape or repositioning itself.
 		disarm(current);
-		returnFocusToAnchor(current.element, current.anchor);
-		current.element.setAttribute("data-state", "closed");
+		// Before the focus goes back: a menu closes its submenus here, and hands
+		// the focus one of them held to the panel.
 		options.onClosed?.();
+		giveFocusBack(
+			current.element,
+			options.returnFocus === undefined
+				? current.anchor
+				: options.returnFocus(),
+		);
+		current.element.setAttribute("data-state", "closed");
 
 		current.cancelExit = onExitFinished(current.element, () => {
 			current.mount.close();
@@ -266,7 +278,7 @@ export function floatingSurface(options: FloatingSurfaceOptions): void {
 	}
 
 	/**
-	 * Hand focus back to the anchor when the surface held it.
+	 * Hand focus back to `target` when the surface held it.
 	 *
 	 * Dismissal by keyboard leaves focus inside a subtree that is about to be
 	 * removed; without this it falls to `<body>` and the next Tab restarts at
@@ -279,13 +291,13 @@ export function floatingSurface(options: FloatingSurfaceOptions): void {
 	 * surface has already restored focus by the time this runs, and the guard
 	 * makes it a no-op there too.
 	 */
-	function returnFocusToAnchor(
+	function giveFocusBack(
 		surface: HTMLElement,
-		anchor: HTMLElement,
+		target: HTMLElement | null,
 	): void {
 		const active = document.activeElement;
 		if (!(active instanceof Node) || !surface.contains(active)) return;
-		focusSilently(anchor);
+		focusSilently(target);
 	}
 
 	/**

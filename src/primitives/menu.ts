@@ -490,6 +490,9 @@ export function wireMenu(
 				inner();
 				layer.remove();
 				position.stop();
+				// Back to its row, or the focus falls to `<body>` with the panel
+				// and the menu closing behind it has none to give back.
+				if (element.contains(document.activeElement)) focusSilently(trigger);
 				mount.close();
 				trigger.setAttribute("aria-expanded", "false");
 				trigger.setAttribute("data-state", "closed");
