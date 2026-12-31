@@ -615,62 +615,119 @@ export const ResizablePanelGroup = component<ResizablePanelGroupProps>(
 			return null;
 		}
 
-		/** Sets one panel's size; the others make up the difference. */
-		function setPanelSize(index: number, target: number, final = true): void {
-			const base = untrack(() => layout()).slice();
+		/**
+		 * `base` with one panel brought as near `target` as the others allow, or
+		 * null when it cannot move. They keep their minimum, unless `collapse`
+		 * lets those that can give all their room. No panel is left between its
+		 * collapsed size and its minimum.
+		 */
+		function resized(
+			base: number[],
+			index: number,
+			target: number,
+			collapse: boolean,
+		): number[] | null {
 			const size = base[index];
-			if (size === undefined) return;
-			const { max } = bounds(index);
-			const low = lowest(index);
-			let goal = Math.min(Math.max(target, low), max);
-			if (collapsible(index) && goal < bounds(index).min) {
-				goal = collapsedSize(index);
-			}
-			let delta = goal - size;
-			if (Math.abs(delta) <= EPS) return;
+			if (size === undefined) return null;
+			const { min, max } = bounds(index);
+			let goal = Math.min(Math.max(target, lowest(index)), max);
+			if (collapsible(index) && goal < min) goal = collapsedSize(index);
+			const grows = goal > size;
+			let left = Math.abs(goal - size);
+			if (left <= EPS) return null;
 			const order: number[] = [];
 			for (let at = index + 1; at < base.length; at++) order.push(at);
 			for (let at = index - 1; at >= 0; at--) order.push(at);
+			const others = order.filter((at) => entries[at]?.props.disabled !== true);
 			const next = base.slice();
-			let left = Math.abs(delta);
-			for (const at of order) {
-				if (left <= EPS) break;
-				if (entries[at]?.props.disabled === true) continue;
+			for (const at of others) {
 				const other = base[at] ?? 0;
-				const room =
-					delta > 0 ? other - floorOf(at, other) : bounds(at).max - other;
-				const used = Math.min(left, Math.max(0, room));
-				next[at] = other + (delta > 0 ? -used : used);
+				const used = Math.min(
+					left,
+					Math.max(
+						0,
+						grows ? other - floorOf(at, other) : bounds(at).max - other,
+					),
+				);
+				// Too little to open a collapsed panel to its minimum.
+				if (
+					!grows &&
+					isCollapsed(at, other) &&
+					other + used < bounds(at).min - EPS
+				)
+					continue;
+				next[at] = other + (grows ? -used : used);
 				left -= used;
 			}
-			delta = Math.sign(delta) * (Math.abs(delta) - left);
-			next[index] = size + delta;
-			if (Math.abs(delta) > EPS) commit(next, final, false);
+			if (grows && collapse) {
+				for (const at of others) {
+					const given = (next[at] ?? 0) - collapsedSize(at);
+					if (!collapsible(at) || given <= EPS || given > left + EPS) continue;
+					next[at] = collapsedSize(at);
+					left -= given;
+				}
+			}
+			const reached = grows ? goal - left : goal + left;
+			if (Math.abs(reached - size) <= EPS) return null;
+			if (!isCollapsed(index, reached) && reached < min - EPS) {
+				return grows || size <= min + EPS
+					? null
+					: resized(base, index, min, collapse);
+			}
+			next[index] = reached;
+			return next;
+		}
+
+		function setPanelSize(index: number, target: number, user: boolean): void {
+			const next = resized(
+				untrack(() => layout()),
+				index,
+				target,
+				false,
+			);
+			if (next !== null) commit(next, true, user);
+		}
+
+		/**
+		 * The layout Home (`"min"`) or End (`"max"`) leads to. The bounds a handle
+		 * announces are read from it, so they are the ones the keys reach.
+		 */
+		function edge(handle: number, side: "min" | "max"): number[] {
+			const base = layout();
+			// The caller tells "nowhere to go" by getting this very array back.
+			if (entries[handle]?.props.disabled === true) return base;
+			const target = side === "min" ? lowest(handle) : bounds(handle).max;
+			return resized(base, handle, target, true) ?? base;
+		}
+
+		/**
+		 * The size a collapsed panel opens to: the one it had, else its default. A
+		 * layout restored with it collapsed knows no other, and the default may
+		 * itself be collapsed.
+		 */
+		function openSize(index: number): number {
+			const known = entries[index]?.lastExpanded ?? initial(false)[index] ?? 0;
+			if (!isCollapsed(index, known)) return known;
+			const { min } = bounds(index);
+			return min > collapsedSize(index) + EPS ? min : 100 / entries.length;
+		}
+
+		function setCollapsed(index: number, to: boolean, user: boolean): void {
+			const size = untrack(() => layout())[index] ?? 0;
+			if (!collapsible(index) || isCollapsed(index, size) === to) return;
+			setPanelSize(index, to ? collapsedSize(index) : openSize(index), user);
 		}
 
 		function panelApi(index: () => number): ResizablePanelHandle {
 			const size = (): number => untrack(() => layout())[index()] ?? 0;
 			return {
-				collapse() {
-					const at = index();
-					if (collapsible(at) && !isCollapsed(at, size())) {
-						setPanelSize(at, collapsedSize(at));
-					}
-				},
-				expand() {
-					const at = index();
-					if (!isCollapsed(at, size())) return;
-					const entry = entries[at];
-					setPanelSize(
-						at,
-						Math.max(bounds(at).min, entry?.lastExpanded ?? bounds(at).min),
-					);
-				},
+				collapse: () => setCollapsed(index(), true, false),
+				expand: () => setCollapsed(index(), false, false),
 				getSize: () => panelSize(size()),
 				isCollapsed: () => isCollapsed(index(), size()),
 				resize(next) {
 					const value = pct(next);
-					if (value !== undefined) setPanelSize(index(), value);
+					if (value !== undefined) setPanelSize(index(), value, false);
 				},
 			};
 		}
@@ -679,16 +736,14 @@ export const ResizablePanelGroup = component<ResizablePanelGroupProps>(
 			const current = untrack(() => layout());
 			for (const index of [handle, handle + 1]) {
 				if (!collapsible(index)) continue;
-				const api = panelApi(() => index);
-				if (isCollapsed(index, current[index] ?? 0)) api.expand();
-				else api.collapse();
+				setCollapsed(index, !isCollapsed(index, current[index] ?? 0), true);
 				return true;
 			}
 			if (!force) return false;
 			// Nothing collapses here: a double-click puts the two panes back.
 			const defaults = initial(false);
 			const target = defaults[handle];
-			if (target !== undefined) setPanelSize(handle, target);
+			if (target !== undefined) setPanelSize(handle, target, true);
 			return true;
 		}
 
@@ -709,12 +764,10 @@ export const ResizablePanelGroup = component<ResizablePanelGroupProps>(
 			panelId: (index) => entries[index]?.elementId,
 			range: (index) => {
 				count();
-				const { max } = bounds(index);
-				const others = entries.reduce(
-					(sum, _entry, at) => (at === index ? sum : sum + lowest(at)),
-					0,
-				);
-				return { min: lowest(index), max: Math.min(max, 100 - others) };
+				return {
+					min: edge(index, "min")[index] ?? 0,
+					max: edge(index, "max")[index] ?? 100,
+				};
 			},
 			registerPanel(panelProps, elementId, element) {
 				const entry: Entry = {
@@ -769,7 +822,7 @@ export const ResizablePanelGroup = component<ResizablePanelGroupProps>(
 						? "ArrowLeft"
 						: "ArrowRight"
 					: "ArrowDown";
-				const base = untrack(() => layout()).slice();
+				const base = untrack(() => layout());
 				if (event.key === back || event.key === forward) {
 					event.preventDefault();
 					const next = transfer(
@@ -779,12 +832,10 @@ export const ResizablePanelGroup = component<ResizablePanelGroupProps>(
 						"key",
 					);
 					if (next !== null) commit(next, true, true);
-				} else if (event.key === "Home") {
+				} else if (event.key === "Home" || event.key === "End") {
 					event.preventDefault();
-					setPanelSize(handle, lowest(handle));
-				} else if (event.key === "End") {
-					event.preventDefault();
-					setPanelSize(handle, bounds(handle).max);
+					const next = edge(handle, event.key === "Home" ? "min" : "max");
+					if (next !== base) commit(next, true, true);
 				} else if (event.key === "Enter") {
 					if (toggle(handle, false)) event.preventDefault();
 				}

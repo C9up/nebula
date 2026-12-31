@@ -151,6 +151,53 @@ describe("Resizable, window splitter", () => {
 		view.dispose();
 	});
 
+	it("announces the bounds Home and End reach", () => {
+		const cases: { panels: Spec[]; min: string; max: string }[] = [
+			// The neighbour cannot grow past its own maximum.
+			{ panels: [{}, { maxSize: 60 }], min: "40", max: "100" },
+			// A collapsible neighbour gives all its room.
+			{
+				panels: [{}, { collapsible: true, minSize: 20 }],
+				min: "0",
+				max: "100",
+			},
+			// It only collapses when this panel can take all of it.
+			{
+				panels: [{ maxSize: 90 }, { collapsible: true, minSize: 20 }],
+				min: "0",
+				max: "80",
+			},
+			// A collapsible panel is never left between collapsed and its minimum.
+			{
+				panels: [{ collapsible: true, minSize: 20 }, { maxSize: 90 }],
+				min: "20",
+				max: "100",
+			},
+			{ panels: [{ disabled: true }, {}], min: "50", max: "50" },
+			{
+				panels: [{}, { disabled: true, defaultSize: 30 }, {}],
+				min: "0",
+				max: "70",
+			},
+		];
+		for (const { panels, min, max } of cases) {
+			const view = mount(group(panels));
+			const [handle] = handles(view.host);
+			for (const [key, bound] of [
+				["Home", min],
+				["End", max],
+				["Home", min],
+			] as const) {
+				expect(handle?.getAttribute("aria-valuemin")).toBe(min);
+				expect(handle?.getAttribute("aria-valuemax")).toBe(max);
+				handle?.dispatchEvent(press(key));
+				expect(handle?.getAttribute("aria-valuenow")).toBe(bound);
+				expect(sizes(view.host).reduce((sum, size) => sum + size, 0)).toBe(100);
+			}
+			view.dispose();
+		}
+	});
+
 	it("does nothing when disabled", () => {
 		const view = mount(group([{}, {}], { disabled: true }));
 		const [first] = handles(view.host);
@@ -238,6 +285,71 @@ describe("Resizable, collapse", () => {
 		expect(handle?.getAttribute("aria-valuemin")).toBe("4");
 		handle?.dispatchEvent(press("ArrowRight"));
 		expect(sizes(view.host)[0]).toBe(15);
+		view.dispose();
+	});
+
+	it("opens a panel whose saved layout has it collapsed", () => {
+		const reopen: Record<string, (at: ParentNode, api: () => void) => void> = {
+			Enter: (host) => handles(host)[0]?.dispatchEvent(press("Enter")),
+			"double-click": (host) =>
+				handles(host)[0]?.dispatchEvent(
+					new MouseEvent("dblclick", { bubbles: true }),
+				),
+			"expand()": (_host, expand) => expand(),
+		};
+		const cases: { panel: Spec; size: number }[] = [
+			{ panel: { collapsible: true, defaultSize: 30 }, size: 30 },
+			{ panel: { collapsible: true }, size: 50 },
+			{ panel: { collapsible: true, minSize: 20, defaultSize: 0 }, size: 20 },
+			{ panel: { collapsible: true, defaultSize: 0 }, size: 50 },
+		];
+		for (const { panel, size } of cases) {
+			for (const [how, open] of Object.entries(reopen)) {
+				const store = new Map<string, string>([
+					["nebula:resizable:split", "[0,100]"],
+				]);
+				const refs: ResizablePanelHandle[] = [];
+				const view = mount(
+					group([{ ...panel, panelRef: (api) => refs.push(api) }, {}], {
+						autoSaveId: "split",
+						storage: {
+							getItem: (key) => store.get(key) ?? null,
+							setItem: (key, value) => void store.set(key, value),
+						},
+					}),
+				);
+				expect(sizes(view.host), how).toEqual([0, 100]);
+				open(view.host, () => handleOf(refs).expand());
+				expect(sizes(view.host), how).toEqual([size, 100 - size]);
+				view.dispose();
+			}
+		}
+	});
+
+	it("tells a key or a double-click from a call", () => {
+		const done = vi.fn();
+		const refs: ResizablePanelHandle[] = [];
+		const view = mount(
+			group(
+				[
+					{ collapsible: true, defaultSize: 30, panelRef: (a) => refs.push(a) },
+					{},
+				],
+				{ onLayoutChanged: done },
+			),
+		);
+		const [handle] = handles(view.host);
+		const last = () => done.mock.calls.at(-1)?.[1];
+		for (const key of ["End", "Home", "Enter"]) {
+			handle?.dispatchEvent(press(key));
+			expect(last(), key).toEqual({ isUserInteraction: true });
+		}
+		handleOf(refs).resize(40);
+		expect(last()).toEqual({ isUserInteraction: false });
+		handle?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+		expect(last()).toEqual({ isUserInteraction: true });
+		handleOf(refs).expand();
+		expect(last()).toEqual({ isUserInteraction: false });
 		view.dispose();
 	});
 
