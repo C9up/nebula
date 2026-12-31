@@ -389,11 +389,11 @@ describe("Chart > config", () => {
 		}
 	});
 
-	it("tells series apart without colour: names and shapes in the legend", () => {
+	it("tells series apart without colour: names and dashes in the legend", () => {
 		const host = server();
-		const shapes = [
-			...host.querySelectorAll("[data-slot='chart-legend'] path"),
-		].map((p) => p.getAttribute("d"));
-		expect(new Set(shapes).size).toBe(2);
+		const dashes = [
+			...host.querySelectorAll("[data-slot='chart-legend'] line"),
+		].map((line) => line.getAttribute("stroke-dasharray"));
+		expect(dashes).toEqual([null, "6 4"]);
 	});
 });

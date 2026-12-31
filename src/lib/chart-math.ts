@@ -283,6 +283,28 @@ export function chartLayers(
 	return layers;
 }
 
+/**
+ * What a series' values come to, for a chart's summary: its lowest and highest
+ * with where they are, or its single value. Gaps are skipped.
+ */
+export function extremesSummary(
+	points: readonly { at: string; value: number | null }[],
+	format: (value: number) => string,
+): string {
+	const known: { at: string; value: number }[] = [];
+	for (const { at, value } of points) {
+		if (value !== null) known.push({ at, value });
+	}
+	const first = known[0];
+	if (first === undefined) return "no value";
+	const write = (point: { at: string; value: number }): string =>
+		`${format(point.value)} (${point.at})`;
+	if (known.length === 1) return write(first);
+	const low = known.reduce((a, b) => (b.value < a.value ? b : a));
+	const high = known.reduce((a, b) => (b.value > a.value ? b : a));
+	return `lowest ${write(low)}, highest ${write(high)}`;
+}
+
 /** A pseudo datum set whose values are `min` and `max`, to fit an axis to them. */
 export function axisForRange(
 	min: number,

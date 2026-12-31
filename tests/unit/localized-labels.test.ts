@@ -540,15 +540,19 @@ describe("nebula > the remaining labels", () => {
 				data: [{ mois: "janv.", visites: 3 }],
 				series: [{ key: "visites", label: "Visites" }],
 				roleDescription: "graphique",
+				summary: "Une visite en janvier.",
 				keyboardHint: "Les flèches lisent chaque catégorie.",
 			}),
 		);
 		const plot = host.querySelector("[data-slot=chart-plot]");
 		expect(plot?.getAttribute("aria-roledescription")).toBe("graphique");
-		expect(
-			document.getElementById(plot?.getAttribute("aria-describedby") ?? "")
-				?.textContent,
-		).toBe("Les flèches lisent chaque catégorie.");
+		const described = (plot?.getAttribute("aria-describedby") ?? "")
+			.split(" ")
+			.map((id) => document.getElementById(id)?.textContent);
+		expect(described).toEqual([
+			"Une visite en janvier.",
+			"Les flèches lisent chaque catégorie.",
+		]);
 	});
 
 	it("Toaster names the region and each close button", () => {

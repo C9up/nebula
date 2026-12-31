@@ -212,12 +212,8 @@ describe("Chart > missing values", () => {
 	it("shows a value with a gap on each side as a dot", () => {
 		const host = server({ data });
 		// mobile: 4, gap, 6, gap, gap — Jan has no right neighbour, Mar none.
-		expect(host.querySelectorAll("[data-lone='mobile'] circle")).toHaveLength(
-			2,
-		);
-		expect(host.querySelectorAll("[data-lone='desktop'] circle")).toHaveLength(
-			0,
-		);
+		expect(host.querySelectorAll("[data-lone='mobile'] > *")).toHaveLength(2);
+		expect(host.querySelectorAll("[data-lone='desktop'] > *")).toHaveLength(0);
 	});
 
 	it("fills an area only under the stretches that exist", () => {
@@ -335,7 +331,9 @@ describe("Chart > reading a point", () => {
 		expect(tooltip()?.style.left).toBe("83.3333333333%");
 		expect(tooltip()?.hasAttribute("aria-hidden")).toBe(true);
 		expect(
-			view.host.querySelectorAll("[data-slot='chart-marker'] circle"),
+			view.host.querySelectorAll(
+				"[data-slot='chart-marker'] :is(circle, path)",
+			),
 		).toHaveLength(2);
 
 		plot.dispatchEvent(new PointerEvent("pointerleave"));

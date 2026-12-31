@@ -35,9 +35,10 @@
  * The plot also takes focus: the arrow keys walk the categories (or the
  * points of a numeric axis), and what the pointer or the keyboard points at is
  * shown in a tooltip and announced in a live region. A series is never told
- * apart by colour alone: its name is written in the legend, the tooltip, the
- * table and the live region, and the legend and tooltip draw it in its own
- * shape.
+ * apart by colour alone: with several, each line has its dash and each bar its
+ * pattern, the legend and the tooltip draw them the same way, and the name is
+ * written in the legend, the tooltip, the table and the live region. A summary
+ * of the values describes the plot.
  *
  * The pointer is read from `pointermove` and `pointerdown`, not through
  * aurora's `@pan`: a chart follows a hover and a tap with no distance to pass,
@@ -58,6 +59,7 @@ import {
 	chartLayers,
 	clean,
 	curvePath,
+	extremesSummary,
 	layerExtent,
 	niceTicks,
 	numberAt,
@@ -73,10 +75,17 @@ import { type Reactive, read } from "../lib/props.js";
 import { ChartHorizontalBars } from "./ChartHorizontal.js";
 import {
 	type ChartConfig,
+	ChartContainer,
 	ChartLegend,
+	type ChartMark,
 	ChartTooltip,
 	ChartTooltipContent,
+	type ChartTooltipOptions,
 	chartColor,
+	chartDash,
+	chartPatternFill,
+	chartPatterns,
+	chartPoint,
 } from "./ChartParts.js";
 
 export {
@@ -142,6 +151,13 @@ export interface ChartProps {
 	 */
 	keyboardHint?: string;
 	/**
+	 * What a screen reader is told the chart shows, after its name. Default: a
+	 * sentence in English with each series' lowest and highest value.
+	 */
+	summary?: string;
+	/** The tooltip's cursor and body, as shadcn's `<ChartTooltip>` takes them. */
+	tooltip?: ChartTooltipOptions;
+	/**
 	 * shadcn's `ChartConfig`: a label, icon and colour (or a light and dark
 	 * colour) per series key. A series' own `color` still wins.
 	 */
@@ -163,7 +179,7 @@ export interface ChartProps {
 	/**
 	 * Recharts' name: `"horizontal"` (default) has the categories along the
 	 * horizontal axis; `"vertical"` has them down the side, so bars lie flat.
-	 * Only for `bar`.
+	 * Only for `bar`: ignored by the other types.
 	 */
 	layout?: "horizontal" | "vertical";
 	class?: Reactive<string>;
@@ -190,10 +206,14 @@ const X_PADDING = 0.03;
 const X_UNITS = 1000;
 
 export const Chart = component<ChartProps>((props) => {
-	if (props.layout === "vertical") return ChartHorizontalBars(props);
+	if (props.layout === "vertical" && props.type === "bar") {
+		return ChartHorizontalBars(props);
+	}
 
 	const titleId = uid("chart-title");
 	const hintId = uid("chart-hint");
+	const summaryId = uid("chart-summary");
+	const patternId = uid("chart-pattern");
 	const height = props.height ?? 240;
 	const type = props.type ?? "line";
 	const series = props.series;
@@ -203,6 +223,15 @@ export const Chart = component<ChartProps>((props) => {
 	const curve = props.curve ?? "linear";
 	const xMode = type === "bar" ? "category" : (props.xAxis ?? "category");
 	const numericX = xMode !== "category";
+
+	const several = series.length > 1;
+	const mark: ChartMark = !several
+		? "shape"
+		: type === "bar"
+			? "pattern"
+			: props.dots === true
+				? "line-shape"
+				: "line";
 
 	const colorOf = (index: number): string => {
 		const entry = series[index];
@@ -365,6 +394,27 @@ export const Chart = component<ChartProps>((props) => {
 		return `${categoryLabels[index] ?? ""} — ${values.join(", ")}`;
 	}
 
+	const summary = (): string => {
+		if (props.summary !== undefined) return props.summary;
+		const kind = `${type.charAt(0).toUpperCase()}${type.slice(1)} chart${stacked ? ", stacked" : ""}`;
+		if (count === 0) return `${kind} with no data.`;
+		const span =
+			count === 1
+				? `1 point: ${categoryLabels[0]}`
+				: `${count} points from ${categoryLabels[0]} to ${categoryLabels[count - 1]}`;
+		const parts = series.map(
+			(entry) =>
+				`${labelOf(entry)}: ${extremesSummary(
+					data.map((datum, index) => ({
+						at: categoryLabels[index] ?? "",
+						value: numberAt(datum, entry.key),
+					})),
+					formatValue,
+				)}.`,
+		);
+		return `${kind}, ${span}. ${parts.join(" ")}`;
+	};
+
 	/** Follows the plot's width for as long as the element is there. */
 	function measure(plot: Element): (() => void) | undefined {
 		// jsdom and old browsers have no ResizeObserver: the nominal width stays.
@@ -433,7 +483,10 @@ export const Chart = component<ChartProps>((props) => {
 		data-slot="chart"
 		class="${() => cn("w-full [color-scheme:light] dark:[color-scheme:dark]", read(props.class))}"
 	>
-		<div class="flex w-full">
+		${ChartContainer({
+			config: config ?? {},
+			class: "aspect-auto w-full flex-col justify-start",
+			children: html`<div class="flex w-full">
 			${props.valueAxis === false ? null : renderValueAxis()}
 			<div
 				ref=${measure}
@@ -441,7 +494,7 @@ export const Chart = component<ChartProps>((props) => {
 				role="group"
 				aria-roledescription="${props.roleDescription ?? "chart"}"
 				aria-labelledby="${titleId}"
-				aria-describedby="${hintId}"
+				aria-describedby="${summaryId} ${hintId}"
 				tabindex="0"
 				class="focus-visible:ring-ring/50 relative min-w-0 flex-1 rounded-sm outline-none focus-visible:ring-3"
 				@pointermove="${pointAt}"
@@ -471,6 +524,7 @@ export const Chart = component<ChartProps>((props) => {
 							? renderBars(entry, index)
 							: renderCurve(entry, index),
 					)}</svg>
+					${type === "bar" && several ? renderPatterns() : null}
 					${type === "bar" ? null : series.map(renderPoints)}
 					${() =>
 						visibleCategories(labelItems.length, widestLabel, plotWidth()).map(
@@ -486,8 +540,23 @@ export const Chart = component<ChartProps>((props) => {
 				</svg>
 				${() => renderTooltip(active())}
 			</div>
-		</div>
+		</div>${
+			props.legend === false
+				? null
+				: ChartLegend({
+						config,
+						payload: series.map((entry, index) => ({
+							value: labelOf(entry),
+							dataKey: entry.key,
+							color: colorOf(index),
+							shape: index,
+							mark,
+						})),
+					})
+		}`,
+		})}
 		<span id="${titleId}" class="sr-only">${props.label}</span>
+		<span id="${summaryId}" class="sr-only">${summary()}</span>
 		<span id="${hintId}" class="sr-only">${
 			count === 0
 				? ""
@@ -498,19 +567,6 @@ export const Chart = component<ChartProps>((props) => {
 			return index === undefined ? "" : describe(index);
 		}}</div>
 		<figcaption class="sr-only">${renderDataTable()}</figcaption>
-		${
-			props.legend === false
-				? null
-				: ChartLegend({
-						config,
-						payload: series.map((entry, index) => ({
-							value: labelOf(entry),
-							dataKey: entry.key,
-							color: colorOf(index),
-							shape: index,
-						})),
-					})
-		}
 	</figure>`;
 
 	function renderValueAxis(): TemplateResult {
@@ -569,6 +625,9 @@ export const Chart = component<ChartProps>((props) => {
 
 	function renderCurve(entry: ChartSeries, index: number): TemplateResult {
 		const color = colorOf(index);
+		const dash = several ? chartDash(index) || null : null;
+		// A round cap would close the gaps of a dash.
+		const cap = dash === null ? "round" : "butt";
 		const runs = runsOf(index);
 		const line = runs
 			.map((run) =>
@@ -609,8 +668,9 @@ export const Chart = component<ChartProps>((props) => {
 				fill="none"
 				stroke="${color}"
 				stroke-width="2"
-				stroke-linecap="round"
+				stroke-linecap="${cap}"
 				stroke-linejoin="round"
+				stroke-dasharray="${dash}"
 				vector-effect="non-scaling-stroke"
 			/>`
 			}
@@ -621,8 +681,9 @@ export const Chart = component<ChartProps>((props) => {
 				fill="none"
 				stroke="${color}"
 				stroke-width="1.5"
-				stroke-linecap="round"
+				stroke-linecap="${cap}"
 				stroke-linejoin="round"
+				stroke-dasharray="${dash}"
 				vector-effect="non-scaling-stroke"
 			/>`
 					: null
@@ -642,12 +703,15 @@ export const Chart = component<ChartProps>((props) => {
 				: runsOf(index)
 						.filter((run) => run.length === 1)
 						.flat();
-		return html`<g data-lone="${entry.key}" fill="${colorOf(index)}">${points.map(
-			(point) => html`<circle
-				cx="${percent(centre(point.index))}"
-				cy="${y(point.hi)}"
-				r="${props.dots === true ? 3 : 2.5}"
-			/>`,
+		return html`<g data-lone="${entry.key}">${points.map((point) =>
+			chartPoint({
+				x: percent(centre(point.index)),
+				y: y(point.hi),
+				series: index,
+				several,
+				radius: props.dots === true ? 3 : 2.5,
+				fill: colorOf(index),
+			}),
 		)}</g>`;
 	}
 
@@ -674,11 +738,40 @@ export const Chart = component<ChartProps>((props) => {
 	}
 
 	/**
+	 * The patterns over the bars. The bars are in the stretched drawing, which
+	 * would stretch a pattern with them: these rectangles are placed by
+	 * percentage, in pixels.
+	 */
+	function renderPatterns(): TemplateResult {
+		const barWidth = stacked ? 0.75 : 0.75 / series.length;
+		return html`<g data-slot="chart-patterns">${chartPatterns(patternId, series.length)}${series.map(
+			(_, seriesIndex) => {
+				const fill = chartPatternFill(patternId, seriesIndex);
+				if (fill === null) return null;
+				const offset = stacked ? 0 : barWidth * seriesIndex;
+				return html`<g fill="${fill}">${data.map((_, index) => {
+					const layer = layers[seriesIndex]?.[index];
+					if (layer === null || layer === undefined) return null;
+					const from = y(layer.lo);
+					const to = y(layer.hi);
+					return html`<rect
+						x="${percent((index + 0.125 + offset) / count)}"
+						y="${clean(Math.min(from, to))}"
+						width="${percent(barWidth / count)}"
+						height="${clean(Math.abs(from - to))}"
+					/>`;
+				})}</g>`;
+			},
+		)}</g>`;
+	}
+
+	/**
 	 * A bar chart's pointer: the whole category's slot, filled in muted under
 	 * the bars, as Recharts' rectangle tooltip cursor that shadcn paints
 	 * `fill-muted`.
 	 */
 	function renderBand(index: number | undefined): TemplateResult | null {
+		if (props.tooltip?.cursor === false) return null;
 		if (index === undefined || data[index] === undefined) return null;
 		return html`<g data-slot="chart-marker"><rect
 			x="${percent(index / count)}"
@@ -696,26 +789,31 @@ export const Chart = component<ChartProps>((props) => {
 			return null;
 		const x = percent(centre(index));
 		return html`<g data-slot="chart-marker">
-			<line
+			${
+				props.tooltip?.cursor === false
+					? null
+					: html`<line
 				x1="${x}"
 				x2="${x}"
 				y1="${top}"
 				y2="${bottom}"
 				stroke="var(--border)"
 				stroke-width="1"
-			/>
+			/>`
+			}
 			${series.map((entry, seriesIndex) => {
 				const layer = layers[seriesIndex]?.[index];
 				if (layer === null || layer === undefined) return null;
 				if (numberAt(datum, entry.key) === null) return null;
-				return html`<circle
-					cx="${x}"
-					cy="${y(layer.hi)}"
-					r="4"
-					fill="${colorOf(seriesIndex)}"
-					stroke="var(--background)"
-					stroke-width="2"
-				/>`;
+				return chartPoint({
+					x,
+					y: y(layer.hi),
+					series: seriesIndex,
+					several,
+					radius: 4,
+					fill: colorOf(seriesIndex),
+					ring: true,
+				});
 			})}
 		</g>`;
 	}
@@ -726,20 +824,23 @@ export const Chart = component<ChartProps>((props) => {
 		if (index === undefined || datum === undefined) return null;
 		return ChartTooltip({
 			x: centre(index),
-			content: ChartTooltipContent({
+			// The chart draws its own cursor, under the data.
+			cursor: false,
+			content: (props.tooltip?.content ?? ChartTooltipContent)({
+				active: true,
 				label: categoryLabels[index],
 				config,
 				formatValue,
-				payload: series.map((entry, seriesIndex) => {
-					const value = numberAt(datum, entry.key);
-					return {
-						name: labelOf(entry),
-						dataKey: entry.key,
-						value: value === null ? "—" : value,
-						color: colorOf(seriesIndex),
-						shape: seriesIndex,
-					};
-				}),
+				payload: series.map((entry, seriesIndex) => ({
+					name: entry.key,
+					label: labelOf(entry),
+					dataKey: entry.key,
+					value: numberAt(datum, entry.key),
+					color: colorOf(seriesIndex),
+					shape: seriesIndex,
+					mark,
+					payload: datum,
+				})),
 			}),
 		});
 	}

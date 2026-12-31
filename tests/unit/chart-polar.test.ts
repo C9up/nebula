@@ -266,8 +266,9 @@ describe("RadarChart", () => {
 			lines.querySelector("[data-series='desktop'] path")?.getAttribute("fill"),
 		).toBe("none");
 		expect(
-			serve(RadarChart(radar({ radialLines: false }))).querySelectorAll("line")
-				.length,
+			serve(RadarChart(radar({ radialLines: false }))).querySelectorAll(
+				"[data-slot='chart-plot'] line",
+			).length,
 		).toBe(4);
 	});
 
@@ -280,9 +281,10 @@ describe("RadarChart", () => {
 		expect(
 			host.querySelectorAll("[data-series='desktop'] circle"),
 		).toHaveLength(3);
-		expect(host.querySelectorAll("[data-series='mobile'] circle")).toHaveLength(
-			4,
-		);
+		// The second series has a shape of its own.
+		expect(
+			host.querySelectorAll("[data-series='mobile'] svg path"),
+		).toHaveLength(4);
 		expect(host.querySelector("tbody tr:last-child td")?.textContent).toBe("—");
 	});
 
@@ -296,7 +298,9 @@ describe("RadarChart", () => {
 			document.querySelector("[data-slot='chart-tooltip']")?.textContent,
 		).toContain("305");
 		expect(
-			view.host.querySelectorAll("[data-slot='chart-marker'] circle"),
+			view.host.querySelectorAll(
+				"[data-slot='chart-marker'] :is(circle, path)",
+			),
 		).toHaveLength(2);
 		press(plot, "End");
 		press(plot, "ArrowRight");

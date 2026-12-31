@@ -27,6 +27,7 @@ import {
 	categoryAt,
 	chartLayers,
 	clean,
+	extremesSummary,
 	layerExtent,
 	numberAt,
 	valueAxis,
@@ -36,10 +37,15 @@ import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import {
 	type ChartConfig,
+	ChartContainer,
 	ChartLegend,
+	type ChartMark,
 	ChartTooltip,
 	ChartTooltipContent,
+	type ChartTooltipOptions,
 	chartColor,
+	chartPatternFill,
+	chartPatterns,
 } from "./ChartParts.js";
 
 /** The part of `ChartProps` that horizontal bars read. */
@@ -60,6 +66,8 @@ export interface ChartHorizontalProps {
 	locale?: string;
 	roleDescription?: string;
 	keyboardHint?: string;
+	summary?: string;
+	tooltip?: ChartTooltipOptions;
 	config?: ChartConfig;
 	stacked?: boolean;
 	stackOffset?: "none" | "expand";
@@ -73,6 +81,8 @@ const CHARACTER_WIDTH = FONT_SIZE * 0.62;
 export const ChartHorizontalBars = component<ChartHorizontalProps>((props) => {
 	const titleId = uid("chart-title");
 	const hintId = uid("chart-hint");
+	const summaryId = uid("chart-summary");
+	const patternId = uid("chart-pattern");
 	const height = props.height ?? 240;
 	const data = props.data;
 	const series = props.series;
@@ -81,6 +91,8 @@ export const ChartHorizontalBars = component<ChartHorizontalProps>((props) => {
 	const stacked = props.stacked === true;
 	const expand = stacked && props.stackOffset === "expand";
 	const reversed = props.reversed === true;
+	const several = series.length > 1;
+	const mark: ChartMark = several ? "pattern" : "shape";
 
 	const numberFormat = new Intl.NumberFormat(props.locale);
 	const percentFormat = new Intl.NumberFormat(props.locale, {
@@ -161,6 +173,27 @@ export const ChartHorizontalBars = component<ChartHorizontalProps>((props) => {
 		return `${categoryLabels[index] ?? ""} — ${values.join(", ")}`;
 	}
 
+	const summary = (): string => {
+		if (props.summary !== undefined) return props.summary;
+		const kind = `Horizontal bar chart${stacked ? ", stacked" : ""}`;
+		if (count === 0) return `${kind} with no data.`;
+		const span =
+			count === 1
+				? `1 category: ${categoryLabels[0]}`
+				: `${count} categories from ${categoryLabels[0]} to ${categoryLabels[count - 1]}`;
+		const parts = series.map(
+			(entry) =>
+				`${labelOf(entry)}: ${extremesSummary(
+					data.map((datum, index) => ({
+						at: categoryLabels[index] ?? "",
+						value: numberAt(datum, entry.key),
+					})),
+					formatValue,
+				)}.`,
+		);
+		return `${kind}, ${span}. ${parts.join(" ")}`;
+	};
+
 	function pointAt(event: PointerEvent): void {
 		const plot = event.currentTarget;
 		if (!(plot instanceof Element) || count === 0) return;
@@ -207,14 +240,17 @@ export const ChartHorizontalBars = component<ChartHorizontalProps>((props) => {
 		data-layout="vertical"
 		class="${() => cn("w-full [color-scheme:light] dark:[color-scheme:dark]", read(props.class))}"
 	>
-		<div class="flex w-full">
+		${ChartContainer({
+			config: config ?? {},
+			class: "aspect-auto w-full flex-col justify-start",
+			children: html`<div class="flex w-full">
 			${renderCategoryAxis()}
 			<div
 				data-slot="chart-plot"
 				role="group"
 				aria-roledescription="${props.roleDescription ?? "chart"}"
 				aria-labelledby="${titleId}"
-				aria-describedby="${hintId}"
+				aria-describedby="${summaryId} ${hintId}"
 				tabindex="0"
 				class="focus-visible:ring-ring/50 relative min-w-0 flex-1 rounded-sm outline-none focus-visible:ring-3"
 				@pointermove="${pointAt}"
@@ -232,7 +268,8 @@ export const ChartHorizontalBars = component<ChartHorizontalProps>((props) => {
 				>
 					${props.grid === false ? null : axis.ticks.map(renderGridline)}
 					${() => renderBand(active())}
-					${series.map(renderBars)}
+					${series.map((entry, index) => renderBars(entry, index))}
+					${several ? renderPatterns() : null}
 					${
 						props.valueAxis === false
 							? null
@@ -249,8 +286,23 @@ export const ChartHorizontalBars = component<ChartHorizontalProps>((props) => {
 				</svg>
 				${() => renderTooltip(active())}
 			</div>
-		</div>
+		</div>${
+			props.legend === false
+				? null
+				: ChartLegend({
+						config,
+						payload: series.map((entry, index) => ({
+							value: labelOf(entry),
+							dataKey: entry.key,
+							color: colorOf(index),
+							shape: index,
+							mark,
+						})),
+					})
+		}`,
+		})}
 		<span id="${titleId}" class="sr-only">${props.label}</span>
+		<span id="${summaryId}" class="sr-only">${summary()}</span>
 		<span id="${hintId}" class="sr-only">${
 			count === 0
 				? ""
@@ -261,19 +313,6 @@ export const ChartHorizontalBars = component<ChartHorizontalProps>((props) => {
 			return index === undefined ? "" : describe(index);
 		}}</div>
 		<figcaption class="sr-only">${renderDataTable()}</figcaption>
-		${
-			props.legend === false
-				? null
-				: ChartLegend({
-						config,
-						payload: series.map((entry, index) => ({
-							value: labelOf(entry),
-							dataKey: entry.key,
-							color: colorOf(index),
-							shape: index,
-						})),
-					})
-		}
 	</figure>`;
 
 	function renderCategoryAxis(): TemplateResult {
@@ -308,11 +347,15 @@ export const ChartHorizontalBars = component<ChartHorizontalProps>((props) => {
 		/></g>`;
 	}
 
-	function renderBars(entry: ChartSeries, seriesIndex: number): TemplateResult {
+	function renderBars(
+		entry: ChartSeries,
+		seriesIndex: number,
+		pattern?: string,
+	): TemplateResult {
 		const thickness =
 			(band * 0.75) / (stacked ? 1 : Math.max(series.length, 1));
 		const offset = stacked ? 0 : thickness * seriesIndex;
-		return html`<g data-series="${entry.key}" fill="${colorOf(seriesIndex)}">
+		return html`<g data-series="${pattern === undefined ? entry.key : null}" fill="${pattern ?? colorOf(seriesIndex)}">
 			${data.map((_, index) => {
 				const layer = layers[seriesIndex]?.[index];
 				if (layer === null || layer === undefined) return null;
@@ -328,7 +371,18 @@ export const ChartHorizontalBars = component<ChartHorizontalProps>((props) => {
 		</g>`;
 	}
 
+	/** The same rectangles as the bars, laying each series' pattern on them. */
+	function renderPatterns(): TemplateResult {
+		return html`<g data-slot="chart-patterns">${chartPatterns(patternId, series.length)}${series.map(
+			(entry, seriesIndex) => {
+				const fill = chartPatternFill(patternId, seriesIndex);
+				return fill === null ? null : renderBars(entry, seriesIndex, fill);
+			},
+		)}</g>`;
+	}
+
 	function renderBand(index: number | undefined): TemplateResult | null {
+		if (props.tooltip?.cursor === false) return null;
 		if (index === undefined || data[index] === undefined) return null;
 		return html`<g data-slot="chart-marker"><rect
 			x="0"
@@ -353,20 +407,23 @@ export const ChartHorizontalBars = component<ChartHorizontalProps>((props) => {
 			x: Math.min(0.95, Math.max(0.05, end)),
 			y: (top + band * (index + 0.5)) / height,
 			class: "-translate-y-1/2",
-			content: ChartTooltipContent({
+			// The chart draws its own cursor, under the bars.
+			cursor: false,
+			content: (props.tooltip?.content ?? ChartTooltipContent)({
+				active: true,
 				label: categoryLabels[index],
 				config,
 				formatValue,
-				payload: series.map((entry, seriesIndex) => {
-					const value = numberAt(datum, entry.key);
-					return {
-						name: labelOf(entry),
-						dataKey: entry.key,
-						value: value === null ? "—" : value,
-						color: colorOf(seriesIndex),
-						shape: seriesIndex,
-					};
-				}),
+				payload: series.map((entry, seriesIndex) => ({
+					name: entry.key,
+					label: labelOf(entry),
+					dataKey: entry.key,
+					value: numberAt(datum, entry.key),
+					color: colorOf(seriesIndex),
+					shape: seriesIndex,
+					mark,
+					payload: datum,
+				})),
 			}),
 		});
 	}
