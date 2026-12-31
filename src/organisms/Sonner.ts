@@ -100,12 +100,18 @@ import {
 } from "../lib/icons.js";
 import { type Reactive, read } from "../lib/props.js";
 import { styleDeclaration } from "../lib/style.js";
+import { isField } from "../primitives/focusable.js";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
 /** `undefined` is a plain `toast()`: no icon, no rich colour. */
 export type ToastType =
-	"default" | "success" | "info" | "warning" | "error" | "loading";
+	| "default"
+	| "success"
+	| "info"
+	| "warning"
+	| "error"
+	| "loading";
 
 export type Position =
 	| "top-left"
@@ -214,7 +220,8 @@ type StageValue = Child | PromiseExtendedResult;
 
 /** A stage of `toast.promise`: its message, or a function of the outcome. */
 export type PromiseResult<Value> =
-	StageValue | ((value: Value) => StageValue | Promise<StageValue>);
+	| StageValue
+	| ((value: Value) => StageValue | Promise<StageValue>);
 
 export interface PromiseData<Value> extends Omit<ExternalToast, "description"> {
 	loading?: Child;
@@ -469,8 +476,8 @@ function promise<Value>(
 		.then(async (response) => {
 			outcome = { ok: true, value: response };
 			if (isHttpResponse(response) && !response.ok) {
-				shouldDismiss = false;
 				if (error !== undefined) {
+					shouldDismiss = false;
 					await settle(
 						"error",
 						error,
@@ -478,8 +485,10 @@ function promise<Value>(
 					);
 				}
 			} else if (response instanceof Error) {
-				shouldDismiss = false;
-				if (error !== undefined) await settle("error", error, response);
+				if (error !== undefined) {
+					shouldDismiss = false;
+					await settle("error", error, response);
+				}
 			} else if (success !== undefined) {
 				shouldDismiss = false;
 				await settle("success", success, response);
@@ -542,9 +551,11 @@ export const toast = Object.assign(typed(undefined), {
 	promise,
 	/** Dismiss one toast, or every toast when no id is given. */
 	dismiss,
-	/** The toasts on screen, newest first. */
+	/** The toasts on screen, oldest first, as sonner's `getToasts`. */
 	getToasts(): ToastT[] {
-		return records().filter((entry) => !entry.removing);
+		return records()
+			.filter((entry) => !entry.removing)
+			.reverse();
 	},
 	/**
 	 * Every toast raised, dismissed ones included, oldest first, as sonner's
@@ -1367,6 +1378,8 @@ const ToastRow = component<ToastRowProps>((props) => {
 	/** The keyboard's swipe: Escape or Delete on a focused toast dismisses it. */
 	function keyDown(event: KeyboardEvent): void {
 		if (!dismissible() || record().removing) return;
+		// In a field of the app's own content, these keys edit the text.
+		if (event.target instanceof Element && isField(event.target)) return;
 		event.preventDefault();
 		remove(record().id, "dismiss");
 	}

@@ -7,6 +7,7 @@
  * the announcements a screen reader gets — politely, or at once for an error.
  */
 
+import { html } from "@c9up/aurora";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Toaster, toast } from "../../src/organisms/Sonner.js";
 import { type Mounted, mount } from "./helpers.js";
@@ -441,6 +442,44 @@ describe("Sonner > toast.promise", () => {
 		await advance(300);
 		expect(toasts()).toHaveLength(0);
 	});
+
+	it("drops the loading toast of a failure no error stage words", async () => {
+		view = mount(Toaster({}));
+		const failures: (() => Promise<unknown>)[] = [
+			() => Promise.resolve(new Response(null, { status: 500 })),
+			() => Promise.resolve(new Error("offline")),
+			() => Promise.reject(new Error("offline")),
+		];
+		for (const failure of failures) {
+			const { unwrap } = toast.promise(failure, {
+				loading: "Saving…",
+				success: "Saved",
+			});
+			unwrap().catch(() => {});
+			await advance(300);
+			expect(toasts()).toHaveLength(0);
+		}
+	});
+
+	it("words an HTTP failure or a resolved Error through its error stage", async () => {
+		view = mount(Toaster({}));
+		const error = (reason: unknown) =>
+			reason instanceof Error ? reason.message : String(reason);
+		toast.promise(Promise.resolve(new Response(null, { status: 500 })), {
+			loading: "Saving…",
+			error,
+		});
+		toast.promise(Promise.resolve(new Error("offline")), {
+			loading: "Saving…",
+			error,
+		});
+		await advance(0);
+		expect(toasts().map((row) => row.dataset.type)).toEqual(["error", "error"]);
+		expect(toasts().map((row) => row.textContent)).toEqual([
+			expect.stringContaining("offline"),
+			expect.stringContaining("HTTP error! status: 500"),
+		]);
+	});
 });
 
 describe("Sonner > announcements", () => {
@@ -704,6 +743,33 @@ describe("Sonner > keyboard dismissal", () => {
 		expect(toasts()).toHaveLength(0);
 	});
 
+	it("leaves the keys typed in a field to the field", async () => {
+		view = mount(Toaster({}));
+		toast.custom(
+			() =>
+				html`<input data-field value="draft" /><textarea data-field></textarea><select data-field></select><p data-field contenteditable="true">note</p><button type="button">Send</button>`,
+		);
+		await advance(0);
+		for (const field of all("[data-field]")) {
+			for (const key of ["Delete", "Escape"]) {
+				const event = new KeyboardEvent("keydown", {
+					key,
+					bubbles: true,
+					cancelable: true,
+				});
+				field.dispatchEvent(event);
+				expect(event.defaultPrevented).toBe(false);
+			}
+		}
+		await advance(300);
+		expect(toasts()).toHaveLength(1);
+		one("[data-sonner-toast] button")?.dispatchEvent(
+			new KeyboardEvent("keydown", { key: "Delete", bubbles: true }),
+		);
+		await advance(300);
+		expect(toasts()).toHaveLength(0);
+	});
+
 	it("leaves a toast that is not dismissible", async () => {
 		view = mount(Toaster({}));
 		toast("Pinned", { dismissible: false, duration: Number.POSITIVE_INFINITY });
@@ -730,6 +796,22 @@ describe("Sonner > history", () => {
 		expect(added.map((entry) => entry.id)).toEqual(["h-1", "h-2"]);
 		expect(added[0]?.title).toBe("First, done");
 		expect(toast.getToasts().map((entry) => entry.id)).toEqual(["h-1"]);
+	});
+
+	it("lists the toasts on screen in the order they were raised, as the history", async () => {
+		view = mount(Toaster({}));
+		toast("First", { id: "o-1" });
+		toast("Second", { id: "o-2" });
+		toast("Third", { id: "o-3" });
+		toast.success("First, done", { id: "o-1" });
+		await advance(0);
+		expect(toast.getToasts().map((entry) => entry.id)).toEqual([
+			"o-1",
+			"o-2",
+			"o-3",
+		]);
+		// The stack itself keeps the newest in front.
+		expect(toasts()[0]?.textContent).toContain("Third");
 	});
 
 	it("keeps at most 100 once they are dismissed", async () => {
