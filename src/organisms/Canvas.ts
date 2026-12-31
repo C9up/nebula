@@ -76,7 +76,6 @@ import {
 import { Button } from "../atoms/Button.js";
 import {
 	type Box,
-	clamp,
 	type EdgeGeometry,
 	type EdgeType,
 	edgeGeometry,
@@ -86,6 +85,7 @@ import {
 	revealBox,
 	type Size,
 	type Viewport,
+	wheelFactor,
 	zoomAround,
 } from "../lib/canvasGeometry.js";
 import type { Child, Parts, Slot } from "../lib/children.js";
@@ -480,17 +480,9 @@ function body<Data>(props: CanvasProps<Data>): TemplateResult {
 	}
 
 	function onWheel(event: WheelEvent): void {
-		const unit =
-			event.deltaMode === 1 ? 0.05 : event.deltaMode === 2 ? 1 : 0.002;
 		if (event.ctrlKey || event.metaKey) {
-			// Ctrl + wheel, which is also what a trackpad's pinch sends.
 			event.preventDefault();
-			const factor = clamp(
-				2 ** (-event.deltaY * unit * (event.ctrlKey ? 10 : 1)),
-				0.5,
-				2,
-			);
-			zoomBy(factor, panePoint(event));
+			zoomBy(wheelFactor(event), panePoint(event));
 			return;
 		}
 		if (props.panOnScroll !== true) return;

@@ -289,6 +289,19 @@ export function zoomAround(
 }
 
 /**
+ * The factor of one wheel event with Ctrl or Cmd held, which is also what a
+ * trackpad's pinch sends.
+ */
+export function wheelFactor(event: {
+	readonly deltaY: number;
+	readonly deltaMode: number;
+	readonly ctrlKey: boolean;
+}): number {
+	const unit = event.deltaMode === 1 ? 0.05 : event.deltaMode === 2 ? 1 : 0.002;
+	return clamp(2 ** (-event.deltaY * unit * (event.ctrlKey ? 10 : 1)), 0.5, 2);
+}
+
+/**
  * The viewport moved as little as it takes to show `box` whole, `margin`
  * pixels in from the pane's edges. A box larger than the pane shows its
  * top-left corner.
