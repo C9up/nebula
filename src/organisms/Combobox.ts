@@ -161,6 +161,8 @@ interface ComboboxSource {
 	readonly id: string;
 	/** The options the query keeps, in their order. */
 	matches(): readonly RegisteredItem[];
+	/** Every option, whatever the query. */
+	all(): readonly RegisteredItem[];
 	get(value: string): RegisteredItem | undefined;
 	/** Scrolls the list to the option, which builds it. */
 	reveal(value: string): void;
@@ -518,19 +520,24 @@ export const Combobox = component<ComboboxProps>((props) => {
 		return chosen === undefined ? "" : labelOf(chosen);
 	}
 
-	/** The items the highlight can land on, in the order the list shows them. */
-	function reachable(): string[] {
-		const root = panel;
-		if (root === null || !root.isConnected) return [];
+	/**
+	 * The enabled items under `root`, in the order the list shows them: those
+	 * written as parts that `shows` keeps, and of each source the options
+	 * `optionsOf` gives, built or not, where it is written.
+	 */
+	function walk(
+		root: HTMLElement,
+		shows: (value: string) => boolean,
+		optionsOf: (source: ComboboxSource) => readonly RegisteredItem[],
+	): string[] {
 		const out: string[] = [];
 		for (const element of root.querySelectorAll<HTMLElement>(
 			"[data-slot=combobox-item], [data-slot=combobox-items]",
 		)) {
 			if (element.dataset.slot === "combobox-items") {
-				// Every option of the source, built or not, where it is written.
 				for (const source of sources) {
 					if (source.id !== element.id) continue;
-					for (const item of source.matches()) {
+					for (const item of optionsOf(source)) {
 						if (!item.disabled) out.push(item.value);
 					}
 				}
@@ -543,9 +550,16 @@ export const Combobox = component<ComboboxProps>((props) => {
 			const value = element.dataset.value;
 			if (value === undefined) continue;
 			if (registry.get(value)?.disabled !== false) continue;
-			if (isVisible(value)) out.push(value);
+			if (shows(value)) out.push(value);
 		}
 		return out;
+	}
+
+	/** The items the highlight can land on. */
+	function reachable(): string[] {
+		const root = panel;
+		if (root === null || !root.isConnected) return [];
+		return walk(root, isVisible, (source) => source.matches());
 	}
 
 	function highlight(value: string | undefined): void {
@@ -602,18 +616,32 @@ export const Combobox = component<ComboboxProps>((props) => {
 		ahead = "";
 	}, 1000);
 
-	/** The enabled items in the order they were written, open or not. */
+	/** Where the closed list is built, outside the document. */
+	let closedList: HTMLElement | null = null;
+
+	/**
+	 * Every enabled item, for a closed popup, whatever was last searched: in
+	 * the order of the closed list, then any that it does not hold.
+	 */
 	function itemsInOrder(): string[] {
-		const out: string[] = [];
+		const out = new Set(
+			closedList === null
+				? []
+				: walk(
+						closedList,
+						() => true,
+						(source) => source.all(),
+					),
+		);
 		for (const item of registry.values()) {
-			if (!item.disabled) out.push(item.value);
+			if (!item.disabled) out.add(item.value);
 		}
 		for (const source of sources) {
-			for (const item of source.matches()) {
-				if (!item.disabled && !out.includes(item.value)) out.push(item.value);
+			for (const item of source.all()) {
+				if (!item.disabled) out.add(item.value);
 			}
 		}
-		return out;
+		return [...out];
 	}
 
 	function typeAhead(event: KeyboardEvent): boolean {
@@ -943,11 +971,13 @@ export const Combobox = component<ComboboxProps>((props) => {
 				if (open()) {
 					unmountClosed?.();
 					unmountClosed = null;
+					closedList = null;
 					return;
 				}
 				if (unmountClosed !== null) return;
 				const host = document.createElement("div");
 				unmountClosed = untrack(() => render(html`${registered.body}`, host));
+				closedList = host;
 			});
 			return () => {
 				stop();
@@ -1689,6 +1719,7 @@ function comboboxItems<T>(props: ComboboxItemsProps<T>): TemplateResult {
 	const source: ComboboxSource = {
 		id: containerId,
 		matches: () => keptItems(),
+		all: () => options().map((option) => option.item),
 		get: (value) => byValue().get(value),
 		reveal(value) {
 			waiting = container === null ? value : undefined;

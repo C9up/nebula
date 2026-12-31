@@ -20,6 +20,8 @@ import {
 	ComboboxItems,
 	ComboboxList,
 	type ComboboxOption,
+	ComboboxTrigger,
+	ComboboxValue,
 } from "../../src/organisms/Combobox.js";
 import { type Mounted, mount, press, tick } from "./helpers.js";
 
@@ -254,5 +256,94 @@ describe("nebula > ComboboxItems", () => {
 		await tick();
 		expect(document.querySelector("[data-slot=combobox-items]")).toBeNull();
 		expect(document.querySelectorAll("[role=option]").length).toBe(100);
+	});
+});
+
+describe("nebula > typing on the closed trigger of ComboboxItems", () => {
+	function triggered(options: {
+		items: readonly string[];
+		defaultValue?: string;
+		written?: string;
+		after?: boolean;
+	}) {
+		const written = (): ReturnType<typeof ComboboxItem> | null =>
+			options.written === undefined
+				? null
+				: ComboboxItem({ value: options.written, children: options.written });
+		const data = () =>
+			ComboboxItems<string>({ items: options.items, value: (item) => item });
+		const rows = () =>
+			options.after === true
+				? html`${data()}${written()}`
+				: html`${written()}${data()}`;
+		return Combobox({
+			defaultValue: options.defaultValue,
+			children: () =>
+				html`${ComboboxTrigger({ children: ComboboxValue({}) })}${ComboboxContent(
+					{
+						children: () =>
+							html`${ComboboxInput({})}${ComboboxList({
+								children: rows,
+							})}`,
+					},
+				)}`,
+		});
+	}
+
+	const trigger = (): HTMLElement => {
+		const element = document.querySelector<HTMLElement>(
+			"[data-slot=combobox-trigger]",
+		);
+		if (element === null) throw new Error("no trigger");
+		return element;
+	};
+	const chosen = (): string | undefined =>
+		document.querySelector("[data-slot=combobox-value]")?.textContent?.trim();
+	const typeOnTrigger = (letter: string): void => {
+		trigger().dispatchEvent(press(letter));
+	};
+
+	async function searchThenClose(text: string): Promise<void> {
+		trigger().click();
+		await tick();
+		type(text);
+		await tick();
+		key("Escape");
+		await tick();
+		expect(trigger().getAttribute("aria-expanded")).toBe("false");
+	}
+
+	it("walks every option after a search, not those the search kept", async () => {
+		view = mount(
+			triggered({
+				items: ["India", "Item 7", "Zulu"],
+				defaultValue: "Zulu",
+			}),
+		);
+		await tick();
+		await searchThenClose("Item 7");
+		typeOnTrigger("i");
+		expect(chosen()).toBe("India");
+	});
+
+	it("follows the order written when the data comes before an item", async () => {
+		view = mount(
+			triggered({ items: ["Alpha one"], written: "Alpha two", after: true }),
+		);
+		await tick();
+		typeOnTrigger("a");
+		expect(chosen()).toBe("Alpha one");
+		typeOnTrigger("a");
+		expect(chosen()).toBe("Alpha two");
+	});
+
+	it("keeps the order written once the popup opened and closed", async () => {
+		view = mount(
+			triggered({ items: ["Alpha one"], written: "Alpha two", after: true }),
+		);
+		await tick();
+		await searchThenClose("two");
+		typeOnTrigger("a");
+		expect(chosen()).toBe("Alpha one");
 	});
 });

@@ -16,6 +16,8 @@ import {
 	ComboboxInput,
 	ComboboxItems,
 	ComboboxList,
+	ComboboxTrigger,
+	ComboboxValue,
 } from "../../src/organisms/Combobox.js";
 
 interface Country {
@@ -351,6 +353,55 @@ describe("Combobox with more options than it builds at once", () => {
 		options()[1]?.click();
 		await settle(6);
 		expect(chosen).toEqual(["v2", "v140"]);
+		expect(errors).toEqual([]);
+	});
+});
+
+describe("typing on the closed trigger of ComboboxItems", () => {
+	it("chooses among every option once a search is closed", async () => {
+		const { userEvent } = await import("vitest/browser");
+		const names = ["India", "Item 7", "Zulu"];
+		cleanups.push(
+			render(
+				Combobox({
+					defaultValue: "Zulu",
+					children: () =>
+						html`${ComboboxTrigger({ children: ComboboxValue({}) })}${ComboboxContent(
+							{
+								children: () =>
+									html`${ComboboxInput({})}${ComboboxList({
+										children: () =>
+											ComboboxItems<string>({
+												items: names,
+												value: (name) => name,
+											}),
+									})}`,
+							},
+						)}`,
+				}),
+				host,
+			),
+		);
+		await settle();
+		const trigger = document.querySelector<HTMLElement>(
+			"[data-slot=combobox-trigger]",
+		);
+		if (trigger === null) throw new Error("no trigger");
+		await userEvent.click(trigger);
+		await settle();
+		await userEvent.keyboard("Item 7");
+		await settle();
+		expect(options().map((option) => option.textContent?.trim())).toEqual([
+			"Item 7",
+		]);
+		await userEvent.keyboard("{Escape}");
+		await settle(20);
+		expect(document.activeElement).toBe(trigger);
+		await userEvent.keyboard("i");
+		await settle();
+		expect(
+			document.querySelector("[data-slot=combobox-value]")?.textContent,
+		).toBe("India");
 		expect(errors).toEqual([]);
 	});
 });
