@@ -858,6 +858,12 @@ export {
 	type QueueSectionTriggerProps,
 } from "./Queue.js";
 export {
+	type Quote,
+	QuoteSelection,
+	type QuoteSelectionProps,
+	toMarkdownQuote,
+} from "./QuoteSelection.js";
+export {
 	Reasoning,
 	ReasoningContent,
 	type ReasoningContentProps,

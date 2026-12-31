@@ -556,6 +556,15 @@ export const cases: readonly Case[] = [
 			molecules.CodeEditor({ label: "Script", defaultValue: "a\n  b" }),
 	},
 	{
+		name: "quote-selection",
+		slot: "quote-selection",
+		build: () =>
+			organisms.QuoteSelection({
+				onQuote: () => {},
+				children: "Some words.",
+			}),
+	},
+	{
 		name: "sortable",
 		slot: "sortable",
 		build: () =>
