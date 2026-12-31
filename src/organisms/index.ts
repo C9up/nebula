@@ -510,6 +510,11 @@ export {
 	type HoverCardTriggerProps,
 } from "./HoverCard.js";
 export {
+	ImageView,
+	type ImageViewLabels,
+	type ImageViewProps,
+} from "./ImageView.js";
+export {
 	InlineCitation,
 	InlineCitationCard,
 	InlineCitationCardBody,
@@ -709,6 +714,12 @@ export {
 	OpenInv0,
 	openInProviders,
 } from "./OpenInChat.js";
+export {
+	PdfView,
+	type PdfViewLabels,
+	type PdfViewPage,
+	type PdfViewProps,
+} from "./PdfView.js";
 export {
 	Plan,
 	PlanAction,

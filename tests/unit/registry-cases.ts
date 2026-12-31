@@ -513,6 +513,21 @@ export const cases: readonly Case[] = [
 	},
 	{ name: "calendar", slot: "calendar", build: () => organisms.Calendar({}) },
 	{
+		name: "image-view",
+		slot: "image-view",
+		build: () => organisms.ImageView({ src: "/plan.png", alt: "Plan" }),
+	},
+	{
+		name: "pdf-view",
+		slot: "pdf-view",
+		build: () =>
+			organisms.PdfView({
+				label: "Lease",
+				pages: [{ width: 595, height: 842 }],
+				loadPage: () => "/page.png",
+			}),
+	},
+	{
 		name: "sortable",
 		slot: "sortable",
 		build: () =>
