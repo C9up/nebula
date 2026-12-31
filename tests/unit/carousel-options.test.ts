@@ -211,6 +211,8 @@ describe("nebula > Carousel loop", () => {
 		if (track === null) throw new Error("no track");
 		expect(api?.canScrollPrev()).toBe(true);
 		api?.scrollTo(4, true);
+		// The jump comes to rest, which brings the strip back to the real slide.
+		track.dispatchEvent(new Event("scrollend"));
 		scrolls.length = 0;
 		api?.scrollNext();
 		// One lap on: the copy of slide 1 after the last real slide (6 * 200 * ... ).

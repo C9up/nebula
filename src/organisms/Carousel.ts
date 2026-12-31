@@ -228,6 +228,10 @@ export const Carousel = component<CarouselProps>((props) => {
 		select: new Set(),
 		settle: new Set(),
 	};
+	// Where the last scroll asked for ends, until the strip comes to rest or a
+	// person moves it. The animation is still on its way there when the next
+	// press comes, so that press counts from here, not from what is on screen.
+	let heading: number | undefined;
 	// Both end with the carousel: a waiting call is dropped when it unmounts.
 	// The first is the fallback where the browser has no `scrollend`, the
 	// second the autoplay's next move.
@@ -411,6 +415,7 @@ export const Carousel = component<CarouselProps>((props) => {
 		settleLater.cancel();
 		const element = track();
 		if (element === null) return;
+		heading = undefined;
 		const found = snaps(element);
 		const list = found.targets;
 		const origin = list[0];
@@ -449,6 +454,40 @@ export const Carousel = component<CarouselProps>((props) => {
 		settleLater();
 	}
 
+	/** The furthest the strip can scroll; 0 while it has no layout. */
+	function reach(element: HTMLElement): number {
+		return horizontal
+			? element.scrollWidth - element.clientWidth
+			: element.scrollHeight - element.clientHeight;
+	}
+
+	/**
+	 * Scroll a loop to `goal`. One that lies past the copies is brought back by
+	 * whole laps, the strip moving with it first: a lap away looks the same.
+	 */
+	function travel(
+		element: HTMLElement,
+		period: number,
+		goal: number,
+		smooth: boolean,
+	): void {
+		const end = reach(element);
+		if (period > 0 && end > 0 && (goal < 0 || goal > end)) {
+			const here = scrolled(element);
+			// As far from the edge the scroll heads to as the copies allow.
+			const laps =
+				goal > here
+					? Math.floor(here / period)
+					: -Math.floor((end - here) / period);
+			jumpTo(element, here - laps * period, false);
+			goal -= laps * period;
+			while (goal > end) goal -= period;
+			while (goal < 0) goal += period;
+		}
+		heading = goal;
+		jumpTo(element, goal, smooth);
+	}
+
 	/**
 	 * One step forward or back, as embla's `scrollNext` with its
 	 * `slidesToScroll`: with several slides in view (`basis-1/3`), an arrow
@@ -464,11 +503,17 @@ export const Carousel = component<CarouselProps>((props) => {
 		if (element === null) return;
 		const found = snaps(element);
 		const count = found.targets.length;
+		const here = scrolled(element);
+		const from = heading ?? here;
 		if (loop && count > 0) {
-			const index = selected() + direction;
-			const wrapped = (index + count) % count;
-			const target = found.targets[wrapped] ?? 0;
-			jumpTo(element, target + shiftOf(index, count, found.period), true);
+			const wrapped = (selected() + direction + count) % count;
+			let goal = found.targets[wrapped] ?? 0;
+			// The first copy of that snap past `from`, the way the arrow points.
+			if (found.period > 0) {
+				const laps = Math.ceil(((from - goal) * direction + 1) / found.period);
+				goal += laps * direction * found.period;
+			}
+			travel(element, found.period, goal, true);
 			select(wrapped);
 			return;
 		}
@@ -486,7 +531,11 @@ export const Carousel = component<CarouselProps>((props) => {
 				: horizontal
 					? element.clientWidth
 					: element.clientHeight;
-		const distance = step * direction * sign(element);
+		const end = reach(element);
+		let goal = Math.max(from + step * direction, 0);
+		if (end > 0) goal = Math.min(goal, end);
+		heading = goal;
+		const distance = (goal - here) * sign(element);
 		element.scrollBy(
 			horizontal
 				? { left: distance, behavior: "smooth" }
@@ -507,17 +556,10 @@ export const Carousel = component<CarouselProps>((props) => {
 		let position = found.targets[target] ?? 0;
 		if (loop && found.period > 0) {
 			// The shortest way round: the target itself or the same snap a lap away.
-			const here = scrolled(element);
-			for (const candidate of [
-				position - found.period,
-				position + found.period,
-			]) {
-				if (Math.abs(candidate - here) < Math.abs(position - here)) {
-					position = candidate;
-				}
-			}
+			const from = heading ?? scrolled(element);
+			position += Math.round((from - position) / found.period) * found.period;
 		}
-		jumpTo(element, position, !jump);
+		travel(element, found.period, position, !jump);
 		select(target);
 	}
 
@@ -604,7 +646,15 @@ export const Carousel = component<CarouselProps>((props) => {
 		) {
 			return;
 		}
+		takeOver(event);
 		interact();
+	}
+
+	/** A press or a wheel on the strip itself moves it away from where it was headed. */
+	function takeOver(event: Event): void {
+		if (event.target instanceof Node && track()?.contains(event.target)) {
+			heading = undefined;
+		}
 	}
 
 	function onFocusOut(event: FocusEvent): void {
@@ -670,6 +720,8 @@ export const Carousel = component<CarouselProps>((props) => {
 	});
 
 	function onResize(): void {
+		// The snaps moved, and with them where the last scroll was headed.
+		heading = undefined;
 		syncEdges();
 		refreshSnaps();
 	}
@@ -751,6 +803,7 @@ export const Carousel = component<CarouselProps>((props) => {
 		class="${() => cn("relative", read(props.class))}"
 		@keydown="${onKeyDown}"
 		@pointerdown="${onPointerDown}"
+		@wheel="${takeOver}"
 		@mouseenter="${() => {
 			if (auto?.pauseOnHover === false) return;
 			hovering(true);
@@ -773,13 +826,6 @@ export const Carousel = component<CarouselProps>((props) => {
 		class="sr-only"
 	>${() => announced()}</div></div>`;
 });
-
-/** Where the unrolled index sits against the real lap: one lap before, in, or after. */
-function shiftOf(index: number, count: number, period: number): number {
-	if (index < 0) return -period;
-	if (index >= count) return period;
-	return 0;
-}
 
 interface ResolvedAutoplay {
 	delay: number;

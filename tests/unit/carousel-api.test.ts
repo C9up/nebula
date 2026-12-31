@@ -92,7 +92,19 @@ describe("nebula > Carousel API", () => {
 		expect(seen).toEqual([1, 3, 2, 4]);
 		// scrollTo lands on the slide's own offset.
 		const scrolls = track === null ? [] : Reflect.get(track, "scrolls");
-		expect(scrolls).toEqual([200, 600, -200, 800, 0]);
+		// The strip here never moves, so `scrollPrev` counts from where `scrollTo`
+		// asked it to go: 400, one slide short of 600.
+		expect(scrolls).toEqual([200, 600, 400, 800, 0]);
+	});
+
+	it("counts from what is on screen again once a wheel moved the strip", () => {
+		const { api, track } = setup();
+		api?.scrollTo(3);
+		if (track !== null) track.scrollLeft = 600;
+		track?.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+		api?.scrollPrev();
+		const scrolls = track === null ? [] : Reflect.get(track, "scrolls");
+		expect(scrolls).toEqual([600, -200]);
 	});
 
 	it("reads the selection back from where a scroll came to rest", () => {

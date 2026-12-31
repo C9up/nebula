@@ -137,6 +137,102 @@ describe("nebula > Carousel in Chromium", () => {
 		expect(leading(track())).toBe("3");
 	});
 
+	/** Scroll positions seen, as distances from the start of the strip. */
+	function watch(track: HTMLElement): number[] {
+		const seen: number[] = [Math.abs(track.scrollLeft)];
+		track.addEventListener("scroll", () =>
+			seen.push(Math.abs(track.scrollLeft)),
+		);
+		return seen;
+	}
+
+	/**
+	 * Steps against the direction of travel. A jump of one lap (five slides of
+	 * 316 px) shows the same picture, so it is not one.
+	 */
+	function rewinds(seen: number[], direction: 1 | -1): number[] {
+		return seen
+			.slice(1)
+			.map((position, index) => (position - (seen[index] ?? 0)) * direction)
+			.filter((step) => step < -2 && Math.abs(step + 1580) > 320);
+	}
+
+	for (const dir of ["ltr", "rtl"] as const) {
+		for (const { from, direction, presses, lands } of [
+			{ from: 4, direction: 1, presses: 2, lands: 1 },
+			{ from: 4, direction: 1, presses: 3, lands: 2 },
+			{ from: 3, direction: 1, presses: 2, lands: 0 },
+			{ from: 0, direction: -1, presses: 2, lands: 3 },
+			{ from: 0, direction: -1, presses: 3, lands: 2 },
+			{ from: 1, direction: -1, presses: 2, lands: 4 },
+		] as const) {
+			it(`loops ${presses} quick presses ${direction > 0 ? "on" : "back"} from slide ${from + 1} without a rewind (${dir})`, async () => {
+				host.dir = dir;
+				const { api, track } = show(5, { opts: { loop: true } });
+				const element = track();
+				api()?.scrollTo(from, true);
+				await wait(300);
+				const seen = watch(element);
+				for (let press = 0; press < presses; press++) {
+					if (direction > 0) api()?.scrollNext();
+					else api()?.scrollPrev();
+					await wait(100);
+				}
+				await wait(1200);
+				expect(rewinds(seen, direction)).toEqual([]);
+				expect(api()?.selectedScrollSnap()).toBe(lands);
+				expect(leading(element)).toBe(String(lands + 1));
+			});
+		}
+	}
+
+	it("keeps count of many quick presses, past the copies", async () => {
+		const { api, track } = show(3, { opts: { loop: true } });
+		for (let press = 0; press < 10; press++) {
+			api()?.scrollNext();
+			await wait(60);
+		}
+		await wait(1200);
+		expect(api()?.selectedScrollSnap()).toBe(1);
+		expect(leading(track())).toBe("2");
+	});
+
+	it("turns back in the middle of a loop without going the long way", async () => {
+		const { api, track } = show(5, { opts: { loop: true } });
+		const element = track();
+		api()?.scrollTo(4, true);
+		await wait(300);
+		const seen = watch(element);
+		api()?.scrollNext();
+		await wait(100);
+		api()?.scrollNext();
+		await wait(100);
+		api()?.scrollPrev();
+		await wait(1200);
+		expect(api()?.selectedScrollSnap()).toBe(0);
+		expect(leading(element)).toBe("1");
+		// Never further back than where it started, the lap taken off at rest.
+		const inCopies = seen.map((place) => (place < 2000 ? place + 1580 : place));
+		expect(Math.min(...inCopies)).toBeGreaterThanOrEqual((seen[0] ?? 0) - 2);
+	});
+
+	it("moves one snap for each of three quick presses without a loop", async () => {
+		const { api, track } = show(5);
+		for (let press = 0; press < 3; press++) {
+			api()?.scrollNext();
+			await wait(80);
+		}
+		await wait(1000);
+		expect(Math.round(track().scrollLeft)).toBe(948);
+		expect(api()?.selectedScrollSnap()).toBe(3);
+		api()?.scrollPrev();
+		await wait(80);
+		api()?.scrollPrev();
+		await wait(1000);
+		expect(api()?.selectedScrollSnap()).toBe(1);
+		expect(Math.round(track().scrollLeft)).toBe(316);
+	});
+
 	it("starts on startIndex and honours slidesToScroll", async () => {
 		const { api, track } = show(6, {
 			class: "third",
