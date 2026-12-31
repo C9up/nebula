@@ -43,16 +43,22 @@ import {
 	each,
 	effect,
 	html,
-	onUnmount,
 	type ReadSignal,
 	signal,
 } from "@c9up/aurora";
 import type { Child } from "../lib/children.js";
 import { cn } from "../lib/cn.js";
+import { fill } from "../lib/fill.js";
 import { MoreHorizontalIcon } from "../lib/icons.js";
 import { uid } from "../lib/id.js";
 import { type Reactive, read } from "../lib/props.js";
 import { forward } from "../primitives/direction.js";
+import {
+	type HeldPoint,
+	heldDrag,
+	scrollNearEdge,
+	verticalScroller,
+} from "../primitives/heldDrag.js";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -226,58 +232,10 @@ export function placeAtRank(
 	return { column, before: list[kept]?.key ?? null };
 }
 
-/**
- * How far to scroll in one frame when a point nears an end of a span: nothing
- * in the middle, faster and faster within `EDGE` pixels of an end.
- */
-export function edgeSpeed(point: number, start: number, end: number): number {
-	const edge = Math.min(EDGE, (end - start) / 4);
-	if (edge <= 0) return 0;
-	if (point < start + edge)
-		return -MAX_SPEED * Math.min(1, (start + edge - point) / edge);
-	if (point > end - edge)
-		return MAX_SPEED * Math.min(1, (point - end + edge) / edge);
-	return 0;
-}
-
-const EDGE = 56;
-const MAX_SPEED = 14;
 /** How long a finger rests on a card before picking it up, in milliseconds. */
 const LONG_PRESS = 250;
-/** How far a pointer moves before it means something, in pixels. */
-const MOUSE_SLOP = 4;
-const TOUCH_SLOP = 8;
 /** How long the board waits for a moved card to take the focus back to it. */
 const REFOCUS_WITHIN = 5000;
-
-/** Replace `{name}` placeholders. */
-function fill(
-	template: string,
-	values: Readonly<Record<string, string>>,
-): string {
-	return template.replace(/\{(\w+)\}/g, (whole, name: string) =>
-		Object.hasOwn(values, name) ? (values[name] ?? whole) : whole,
-	);
-}
-
-/** The element that scrolls when the page does. */
-function page(): Element {
-	return document.scrollingElement ?? document.documentElement;
-}
-
-/** The closest element around `element` that scrolls up and down, the page last. */
-function verticalScroller(element: Element): Element {
-	for (
-		let at: Element | null = element;
-		at !== null && at !== document.body;
-		at = at.parentElement
-	) {
-		if (at.scrollHeight <= at.clientHeight + 1) continue;
-		const overflow = getComputedStyle(at).overflowY;
-		if (overflow === "auto" || overflow === "scroll") return at;
-	}
-	return page();
-}
 
 const TONES: Record<KanbanTone, string> = {
 	default: "bg-foreground/40",
@@ -300,28 +258,6 @@ interface Draft extends KanbanPlace {
 	 * finds its rank again in the next one.
 	 */
 	rank: number;
-}
-
-/** A pointer that went down on a card. */
-interface Gesture {
-	readonly key: string;
-	readonly pointer: number;
-	readonly touch: boolean;
-	readonly element: HTMLElement;
-	/** Where it went down. */
-	readonly fromX: number;
-	readonly fromY: number;
-	/** Where it is. */
-	x: number;
-	y: number;
-	/** The copy that follows it, once the card is held. */
-	copy: HTMLElement | null;
-	/** From the corner of the card to the point it was taken by. */
-	offsetX: number;
-	offsetY: number;
-	timer: ReturnType<typeof setTimeout> | undefined;
-	frame: number | undefined;
-	stop: () => void;
 }
 
 // ─── component ───────────────────────────────────────────────────────
@@ -457,7 +393,7 @@ export const Kanban = component<KanbanProps>((props) => {
 		const all = cards();
 		const held = draft();
 		if (held !== null && !all.some((c) => c.key === held.key)) {
-			endGesture();
+			drag.stop();
 			draft(null);
 			grabbed(false);
 		}
@@ -593,9 +529,23 @@ export const Kanban = component<KanbanProps>((props) => {
 
 	// ─── pointer ─────────────────────────────────────────────────────
 
-	let gesture: Gesture | null = null;
-	/** A drag may end in a click on the card: that click is not a choice. */
-	let swallowClick = false;
+	const drag = heldDrag({
+		copySlot: "kanban-copy",
+		copyClass: "rotate-1",
+		// A card is held by its whole surface, and the board is mostly cards.
+		longPress: LONG_PRESS,
+		onLift: () => {
+			const card = pressed === null ? undefined : current(pressed);
+			if (card !== undefined) draft(homeDraft(card));
+			return card !== undefined;
+		},
+		onMove: follow,
+		onFrame: scrollNearEdges,
+		onDrop: drop,
+		onCancel: putBack,
+	});
+	/** The key of the card the pointer went down on. */
+	let pressed: string | null = null;
 
 	/** The place under a point of the page, or `null` off the board. */
 	function placeAt(card: KanbanCard, x: number, y: number): KanbanPlace | null {
@@ -630,98 +580,16 @@ export const Kanban = component<KanbanProps>((props) => {
 	}
 
 	function onPointerDown(card: KanbanCard, e: PointerEvent): void {
-		if (e.button !== 0 || !e.isPrimary || !isMovable(card)) return;
-		if (gesture !== null || grabbed()) return;
-		const element = e.currentTarget;
-		if (!(element instanceof HTMLElement)) return;
-		const touch = e.pointerType === "touch";
-		const rect = element.getBoundingClientRect();
-
-		// On the window: the card may be redrawn while it is held, and a finger
-		// goes on sending its events to where it first landed.
-		window.addEventListener("pointermove", onPointerMove);
-		window.addEventListener("pointerup", onPointerUp);
-		window.addEventListener("pointercancel", onPointerCancel);
-		window.addEventListener("keydown", onWindowKeyDown, true);
-		// Only a listener that is not passive can keep the page from scrolling
-		// under what is held, and it has to be there before the finger moves.
-		document.addEventListener("touchmove", onTouch, { passive: false });
-		document.addEventListener("touchend", onTouch, { passive: false });
-
-		gesture = {
-			key: card.key,
-			pointer: e.pointerId,
-			touch,
-			element,
-			fromX: e.clientX,
-			fromY: e.clientY,
-			x: e.clientX,
-			y: e.clientY,
-			copy: null,
-			offsetX: e.clientX - rect.left,
-			offsetY: e.clientY - rect.top,
-			timer: touch ? setTimeout(lift, LONG_PRESS) : undefined,
-			frame: undefined,
-			stop: () => {
-				window.removeEventListener("pointermove", onPointerMove);
-				window.removeEventListener("pointerup", onPointerUp);
-				window.removeEventListener("pointercancel", onPointerCancel);
-				window.removeEventListener("keydown", onWindowKeyDown, true);
-				document.removeEventListener("touchmove", onTouch);
-				document.removeEventListener("touchend", onTouch);
-			},
-		};
+		if (!isMovable(card) || drag.isPressed() || grabbed()) return;
+		if (!(e.currentTarget instanceof HTMLElement)) return;
+		pressed = card.key;
+		drag.start(e, e.currentTarget);
 	}
 
-	/** The card is held: a copy of it follows the pointer from here on. */
-	function lift(): void {
-		const card = gesture === null ? undefined : current(gesture.key);
-		if (gesture === null || card === undefined) {
-			endGesture();
-			return;
-		}
-		const rect = gesture.element.getBoundingClientRect();
-		const copy = gesture.element.cloneNode(true);
-		if (!(copy instanceof HTMLElement)) return;
-		for (const element of [copy, ...copy.querySelectorAll("*")])
-			element.removeAttribute("id");
-		for (const name of [
-			"role",
-			"tabindex",
-			"aria-label",
-			"aria-describedby",
-			"data-key",
-		])
-			copy.removeAttribute(name);
-		copy.dataset.slot = "kanban-copy";
-		copy.setAttribute("aria-hidden", "true");
-		copy.inert = true;
-		copy.classList.add(
-			"pointer-events-none",
-			"fixed",
-			"top-0",
-			"left-0",
-			"z-50",
-			"rotate-1",
-			"shadow-lg",
-		);
-		copy.style.width = `${rect.width}px`;
-		document.body.append(copy);
-		gesture.copy = copy;
-		gesture.timer = undefined;
-		if (gesture.touch) navigator.vibrate?.(8);
-		draft(homeDraft(card));
-		follow();
-		gesture.frame = requestAnimationFrame(scrollNearEdges);
-	}
-
-	/** Draw what is held under the pointer, and mark where it would land. */
-	function follow(): void {
-		if (gesture === null || gesture.copy === null) return;
-		const { copy, x, y, offsetX, offsetY } = gesture;
-		copy.style.transform = `translate(${x - offsetX}px, ${y - offsetY}px)`;
-		const card = current(gesture.key);
+	/** Mark where the held card would land. */
+	function follow({ x, y }: HeldPoint): void {
 		const held = draft();
+		const card = held === null ? undefined : current(held.key);
 		if (card === undefined || held === null) return;
 		// Off the board, or over a column that refuses it: dropping puts it back.
 		const place = placeAt(card, x, y) ?? placeOf(cards(), card);
@@ -729,102 +597,19 @@ export const Kanban = component<KanbanProps>((props) => {
 			draft({ ...held, ...place });
 	}
 
-	function scrollNearEdges(): void {
-		if (gesture === null || gesture.copy === null) return;
-		const { x, y } = gesture;
+	function scrollNearEdges(point: HeldPoint): boolean {
 		const root = board();
 		const column = find("kanban-list", draft()?.column ?? "");
-		if (root !== null && column !== undefined) {
-			const across = root.getBoundingClientRect();
-			const left = root.scrollLeft;
-			root.scrollLeft += edgeSpeed(x, across.left, across.right);
-			const scroller = verticalScroller(column);
-			const top = scroller.scrollTop;
-			const isPage = scroller === page();
-			const rect = scroller.getBoundingClientRect();
-			scroller.scrollTop += edgeSpeed(
-				y,
-				isPage ? 0 : Math.max(0, rect.top),
-				isPage ? window.innerHeight : Math.min(window.innerHeight, rect.bottom),
-			);
-			// The pointer is still, but what is under it moved.
-			if (root.scrollLeft !== left || scroller.scrollTop !== top) follow();
-		}
-		gesture.frame = requestAnimationFrame(scrollNearEdges);
-	}
-
-	/** Forget the pointer. Whether the card is dropped is the caller's to say. */
-	function endGesture(): boolean {
-		if (gesture === null) return false;
-		const { copy, timer, frame, stop } = gesture;
-		gesture = null;
-		clearTimeout(timer);
-		if (frame !== undefined) cancelAnimationFrame(frame);
-		stop();
-		copy?.remove();
-		return copy !== null;
-	}
-
-	function onPointerMove(e: PointerEvent): void {
-		if (gesture === null || e.pointerId !== gesture.pointer) return;
-		gesture.x = e.clientX;
-		gesture.y = e.clientY;
-		if (gesture.copy === null) {
-			const distance = Math.hypot(
-				e.clientX - gesture.fromX,
-				e.clientY - gesture.fromY,
-			);
-			// A finger that moves before the long press is scrolling.
-			if (gesture.touch) {
-				if (distance > TOUCH_SLOP) endGesture();
-				return;
-			}
-			if (distance < MOUSE_SLOP) return;
-			lift();
-		}
-		follow();
-	}
-
-	function onPointerUp(e: PointerEvent): void {
-		if (gesture === null || e.pointerId !== gesture.pointer) return;
-		if (!endGesture()) return;
-		swallowClick = true;
-		setTimeout(() => {
-			swallowClick = false;
-		}, 0);
-		drop();
-	}
-
-	function onPointerCancel(e: PointerEvent): void {
-		if (gesture === null || e.pointerId !== gesture.pointer) return;
-		if (endGesture()) putBack();
-	}
-
-	function onTouch(e: TouchEvent): void {
-		if (gesture !== null && gesture.copy !== null && e.cancelable)
-			e.preventDefault();
-	}
-
-	function onWindowKeyDown(e: KeyboardEvent): void {
-		if (e.key !== "Escape" || gesture === null || gesture.copy === null) return;
-		e.preventDefault();
-		e.stopPropagation();
-		endGesture();
-		putBack();
+		if (root === null || column === undefined) return false;
+		const across = scrollNearEdge(root, point, "x");
+		return scrollNearEdge(verticalScroller(column), point, "y") || across;
 	}
 
 	function onCardClick(card: KanbanCard): void {
-		if (swallowClick) {
-			swallowClick = false;
-			return;
-		}
+		if (drag.endsDrag()) return;
 		cursor(card.key);
 		props.onActivate?.(card);
 	}
-
-	onUnmount(() => {
-		endGesture();
-	});
 
 	// ─── rendering ───────────────────────────────────────────────────
 
@@ -935,7 +720,7 @@ export const Kanban = component<KanbanProps>((props) => {
 				@keydown="${(e: KeyboardEvent) => onCardKeyDown(card(), e)}"
 				@pointerdown="${(e: PointerEvent) => onPointerDown(card(), e)}"
 				@contextmenu="${(e: Event) => {
-					if (gesture?.touch === true) e.preventDefault();
+					if (drag.isTouched()) e.preventDefault();
 				}}"
 				@dragstart="${(e: Event) => {
 					// A picture or a link in the card would start a drag of its own.

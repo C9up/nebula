@@ -62,6 +62,15 @@ export {
 	focusTrap,
 } from "./focusTrap.js";
 export {
+	edgeSpeed,
+	type HeldDrag,
+	type HeldDragOptions,
+	type HeldPoint,
+	heldDrag,
+	scrollNearEdge,
+	verticalScroller,
+} from "./heldDrag.js";
+export {
 	type MenuAction,
 	type MenuCheckbox,
 	type MenuEntry,

@@ -1,7 +1,6 @@
 import { renderToString, resetIds, signal } from "@c9up/aurora";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-	edgeSpeed,
 	Kanban,
 	type KanbanCard,
 	type KanbanChange,
@@ -10,6 +9,7 @@ import {
 	placeOf,
 	rankOf,
 } from "../../src/organisms/Kanban.js";
+import { edgeSpeed } from "../../src/primitives/heldDrag.js";
 import { type Mounted, mount, portalContent, press, tick } from "./helpers.js";
 
 const columns = [
