@@ -541,6 +541,15 @@ export const cases: readonly Case[] = [
 			}),
 	},
 	{
+		name: "qr-code",
+		slot: "qr-code",
+		build: () =>
+			molecules.QrCode({
+				value: "https://example.com",
+				label: "Pair a phone",
+			}),
+	},
+	{
 		name: "sortable",
 		slot: "sortable",
 		build: () =>

@@ -292,6 +292,10 @@ export {
 	pieceVariants,
 } from "./PieceMap.js";
 export {
+	QrCode,
+	type QrCodeProps,
+} from "./QrCode.js";
+export {
 	RadioGroup,
 	RadioGroupItem,
 	type RadioGroupItemProps,

@@ -105,3 +105,9 @@ export {
 	setImageResolver,
 } from "./image.js";
 export { accessor, callHandler, type Reactive, read, readOr } from "./props.js";
+export {
+	encodeQr,
+	type QrLevel,
+	type QrMatrix,
+	QrTextTooLongError,
+} from "./qr.js";
