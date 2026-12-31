@@ -146,6 +146,10 @@ export {
 	codeBlockVariants,
 } from "./CodeBlock.js";
 export {
+	CodeEditor,
+	type CodeEditorProps,
+} from "./CodeEditor.js";
+export {
 	Collapsible,
 	CollapsibleContent,
 	type CollapsibleContentProps,

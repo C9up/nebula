@@ -550,6 +550,12 @@ export const cases: readonly Case[] = [
 			}),
 	},
 	{
+		name: "code-editor",
+		slot: "code-editor",
+		build: () =>
+			molecules.CodeEditor({ label: "Script", defaultValue: "a\n  b" }),
+	},
+	{
 		name: "sortable",
 		slot: "sortable",
 		build: () =>
