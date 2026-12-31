@@ -77,7 +77,7 @@ export interface PdfViewProps {
 		options: { signal: AbortSignal },
 	) => string | Promise<string>;
 	/** The list's accessible name. */
-	label: string;
+	label: Reactive<string>;
 	/**
 	 * How far ahead pages are asked for, above and below: a CSS length, or a
 	 * percentage of the visible height. Default `"100%"`.
@@ -176,8 +176,20 @@ export const PdfView = component<PdfViewProps>((props) => {
 		for (const page of watched.keys()) observer.observe(page);
 	}
 
+	/** Whether the pages just added are still to be looked at. */
+	let arriving = false;
+
 	const watch: Watch = (element, near) => {
 		watched.set(element, near);
+		// More pages may make something scroll that did not, without a resize: a
+		// list of a fixed height keeps its size.
+		if (!arriving) {
+			arriving = true;
+			queueMicrotask(() => {
+				arriving = false;
+				if (observer !== undefined) observe();
+			});
+		}
 		// Without the observer (jsdom), every page is near.
 		if (!observes) near(true);
 		observer?.observe(element);
@@ -191,7 +203,7 @@ export const PdfView = component<PdfViewProps>((props) => {
 	onMount(() => {
 		const element = listRef();
 		if (element === null) return;
-		// The list grows when its pages arrive, and then may start to scroll.
+		// A list that grows may make its ancestor scroll.
 		if (typeof ResizeObserver === "function") {
 			resizes = new ResizeObserver(observe);
 			resizes.observe(element);
@@ -200,6 +212,7 @@ export const PdfView = component<PdfViewProps>((props) => {
 	});
 	onUnmount(() => {
 		observer?.disconnect();
+		observer = undefined;
 		resizes?.disconnect();
 	});
 
@@ -207,7 +220,7 @@ export const PdfView = component<PdfViewProps>((props) => {
 		ref=${listRef}
 		role="list"
 		data-slot="pdf-view"
-		aria-label="${props.label}"
+		aria-label="${() => read(props.label)}"
 		class="${() => cn("m-0 flex list-none flex-col gap-3 p-0", read(props.class))}"
 	>${each(
 		entries,
@@ -314,7 +327,7 @@ const Page = component<{
 		data-state="${() => state().status}"
 		tabindex="-1"
 		class="${cn(
-			"relative w-full overflow-hidden rounded-sm bg-muted outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+			"relative w-full shrink-0 overflow-hidden rounded-sm bg-muted outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
 			props.class,
 		)}"
 	><svg

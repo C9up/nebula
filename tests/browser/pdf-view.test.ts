@@ -68,6 +68,9 @@ async function show(
 		),
 	);
 	await wait();
+	// The observer answers later on a busy machine.
+	if (items().length > 0)
+		await expect.poll(() => requests.length).toBeGreaterThan(0);
 }
 
 const items = () => [
@@ -88,7 +91,7 @@ function request(index: number): Request {
 /** A page 300 wide is 400 tall, with 12 between two. */
 const STEP = 412;
 
-/** The two places the list is read: the page, or a panel 500 tall. */
+/** Where the list is read: the page, a panel 500 tall, or a list that is one. */
 const places = [
 	{
 		name: "in a page that scrolls",
@@ -117,6 +120,16 @@ const places = [
 			};
 		},
 	},
+	{
+		name: "as a list that scrolls",
+		open: async (props: Partial<PdfViewProps> = {}) => {
+			await show({ class: "h-125 overflow-y-auto", ...props });
+			return async (top: number) => {
+				host.querySelector("ol")?.scrollTo(0, top);
+				await wait();
+			};
+		},
+	},
 ];
 
 for (const place of places) {
@@ -137,13 +150,13 @@ for (const place of places) {
 		it("holds each page's place before its image", async () => {
 			await place.open();
 			const list = host.querySelector("ol");
-			const total = list?.getBoundingClientRect().height;
+			const total = list?.scrollHeight;
 			expect(total).toBeCloseTo(200 * STEP - 12, 0);
 			for (const each of requests) each.answer();
 			await wait();
 			expect(host.querySelectorAll("img")).toHaveLength(3);
 			// The image is not of the page's proportions, and moves nothing.
-			expect(list?.getBoundingClientRect().height).toBe(total);
+			expect(list?.scrollHeight).toBe(total);
 			expect(item(0).getBoundingClientRect().height).toBeCloseTo(400, 0);
 		});
 
