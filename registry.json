@@ -1947,7 +1947,8 @@
         "lib/icons.ts",
         "lib/props.ts",
         "lib/style.ts",
-        "organisms/Sonner.ts"
+        "organisms/Sonner.ts",
+        "primitives/focusable.ts"
       ],
       "dependencies": []
     },
@@ -2175,6 +2176,21 @@
       ],
       "dependencies": [
         "input"
+      ]
+    },
+    {
+      "name": "timeline",
+      "title": "Timeline",
+      "layer": "molecules",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "molecules/Timeline.ts"
+      ],
+      "dependencies": [
+        "marker"
       ]
     },
     {

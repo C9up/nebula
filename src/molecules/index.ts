@@ -368,6 +368,26 @@ export {
 	type TimeOfDay,
 } from "./TimeField.js";
 export {
+	Timeline,
+	TimelineContent,
+	TimelineGroup,
+	type TimelineGroupProps,
+	TimelineHeader,
+	TimelineIndicator,
+	TimelineItem,
+	type TimelineItemProps,
+	type TimelineOrientation,
+	type TimelinePartProps,
+	type TimelineProps,
+	TimelineSeparator,
+	type TimelineState,
+	TimelineTime,
+	type TimelineTimePosition,
+	type TimelineTimeProps,
+	TimelineTitle,
+	type TimelineTitleProps,
+} from "./Timeline.js";
+export {
 	ToggleGroup,
 	ToggleGroupItem,
 	type ToggleGroupItemProps,

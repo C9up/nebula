@@ -439,6 +439,21 @@ export const cases: readonly Case[] = [
 			}),
 	},
 	{
+		name: "timeline",
+		slot: "timeline",
+		build: () =>
+			molecules.Timeline({
+				children: molecules.TimelineGroup({
+					label: "Today",
+					children: molecules.TimelineItem({
+						state: "current",
+						children: html`${molecules.TimelineIndicator()}${molecules.TimelineSeparator()}${molecules.TimelineHeader({ children: html`${molecules.TimelineTitle({ children: "Outage" })}${molecules.TimelineTime({ dateTime: "2026-12-20T09:12", children: "09:12" })}` })}${molecules.TimelineContent({ children: "Valve" })}`,
+					}),
+				}),
+			}),
+	},
+
+	{
 		name: "toggle-group",
 		slot: "toggle-group",
 		build: () =>
@@ -552,6 +567,21 @@ export const cases: readonly Case[] = [
 				data: [{ name: "A", value: 1 }],
 			}),
 	},
+	{
+		name: "chart-scatter",
+		slot: "chart",
+		build: () =>
+			organisms.PolarScatterChart({
+				label: "Points",
+				series: [{ key: "a", label: "A" }],
+				angleKey: "angle",
+				radiusKey: "radius",
+				labelKey: "name",
+				data: [{ name: "P", angle: 0, radius: 0.5 }],
+				sweep: true,
+			}),
+	},
+
 	{
 		name: "combobox",
 		slot: "combobox",

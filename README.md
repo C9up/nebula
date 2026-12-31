@@ -95,7 +95,7 @@ Checked against the radix-nova registry, not from memory. The components that sh
 
 | Component | shadcn | nebula |
 | --- | --- | --- |
-| Chart | Recharts, in full, with `ChartContainer`, `ChartTooltip`, `ChartLegend` and their contents | `ChartContainer`, `ChartTooltip`, `ChartTooltipContent`, `ChartLegend` and `ChartLegendContent` under the same names; line, area and bar (grouped, stacked, 100%, horizontal) over a category, number or time axis, `PieChart` (pie, donut with centre text), `RadarChart`, `RadialChart`; an SVG drawn on the server with no `style` attribute, an equivalent table and the keyboard; no gradients, no custom labels per point, and `config` is passed to each part rather than read from a context |
+| Chart | Recharts, in full, with `ChartContainer`, `ChartTooltip`, `ChartLegend` and their contents | `ChartContainer`, `ChartTooltip`, `ChartTooltipContent`, `ChartLegend` and `ChartLegendContent` under the same names; line, area and bar (grouped, stacked, 100%, horizontal) over a category, number or time axis, `PieChart` (pie, donut with centre text), `RadarChart`, `RadialChart`, and `PolarScatterChart` (points by angle and distance), which Recharts has not; an SVG drawn on the server with no `style` attribute, a summary, an equivalent table and the keyboard, and series told apart by dash, pattern or shape and not by colour alone; no gradients, no custom labels per point, and `config` is passed to each part rather than read from a context |
 | DataTable | TanStack Table (row grouping with aggregates, expandable rows) | sort, filter, page, select and hide columns, grouped headers, pinned columns (up to eight a side), faceted filters, in memory or by the server (manual sorting, filtering and paging, `rowCount`, `loading`); without `pageSize`, only the rows in view are built |
 | Carousel | embla (plugins) | scroll-snap; several slides in view through `basis-*` classes, `loop`, autoplay with `CarouselPlayPause`, `setApi` and `useCarousel`; no embla plugins |
 | Command | cmdk | a fuzzy match scored like cmdk that moves the best items up (`commandScore`), `shouldFilter`, `shouldSort`, a `filter` that returns a score, `matching: "substring"` and an optional `highlight` of the matched letters; a long list goes to `CommandItems`, as data, which builds only the options in view |
@@ -105,14 +105,10 @@ Checked against the radix-nova registry, not from memory. The components that sh
 | Calendar | react-day-picker, every selection mode, several months side by side, `CalendarDayButton` | a single date, several dates or a range, several months side by side (`numberOfMonths`), month and year dropdowns, `CalendarDayButton` and date matchers; clicking the chosen day again keeps it |
 | Drawer | vaul, in full (snap points, nested drawers) | the four edges, vaul's drag, timings and thresholds, snap points (fractions or pixels, active point, fade index, sequential snapping, a slider handle that moves by key) and nested drawers; no non-modal mode, no `dismissible`, no custom container |
 | Sonner | sonner, in full | sonner's `toast` API and Toaster props, six positions, the stack that fans out on hover, rich colours, `Alt+T`, swipe to dismiss (`swipeDirections`), `getHistory`; `toast.promise` returns `{ id, unwrap }` |
-| Toast | Base UI's Toast, in full | the manager and its four methods, the stack that fans out on hover, `limit`, timers held on hover, focus and window blur, swipe to dismiss, F6, priority, anchored toasts (`ToastPositioner`); `data` is `unknown` unless typed |
-| Resizable | react-resizable-panels | any number of panels, nested groups, collapse, layouts kept in storage or a cookie read on the server |
-| ScrollArea | Radix ScrollArea | scrollbars redrawn over native scrolling, `ScrollBar`, the four `type` modes; touch scrolling stays native |
+| Toast | Base UI's Toast, in full | the manager and its four methods, the stack that fans out on hover, `limit`, timers held on hover, focus and window blur, swipe to dismiss, F6, priority, anchored toasts (`ToastPositioner`); `data` is `any`, or the type given to `createToastManager<Data>()` |
 | Questionnaire | fifteen parts over `@shadcn/react`'s questionnaire | the fifteen parts under shadcn's names, and the `questions` array on top of them: conditional steps (`when`, `next`), number, date, email and scale questions; without script it is a form that posts |
 
 `primitives/virtualList.ts` stands in for `@tanstack/react-virtual`'s core: fixed or measured sizes keyed by item, anchoring when something above the viewport grows or is inserted, `scrollToIndex` with four alignments, a container, an ancestor or `window` as the scroller, either axis, and a first window rendered on the server. A horizontal list works right to left too: the negative `scrollLeft` of a right-to-left page is read as the distance from the start. Sticky items, such as group headings, stay at the top while their group is in view and are pushed out by the next one. `VirtualGrid` lays a gallery of any length out in rows of as many cells as the width holds, its rows one virtual list; a sheet virtualized on both axes, with thousands of columns, is still yours to compose from two instances.
-
-`NativeSelect` takes `NativeSelectOption` and `NativeSelectOptGroup` parts, as shadcn does, or an `options` array; `Marker` has `MarkerIcon` and `MarkerContent`.
 
 The radix-nova registry keeps a `form` entry with no files: shadcn folded it into `Field`. nebula ships both, with `Form` binding Aurora's own form controller.
 
@@ -213,11 +209,11 @@ resources/pages/
 The rule is composition, not complexity. Slider is an atom though it is interactive, because it is one input. Card is a molecule though it is trivial, because it assembles parts.
 
 <details>
-<summary><strong>All 129 components</strong></summary>
+<summary><strong>All 130 components</strong></summary>
 
 **atoms (25)** — AccessibleIcon, AspectRatio, Avatar, Badge, Button, Checkbox, Direction, Image, Input, Kbd, Label, Marker, NativeSelect, PasswordStrength, Progress, RefBadge, ScrollArea, Separator, Skeleton, Slider, Spinner, Switch, Textarea, Toggle, VisuallyHidden
 
-**molecules (34)** — Accordion, Alert, Attachment, Bento, Breadcrumb, Bubble, ButtonGroup, Card, CodeBlock, Collapsible, CommitGraphCell, Empty, Field, InputGroup, InputOTP, Item, Markdown, Message, NumberField, Pagination, PasswordInput, Picture, PieceMap, RadioGroup, Rating, Resizable, Stepper, Table, Tabs, TimeField, ToggleGroup, Toolbar, Trace, Typography
+**molecules (35)** — Accordion, Alert, Attachment, Bento, Breadcrumb, Bubble, ButtonGroup, Card, CodeBlock, Collapsible, CommitGraphCell, Empty, Field, InputGroup, InputOTP, Item, Markdown, Message, NumberField, Pagination, PasswordInput, Picture, PieceMap, RadioGroup, Rating, Resizable, Stepper, Table, Tabs, TimeField, Timeline, ToggleGroup, Toolbar, Trace, Typography
 
 **organisms (37)** — Agenda, AlertDialog, Calendar, Carousel, Chart, ColorPicker, Combobox, Command, CommandDialog, CommitGraph, ContextMenu, DataTable, DatePicker, DateRangePicker, DateTimePicker, Dialog, DiffView, Drawer, DropdownMenu, FileDropzone, Form, HoverCard, LogView, Menubar, MessageScroller, NavigationMenu, Popover, Questionnaire, Select, Sheet, Sidebar, Sonner, TagsInput, Toast, Tooltip, Tree, VirtualGrid
 
