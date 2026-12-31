@@ -48,7 +48,7 @@ describe("nebula > NativeSelect sized as one control", () => {
 		expect(wrapper.classList.contains("w-full")).toBe(false);
 		// And the chevron is still inside it, against its end.
 		expect(wrapper.querySelector("svg")?.getAttribute("class")).toContain(
-			"right-2.5",
+			"end-2.5",
 		);
 		host.remove();
 	});

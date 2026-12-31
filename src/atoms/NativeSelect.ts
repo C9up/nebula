@@ -23,9 +23,13 @@ import {
 	createContext,
 	html,
 	inject,
+	isEach,
+	isSignal,
+	isTemplateResult,
 	onMount,
 	provide,
 	ref,
+	type TemplateResult,
 	untrack,
 } from "@c9up/aurora";
 import { type Slot, slot } from "../lib/children.js";
@@ -46,7 +50,7 @@ export interface NativeSelectOption {
 }
 
 export const nativeSelectClasses =
-	"h-8 w-full min-w-0 appearance-none rounded-lg border border-input bg-transparent py-1 pr-8 pl-2.5 text-sm transition-colors outline-none select-none selection:bg-primary selection:text-primary-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-[size=sm]:h-7 data-[size=sm]:rounded-[min(var(--radius-md),10px)] data-[size=sm]:py-0.5 dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40";
+	"h-8 w-full min-w-0 appearance-none rounded-lg border border-input bg-transparent py-1 pe-8 ps-2.5 text-sm transition-colors outline-none select-none selection:bg-primary selection:text-primary-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:cursor-not-allowed aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-[size=sm]:h-7 data-[size=sm]:rounded-[min(var(--radius-md),10px)] data-[size=sm]:py-0.5 dark:bg-input/30 dark:hover:bg-input/50 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40";
 
 /** Options and groups take the system's own colours: the popup is drawn by the OS. */
 const optionClasses = "bg-[Canvas] text-[CanvasText]";
@@ -60,8 +64,8 @@ export interface NativeSelectProps {
 	options?: readonly NativeSelectOption[];
 	/**
 	 * shadcn's form: `NativeSelectOption` and `NativeSelectOptGroup` as
-	 * children. Pass a plain value or an accessor; either is called inside the
-	 * select, so the parts follow its `value`.
+	 * children: a template, an array or an accessor. The parts follow the
+	 * select's `value` in all three.
 	 */
 	children?: Slot;
 	id?: string;
@@ -73,6 +77,10 @@ export interface NativeSelectProps {
 	required?: Reactive<boolean>;
 	invalid?: Reactive<boolean>;
 	describedBy?: Reactive<string | undefined>;
+	/** shadcn's spelling of `invalid`, on the `<select>`. */
+	"aria-invalid"?: Reactive<boolean | "true" | "false" | undefined>;
+	/** The writing direction of the control, its chevron included. */
+	dir?: Reactive<"ltr" | "rtl" | "auto" | undefined>;
 	/** `"sm"` is a shorter control, for toolbars and table filters. Default `"default"`. */
 	size?: Reactive<"sm" | "default">;
 	/** Styles the `<select>` itself. To change the control's width, use `wrapperClass`. */
@@ -119,10 +127,55 @@ export interface NativeSelectOptGroupProps {
 	children?: Slot;
 }
 
+/**
+ * Each part built, with what builds it again for a given select. Parts passed
+ * as a template or an array exist before their select does, so context cannot
+ * reach them: the select builds its own copies from what it is handed.
+ */
+const parts = new WeakMap<
+	TemplateResult,
+	(chosen: () => string | undefined) => TemplateResult
+>();
+
+function part(
+	build: (chosen: () => string | undefined) => TemplateResult,
+): TemplateResult {
+	// The select's value when the part is built inside it, as in `each`.
+	const made = build(inject(NativeSelectValue));
+	parts.set(made, build);
+	return made;
+}
+
+/**
+ * `content` with its parts tied to `chosen`, wherever they sit: in arrays, in
+ * the slots of a template, behind an accessor. `content` is left as it was, so
+ * the same children can serve two selects.
+ */
+function adopt(content: unknown, chosen: () => string | undefined): unknown {
+	if (Array.isArray(content))
+		return content.map((entry: unknown) => adopt(entry, chosen));
+	if (isTemplateResult(content)) {
+		const build = parts.get(content);
+		if (build !== undefined) return build(chosen);
+		return {
+			...content,
+			values: content.values.map((value) => adopt(value, chosen)),
+		};
+	}
+	// A keyed list builds its rows inside the select: context reaches them.
+	if (
+		typeof content === "function" &&
+		content.length === 0 &&
+		!isSignal(content) &&
+		!isEach(content)
+	)
+		return () => adopt(content(), chosen);
+	return content;
+}
+
 /** An `<option>`, as shadcn's: `value`, `label`, `disabled`, `selected`. */
-export const NativeSelectOption = component<NativeSelectOptionProps>(
-	(props) => {
-		const chosen = inject(NativeSelectValue);
+export const NativeSelectOption = component<NativeSelectOptionProps>((props) =>
+	part((chosen) => {
 		// The select's own value wins; `selected` is for a select that has none.
 		const selected = (): boolean => {
 			const current = chosen();
@@ -139,18 +192,21 @@ export const NativeSelectOption = component<NativeSelectOptionProps>(
 			?disabled="${() => read(props.disabled) === true}"
 			?selected="${selected}"
 		>${slot(props.children)}</option>`;
-	},
+	}),
 );
 
 /** An `<optgroup>`, as shadcn's: `label`, `disabled`, and options inside. */
 export const NativeSelectOptGroup = component<NativeSelectOptGroupProps>(
 	(props) =>
-		html`<optgroup
-			data-slot="native-select-optgroup"
-			class="${() => cn(optionClasses, read(props.class))}"
-			label="${() => read(props.label)}"
-			?disabled="${() => read(props.disabled) === true}"
-		>${slot(props.children)}</optgroup>`,
+		part(
+			(chosen) =>
+				html`<optgroup
+					data-slot="native-select-optgroup"
+					class="${() => cn(optionClasses, read(props.class))}"
+					label="${() => read(props.label)}"
+					?disabled="${() => read(props.disabled) === true}"
+				>${adopt(slot(props.children), chosen)}</optgroup>`,
+		),
 );
 
 function selectedValue(event: Event): string {
@@ -170,7 +226,9 @@ function startingIndex(select: HTMLSelectElement): number {
 
 export const NativeSelect = component<NativeSelectProps>((props) => {
 	const size = (): "sm" | "default" => read(props.size) ?? "default";
-	provide(NativeSelectValue, () => read(props.value));
+	const chosen = () => read(props.value);
+	provide(NativeSelectValue, chosen);
+	const children = adopt(slot(props.children), chosen);
 
 	/**
 	 * Options grouped in source order.
@@ -237,7 +295,15 @@ export const NativeSelect = component<NativeSelectProps>((props) => {
 					label="${run.group}"
 				>${run.items.map(renderOption)}</optgroup>`,
 	);
-	const invalid = () => (read(props.invalid) === true ? "true" : undefined);
+	const invalid = () => {
+		const spelled = read(props["aria-invalid"]);
+		return read(props.invalid) === true ||
+			spelled === true ||
+			spelled === "true"
+			? "true"
+			: undefined;
+	};
+	const dir = accessor(props.dir, undefined);
 	const describedBy = accessor(props.describedBy, undefined);
 	const disabled = accessor(props.disabled, false);
 	const required = accessor(props.required, false);
@@ -270,18 +336,20 @@ export const NativeSelect = component<NativeSelectProps>((props) => {
 					data-size="${size}"
 					id="${props.id}"
 					name="${props.name}"
+					dir="${dir}"
 					aria-invalid="${invalid}"
 					aria-describedby="${describedBy}"
 					?disabled="${disabled}"
 					?required="${required}"
 					class="${classes}"
 					@change="${onChange}"
-				>${placeholderOption}${options}${slot(props.children)}</select>`
+				>${placeholderOption}${options}${children}</select>`
 			: html`<select
 					ref=${field}
 					data-size="${size}"
 					id="${props.id}"
 					name="${props.name}"
+					dir="${dir}"
 					aria-invalid="${invalid}"
 					aria-describedby="${describedBy}"
 					?disabled="${disabled}"
@@ -289,11 +357,12 @@ export const NativeSelect = component<NativeSelectProps>((props) => {
 					.value="${accessor(props.value, "")}"
 					class="${classes}"
 					@change="${onChange}"
-				>${placeholderOption}${options}${slot(props.children)}</select>`;
+				>${placeholderOption}${options}${children}</select>`;
 
 	return html`<div
 		data-slot="native-select"
 		data-size="${size}"
+		dir="${dir}"
 		class="${() =>
 			cn(
 				"group/native-select relative inline-flex w-full items-center has-[select:disabled]:opacity-50",
@@ -313,7 +382,7 @@ export const NativeSelect = component<NativeSelectProps>((props) => {
 			stroke-linejoin="round"
 			aria-hidden="true"
 			data-slot="native-select-icon"
-			class="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground select-none"
+			class="pointer-events-none absolute top-1/2 end-2.5 size-4 -translate-y-1/2 text-muted-foreground select-none"
 		><path d="m6 9 6 6 6-6" /></svg>
 	</div>`;
 });
