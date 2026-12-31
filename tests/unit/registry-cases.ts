@@ -513,6 +513,18 @@ export const cases: readonly Case[] = [
 	},
 	{ name: "calendar", slot: "calendar", build: () => organisms.Calendar({}) },
 	{
+		name: "sortable",
+		slot: "sortable",
+		build: () =>
+			organisms.Sortable({
+				label: "Steps",
+				items: ["Write", "Read"],
+				itemKey: (step) => step,
+				itemLabel: (step) => step,
+				onMove: () => {},
+			}),
+	},
+	{
 		name: "kanban",
 		slot: "kanban",
 		build: () =>

@@ -968,6 +968,13 @@ export {
 	toast as sonnerToast,
 } from "./Sonner.js";
 export {
+	moveItem,
+	Sortable,
+	type SortableChange,
+	type SortableLabels,
+	type SortableProps,
+} from "./Sortable.js";
+export {
 	Source,
 	type SourceProps,
 	Sources,
