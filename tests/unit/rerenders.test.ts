@@ -443,13 +443,13 @@ describe("nebula > re-renders: Calendar", () => {
 		// Twelve bindings write, and twelve run: the day left and the day picked
 		// (the cell's two, the button's two, the cursor's two). The memos are
 		// each of the 35 days asking whether it is chosen and whether it holds
-		// the cursor, plus the selection itself.
+		// the cursor, plus the selection itself and the day Tab lands on.
 		await expectRerenders(
 			async () => {
 				days[12]?.click();
 				await tick();
 			},
-			{ effect: 12, memo: 71, attribute: 12 },
+			{ effect: 12, memo: 72, attribute: 12 },
 		);
 	});
 });

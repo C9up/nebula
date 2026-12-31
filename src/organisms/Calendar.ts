@@ -327,7 +327,9 @@ export function matchesDate(
 	if ("from" in matcher || "to" in matcher) {
 		const { from, to } = matcher;
 		if (from !== undefined && to !== undefined) {
-			return date >= startOfDay(from) && date <= startOfDay(to);
+			// react-day-picker reads a reversed span as the same span.
+			const [first, last] = from <= to ? [from, to] : [to, from];
+			return date >= startOfDay(first) && date <= startOfDay(last);
 		}
 		if (from !== undefined) return isSameDay(from, date);
 		if (to !== undefined) return isSameDay(to, date);
@@ -356,6 +358,13 @@ export function weekNumberOf(thursday: Date): number {
 	const index = Math.round((day.getTime() - jan1.getTime()) / 86_400_000);
 	return Math.floor(index / 7) + 1;
 }
+
+// ─── keyboard reach ──────────────────────────────────────────────────
+
+/** Steps a key takes past disabled days before giving up, as react-day-picker's. */
+const SEARCH_LIMIT = 365;
+/** Months `PageUp` and `PageDown` look through for a day to land on. */
+const PAGE_LIMIT = 12;
 
 // ─── range logic (pure) ──────────────────────────────────────────────
 
@@ -593,6 +602,63 @@ export const Calendar = component<CalendarProps>((props) => {
 		props.onRangeChange?.(next);
 	}
 
+	/** Whether a day's button is disabled, so that it cannot take the focus. */
+	function isBlocked(date: Date): boolean {
+		return isDisabled(date) || (isMultiple && atMost() && !isPicked(date));
+	}
+
+	/**
+	 * The first day the focus can go to, `days` days at a time from `from`:
+	 * a disabled button cannot take it, so the key passes over it, as
+	 * react-day-picker does.
+	 */
+	function seek(from: Date, days: number): Date | undefined {
+		let day = from;
+		for (let step = 0; step < SEARCH_LIMIT; step++) {
+			day = addDays(day, days);
+			// Nothing lies further on past `min` or `max`.
+			if (days < 0 && props.min !== undefined && day < startOfDay(props.min)) {
+				return undefined;
+			}
+			if (days > 0 && props.max !== undefined && day > startOfDay(props.max)) {
+				return undefined;
+			}
+			if (!isBlocked(day)) return day;
+		}
+		return undefined;
+	}
+
+	/**
+	 * For `Home` and `End`: the reachable day nearest the end of the week that
+	 * lies `distance` days from `from`, short of `from` itself.
+	 */
+	function seekInWeek(from: Date, distance: number): Date | undefined {
+		for (let left = distance; left !== 0; left -= Math.sign(left)) {
+			const day = addDays(from, left);
+			if (!isBlocked(day)) return day;
+		}
+		return undefined;
+	}
+
+	/**
+	 * A month on or back: the same day, or the nearest reachable one in that
+	 * month. A month with none is passed over.
+	 */
+	function seekMonth(from: Date, direction: 1 | -1): Date | undefined {
+		for (let months = 1; months <= PAGE_LIMIT; months++) {
+			const target = addMonths(from, direction * months);
+			for (let gap = 0; gap < 31; gap++) {
+				for (const offset of [gap * direction, -gap * direction]) {
+					const day = addDays(target, offset);
+					if (day.getMonth() === target.getMonth() && !isBlocked(day)) {
+						return day;
+					}
+				}
+			}
+		}
+		return undefined;
+	}
+
 	function moveCursor(next: Date): void {
 		cursor(next);
 		// Follow the cursor out of the months shown, otherwise arrowing off the
@@ -618,21 +684,23 @@ export const Calendar = component<CalendarProps>((props) => {
 		// month, Tab lands on the month's first day while the cursor stays
 		// behind, and Enter would pick a day that is not on screen.
 		const from = focused() ?? cursor();
-		const moves: Record<string, () => Date> = {
-			ArrowLeft: () => addDays(from, -1),
-			ArrowRight: () => addDays(from, 1),
-			ArrowUp: () => addDays(from, -7),
-			ArrowDown: () => addDays(from, 7),
-			PageUp: () => addMonths(from, -1),
-			PageDown: () => addMonths(from, 1),
-			Home: () => addDays(from, -((from.getDay() - weekStartsOn + 7) % 7)),
-			End: () => addDays(from, 6 - ((from.getDay() - weekStartsOn + 7) % 7)),
+		const inWeek = (from.getDay() - weekStartsOn + 7) % 7;
+		const moves: Record<string, () => Date | undefined> = {
+			ArrowLeft: () => seek(from, -1),
+			ArrowRight: () => seek(from, 1),
+			ArrowUp: () => seek(from, -7),
+			ArrowDown: () => seek(from, 7),
+			PageUp: () => seekMonth(from, -1),
+			PageDown: () => seekMonth(from, 1),
+			Home: () => seekInWeek(from, -inWeek),
+			End: () => seekInWeek(from, 6 - inWeek),
 		};
 
 		const move = moves[event.key];
 		if (move !== undefined) {
 			event.preventDefault();
-			moveCursor(move());
+			const next = move();
+			if (next !== undefined) moveCursor(next);
 			return;
 		}
 		if (event.key === "Enter" || event.key === " ") {
@@ -685,16 +753,25 @@ export const Calendar = component<CalendarProps>((props) => {
 	}
 
 	/**
-	 * The day Tab lands on: the cursor while its month shows, else the first
-	 * day of the month on screen. Paging with the arrows leaves the cursor
-	 * behind, and a grid whose only tabbable day is off screen has none.
+	 * The day Tab lands on: the cursor while its month shows and it can take the
+	 * focus, else the first day on screen that can. Paging with the arrows
+	 * leaves the cursor behind, and a grid whose only tabbable day is off screen
+	 * or disabled has none.
 	 */
-	const tabStop = (): Date => {
+	const tabStop = memo((): Date => {
 		const day = cursor();
 		const first = monthIndex(month());
 		const at = monthIndex(day);
-		return at >= first && at < first + count ? day : month();
-	};
+		if (at >= first && at < first + count && !isBlocked(day)) return day;
+		for (
+			let next = month();
+			monthIndex(next) < first + count;
+			next = addDays(next, 1)
+		) {
+			if (!isBlocked(next)) return next;
+		}
+		return month();
+	});
 
 	/**
 	 * A native `<select>` laid invisibly over its label, as react-day-picker's

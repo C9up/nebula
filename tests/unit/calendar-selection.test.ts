@@ -5,7 +5,7 @@
 
 import { signal } from "@c9up/aurora";
 import { afterEach, describe, expect, it } from "vitest";
-import { Calendar } from "../../src/organisms/Calendar.js";
+import { Calendar, matchesDate } from "../../src/organisms/Calendar.js";
 import { mount } from "./helpers.js";
 
 afterEach(() => {
@@ -57,5 +57,16 @@ describe("nebula > Calendar single selection", () => {
 		expect(picked.map((date) => date.getDate())).toEqual([14]);
 		expect(cellOf(3)?.getAttribute("aria-selected")).toBe("true");
 		expect(cellOf(14)?.getAttribute("aria-selected")).toBe("false");
+	});
+});
+
+describe("a reversed span", () => {
+	it("is the same span, as in react-day-picker", () => {
+		const span = { from: new Date(2026, 10, 12), to: new Date(2026, 10, 10) };
+		expect(
+			[9, 10, 11, 12, 13].map((day) =>
+				matchesDate(new Date(2026, 10, day), span),
+			),
+		).toEqual([false, true, true, true, false]);
 	});
 });
