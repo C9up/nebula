@@ -33,7 +33,14 @@
  *
  * The path through the questions is data: an item may carry `when` (is it
  * asked at all?) and `next` (where does it lead?). The counter and the
- * progress bar follow the path the current answers give, not the list.
+ * progress bar follow the path the current answers give, not the list, and
+ * both only see the answers of that path: a branch the person left counts for
+ * nothing, though what was typed there is kept in case they come back.
+ *
+ * In an item that has choices and a free field, the two post as shadcn's: a
+ * single item keeps the last one used, a `multiple` one keeps both, and an
+ * empty field posts nothing. Before script, both controls post under the item's
+ * name, the field even when it is empty.
  */
 
 import {
@@ -46,6 +53,7 @@ import {
 	onMount,
 	onUnmount,
 	provide,
+	ref,
 	signal,
 	untrack,
 } from "@c9up/aurora";
@@ -179,6 +187,14 @@ export type Answers = Readonly<Record<string, Answer>>;
 export type QuestionnaireItemStatus = "unanswered" | "answered" | "skipped";
 export type QuestionnaireShortcutMode = "letters" | "numbers";
 
+/** One entry of the root's `items`, as shadcn's. */
+export interface QuestionnaireItemDefinition {
+	name: string;
+	choices?: readonly { value: string; disabled?: boolean }[];
+	disabled?: boolean;
+	required?: boolean;
+}
+
 export interface QuestionnaireProps {
 	/**
 	 * The questions, as data: the root builds the parts for them. Read once.
@@ -187,6 +203,12 @@ export interface QuestionnaireProps {
 	questions?: readonly Question[];
 	/** The parts, written by hand. Called once, inside the root. */
 	children?: Slot;
+	/**
+	 * The items known before they render, as shadcn's: their order, which of
+	 * them count, and the order of their choices for the shortcuts. An item
+	 * written but left out of the list is not part of the survey. Read once.
+	 */
+	items?: readonly QuestionnaireItemDefinition[];
 	/**
 	 * Called when the survey is finished, with the answers on the path taken.
 	 * It stops the form's own submission; leave it out to let the form post.
@@ -303,14 +325,17 @@ function resolveNext(def: ItemDef, answers: Answers): string | undefined {
  *
  * Starts at the first question that is asked, then follows `next` where a
  * question has one that the answer resolves, and the list otherwise, skipping
- * a question whose `when` is false. A question already on the path ends it, so
- * a `next` that loops cannot hang the survey.
+ * a question whose `when` is false. `when` and `next` are given the answers of
+ * the path walked so far, never those of a branch left behind. A question
+ * already on the path ends it, so a `next` that loops cannot hang the survey.
  */
 function walk(defs: readonly ItemDef[], answers: Answers): string[] {
 	const path: string[] = [];
 	const seen = new Set<string>();
+	const walked: Record<string, Answer> = {};
 	const asked = (def: ItemDef): boolean =>
-		!def.disabled() && (def.when === undefined || def.when(answers) !== false);
+		!def.disabled() &&
+		(def.when === undefined || def.when({ ...walked }) !== false);
 	const firstAsked = (from: number): number => {
 		for (let i = from; i < defs.length; i++) {
 			const def = defs[i];
@@ -324,7 +349,9 @@ function walk(defs: readonly ItemDef[], answers: Answers): string[] {
 		if (def === undefined || seen.has(def.name)) break;
 		seen.add(def.name);
 		path.push(def.name);
-		const target = resolveNext(def, answers);
+		const answer = answers[def.name];
+		if (answer !== undefined) walked[def.name] = answer;
+		const target = resolveNext(def, { ...walked });
 		if (target === QUESTIONNAIRE_END) break;
 		if (target !== undefined) {
 			const to = defs.findIndex((entry) => entry.name === target);
@@ -338,11 +365,83 @@ function walk(defs: readonly ItemDef[], answers: Answers): string[] {
 	return path;
 }
 
+/**
+ * May the path go round this question? Without script nothing can tell, so
+ * such a question is not natively `required`: it would block the sending of a
+ * survey it has no part in.
+ */
+function conditional(defs: readonly ItemDef[], name: string): boolean {
+	const at = defs.findIndex((def) => def.name === name);
+	if (defs[at]?.when !== undefined) return true;
+	return defs.slice(0, at).some((def, from) => {
+		const next = def.next;
+		if (next === undefined) return false;
+		if (typeof next === "function") return true;
+		const targets = typeof next === "string" ? [next] : Object.values(next);
+		return targets.some((target) => {
+			if (target === QUESTIONNAIRE_END) return true;
+			const to = defs.findIndex((entry) => entry.name === target);
+			return to !== -1 && (to > at || to <= from);
+		});
+	});
+}
+
+// ── The state of an item ────────────────────────────────────────────────────
+
+/** What the person did in an item. */
+interface Entry {
+	/** The choices picked, in the order they were. */
+	picked: readonly string[];
+	/** The text of the free field. */
+	typed: string;
+	/** The field was used after the choices: in a single item, it answers. */
+	typing: boolean;
+	/** The controlled text a later pick took over from. */
+	yielded?: string;
+	/** Why the browser refuses the text, or `""`. */
+	invalid: string;
+}
+
+const EMPTY_ENTRY: Entry = {
+	picked: [],
+	typed: "",
+	typing: false,
+	invalid: "",
+};
+
+/** The controls of an item whose value the app holds. */
+interface Controlled {
+	choices: Readonly<Record<string, () => boolean>>;
+	text?: () => string;
+}
+
+type FieldElement = HTMLInputElement | HTMLTextAreaElement;
+
+function isField(element: unknown): element is FieldElement {
+	return (
+		element instanceof HTMLInputElement ||
+		element instanceof HTMLTextAreaElement
+	);
+}
+
 // ── Context ─────────────────────────────────────────────────────────────────
 
 interface RootInternals {
-	answerOf(name: string): Answer | undefined;
-	record(name: string, answer: Answer): void;
+	isChecked(name: string, value: string): boolean;
+	textOf(name: string): string;
+	pick(name: string, value: string, on: boolean): void;
+	write(name: string, text: string, invalid: string): void;
+	/** `defaultChecked` and `defaultValue`, taken the first time only. */
+	seed(name: string, part: { choice: string } | { text: string }): void;
+	control(
+		name: string,
+		part: { choice: string; on: () => boolean } | { text: () => string },
+	): void;
+	/** Put back on the controls what the state says. */
+	sync(): void;
+	errorOf(name: string): string;
+	conditional(name: string): boolean;
+	choicesOf(name: string): QuestionnaireItemDefinition["choices"];
 	register(def: ItemDef): () => void;
 	current(): string | undefined;
 	position(): number;
@@ -381,6 +480,9 @@ interface ItemInternals {
 	blocked: () => boolean;
 	hasDescription(value: boolean): void;
 	claimChoice(): number;
+	/** The item has choices: its free field is one answer among them. */
+	mixed(): boolean;
+	hasChoice(): void;
 }
 
 const ItemContext = createContext<ItemInternals>("QuestionnaireItem");
@@ -422,11 +524,25 @@ function typesText(target: EventTarget | null): boolean {
 // ── Root ────────────────────────────────────────────────────────────────────
 
 export const Questionnaire = component<QuestionnaireProps>((props) => {
-	const answers = signal<Answers>({});
+	const entries = signal<Readonly<Record<string, Entry>>>({});
+	const controls = signal<Readonly<Record<string, Controlled>>>({});
+	/** What `defaultChecked` and `defaultValue` gave, for a reset to restore. */
+	let initial: Record<string, Entry> = {};
+	const seeded = new Set<string>();
 	const defs = signal<readonly ItemDef[]>([]);
-	const trail = signal<readonly string[]>(
-		props.defaultItem === undefined ? [] : [props.defaultItem],
-	);
+	const manifest =
+		props.items === undefined
+			? undefined
+			: new Map(props.items.map((item) => [item.name, item]));
+	const known = (name: string): boolean => {
+		const item = manifest?.get(name);
+		return manifest === undefined || (item !== undefined && !item.disabled);
+	};
+	const startTrail = (): readonly string[] =>
+		props.defaultItem === undefined || !known(props.defaultItem)
+			? []
+			: [props.defaultItem];
+	const trail = signal<readonly string[]>(startTrail());
 	/** Set only after a blocked Next, so the survey does not open scolding. */
 	const attempted = signal(false);
 	const skipped = signal<ReadonlySet<string>>(new Set());
@@ -434,8 +550,75 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 	const enhanced = signal(false);
 	const progressShown = signal(false);
 	const counterId = uid("questionnaire-counter");
+	const rootElement = ref<HTMLElement>();
 
-	const path = memo(() => walk(defs(), answers()));
+	/** The items in the order of the survey: that of `items` when given. */
+	const ordered = (): readonly ItemDef[] => {
+		const registered = defs();
+		if (props.items === undefined) return registered;
+		return props.items.map((item) => {
+			const def = registered.find((entry) => entry.name === item.name);
+			const disabled = (): boolean =>
+				item.disabled === true || def?.disabled() === true;
+			return def === undefined
+				? {
+						name: item.name,
+						multiple: false,
+						required: () => item.required === true,
+						disabled,
+					}
+				: { ...def, disabled };
+		});
+	};
+
+	const defOf = (name: string): ItemDef | undefined =>
+		defs().find((def) => def.name === name);
+	const entryOf = (name: string): Entry => entries()[name] ?? EMPTY_ENTRY;
+	const multipleOf = (name: string): boolean => defOf(name)?.multiple === true;
+
+	const textOf = (name: string): string =>
+		controls()[name]?.text?.() ?? entryOf(name).typed;
+
+	/** The field was used last, or the app holds a text no pick replaced. */
+	const fieldUsed = (name: string): boolean =>
+		controls()[name]?.text === undefined
+			? entryOf(name).typing
+			: entryOf(name).yielded !== textOf(name);
+
+	const usesText = (name: string): boolean =>
+		fieldUsed(name) && textOf(name).trim() !== "";
+
+	/** The choices checked, those the app holds first. */
+	function choicesPicked(name: string): readonly string[] {
+		const held = controls()[name]?.choices ?? {};
+		return [
+			...Object.keys(held).filter((value) => held[value]?.() === true),
+			...entryOf(name).picked.filter((value) => !Object.hasOwn(held, value)),
+		];
+	}
+
+	function answerNow(name: string): Answer | undefined {
+		if (skipped().has(name)) return undefined;
+		const picked = choicesPicked(name);
+		const text = usesText(name) ? textOf(name) : undefined;
+		if (!multipleOf(name)) return text ?? picked[0];
+		const all = text === undefined ? picked : [...picked, text];
+		return all.length === 0 ? undefined : all;
+	}
+
+	const answers = memo((): Answers => {
+		const given: Record<string, Answer> = {};
+		for (const name of new Set([
+			...Object.keys(entries()),
+			...Object.keys(controls()),
+		])) {
+			const answer = answerNow(name);
+			if (answer !== undefined) given[name] = answer;
+		}
+		return given;
+	});
+
+	const path = memo(() => walk(ordered(), answers()));
 	const current = memo((): string | undefined => {
 		const held = read(props.item);
 		if (held !== undefined) return held;
@@ -451,10 +634,8 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 	// Without script every question shows at once, so the one Submit stands.
 	const isLast = memo(() => !enhanced() || index() === path().length - 1);
 
-	const defOf = (name: string): ItemDef | undefined =>
-		defs().find((def) => def.name === name);
-
 	function canAdvance(name: string): boolean {
+		if (fieldUsed(name) && entryOf(name).invalid !== "") return false;
 		const def = defOf(name);
 		if (def === undefined || !def.required()) return true;
 		return hasAnswer(def.multiple, answers()[name]);
@@ -468,15 +649,180 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 		return skipped().has(name) ? "skipped" : "unanswered";
 	}
 
-	function record(name: string, answer: Answer): void {
-		answers({ ...answers(), [name]: answer });
-		attempted(false);
-		if (skipped().has(name)) {
-			const rest = new Set(skipped());
+	function edit(name: string, change: (entry: Entry) => Entry): void {
+		const now = untrack(() => entries());
+		entries({ ...now, [name]: change(now[name] ?? EMPTY_ENTRY) });
+	}
+
+	/** After the person changed something: the item is no longer skipped. */
+	function changed(name: string, change: (entry: Entry) => Entry): void {
+		if (untrack(() => skipped()).has(name)) {
+			const rest = new Set(untrack(() => skipped()));
 			rest.delete(name);
 			skipped(rest);
 		}
-		props.onAnswerChange?.(name, answer);
+		edit(name, change);
+		attempted(false);
+		untrack(() =>
+			props.onAnswerChange?.(
+				name,
+				answerNow(name) ?? (multipleOf(name) ? [] : ""),
+			),
+		);
+	}
+
+	function pick(name: string, value: string, on: boolean): void {
+		changed(name, (entry) => {
+			const others = entry.picked.filter((picked) => picked !== value);
+			if (untrack(() => multipleOf(name))) {
+				return { ...entry, picked: on ? [...others, value] : others };
+			}
+			return {
+				...entry,
+				picked: on ? [value] : others,
+				typing: false,
+				yielded: untrack(() => textOf(name)),
+			};
+		});
+	}
+
+	function write(name: string, text: string, invalid: string): void {
+		changed(name, (entry) => ({
+			picked: untrack(() => multipleOf(name)) ? entry.picked : [],
+			typed: text,
+			typing: true,
+			invalid,
+		}));
+	}
+
+	function seed(
+		name: string,
+		part: { choice: string } | { text: string },
+	): void {
+		const key = JSON.stringify([name, "choice" in part ? part.choice : null]);
+		if (seeded.has(key)) return;
+		seeded.add(key);
+		const change = (entry: Entry): Entry => {
+			if ("text" in part) {
+				return { ...entry, typed: part.text, typing: part.text !== "" };
+			}
+			return untrack(() => multipleOf(name))
+				? { ...entry, picked: [...entry.picked, part.choice] }
+				: { ...entry, picked: [part.choice], typing: false };
+		};
+		initial = { ...initial, [name]: change(initial[name] ?? EMPTY_ENTRY) };
+		edit(name, change);
+	}
+
+	function control(
+		name: string,
+		part: { choice: string; on: () => boolean } | { text: () => string },
+	): void {
+		const now = untrack(() => controls());
+		const item = now[name] ?? { choices: {} };
+		controls({
+			...now,
+			[name]:
+				"text" in part
+					? { ...item, text: part.text }
+					: {
+							...item,
+							choices: { ...item.choices, [part.choice]: part.on },
+						},
+		});
+	}
+
+	const isChecked = (name: string, value: string): boolean =>
+		!skipped().has(name) &&
+		choicesPicked(name).includes(value) &&
+		(multipleOf(name) || !usesText(name));
+
+	/**
+	 * The bindings write a control only when the state changes. A change the
+	 * app refused, a skip or a reset leaves the control to be written by hand.
+	 */
+	function sync(): void {
+		const element = untrack(rootElement);
+		if (element === null) return;
+		untrack(() => {
+			for (const input of element.querySelectorAll<HTMLInputElement>(
+				"input[data-slot='questionnaire-choice-input']",
+			)) {
+				input.checked = isChecked(input.dataset.item ?? "", input.value);
+			}
+			for (const wrapper of element.querySelectorAll<HTMLElement>(
+				"[data-slot='questionnaire-input-wrapper']",
+			)) {
+				const field = wrapper.firstElementChild;
+				const text = textOf(wrapper.dataset.item ?? "");
+				if (isField(field) && field.value !== text) field.value = text;
+			}
+		});
+	}
+
+	/**
+	 * What was checked or typed before the script ran, told as if it were done
+	 * now: the items not shown lose their controls right after.
+	 */
+	function takeOver(element: HTMLElement): void {
+		for (const input of element.querySelectorAll<HTMLInputElement>(
+			"input[data-slot='questionnaire-choice-input']",
+		)) {
+			const known = untrack(() =>
+				isChecked(input.dataset.item ?? "", input.value),
+			);
+			if (input.checked !== known && (input.checked || input.type !== "radio"))
+				input.dispatchEvent(new Event("change", { bubbles: true }));
+		}
+		for (const wrapper of element.querySelectorAll<HTMLElement>(
+			"[data-slot='questionnaire-input-wrapper']",
+		)) {
+			const field = wrapper.firstElementChild;
+			if (!isField(field)) continue;
+			// The browser keeps one kind of line break.
+			const known = untrack(() => textOf(wrapper.dataset.item ?? ""));
+			if (field.value !== known.replace(/\r\n?/g, "\n"))
+				field.dispatchEvent(new Event("input", { bubbles: true }));
+		}
+	}
+
+	/** The free field of the item shown. */
+	function activeField(): FieldElement | null {
+		const field = untrack(rootElement)?.querySelector(
+			"fieldset[data-active] [data-slot='questionnaire-input-wrapper'] > :first-child",
+		);
+		return isField(field) ? field : null;
+	}
+
+	/** Ask the browser about the text of the item shown, before leaving it. */
+	function checkField(): void {
+		const name = untrack(current);
+		const field = activeField();
+		if (name === undefined || field === null || field.disabled) return;
+		if (untrack(() => skipped()).has(name)) return;
+		const invalid = field.validity.valid ? "" : field.validationMessage;
+		if (untrack(() => entryOf(name).invalid) !== invalid)
+			edit(name, (entry) => ({ ...entry, invalid }));
+	}
+
+	// The element that had the focus leaves with its item: without this the
+	// focus falls to the body, and the keyboard starts again from the page.
+	function focusItem(): void {
+		queueMicrotask(() => {
+			untrack(rootElement)
+				?.querySelector<HTMLElement>("fieldset[data-active]")
+				?.focus();
+		});
+	}
+
+	function focusField(): void {
+		queueMicrotask(() => {
+			untrack(rootElement)
+				?.querySelector<HTMLElement>(
+					"fieldset[data-active] :is(input:not([type=hidden]), textarea):not(:disabled)",
+				)
+				?.focus();
+		});
 	}
 
 	/** The trail up to and including the item shown. */
@@ -491,15 +837,22 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 	function go(name: string, from: readonly string[]): void {
 		trail([...from, name]);
 		props.onItemChange?.(name);
+		focusItem();
 	}
 
 	function goNext(): void {
 		const name = untrack(current);
 		if (name === undefined) return;
+		checkField();
 		if (!untrack(() => canAdvance(name))) {
 			attempted(true);
+			focusField();
 			return;
 		}
+		advance(name);
+	}
+
+	function advance(name: string): void {
 		attempted(false);
 		const steps = untrack(path);
 		const at = steps.indexOf(name);
@@ -516,6 +869,7 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 			if (target === undefined) return;
 			trail(here.slice(0, -1));
 			props.onItemChange?.(target);
+			focusItem();
 			return;
 		}
 		const steps = untrack(path);
@@ -538,17 +892,34 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 
 	/** Is every question on the path answered where it must be? */
 	function checkAll(): boolean {
+		checkField();
 		const steps = untrack(path);
 		const bad = steps.find((name) => !untrack(() => canAdvance(name)));
 		if (bad === undefined) return true;
 		attempted(true);
 		if (bad !== untrack(current)) go(bad, trailToHere());
+		focusField();
 		return false;
 	}
 
+	/** A form is sent, so it posts when nothing else takes the answers. */
 	function finish(): void {
-		if (!checkAll()) return;
-		props.onComplete?.(finalAnswers());
+		const element = untrack(rootElement);
+		if (element instanceof HTMLFormElement) element.requestSubmit();
+		else if (checkAll()) props.onComplete?.(finalAnswers());
+	}
+
+	/** `form.reset()`: back to the defaults and to the first question. */
+	function reset(): void {
+		initial = { ...initial };
+		entries(initial);
+		skipped(new Set());
+		attempted(false);
+		const before = untrack(current);
+		trail(startTrail());
+		sync();
+		const first = untrack(current);
+		if (first !== undefined && first !== before) props.onItemChange?.(first);
 	}
 
 	function skip(): void {
@@ -557,9 +928,12 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 		const def = defOf(name);
 		if (def === undefined || def.required()) return;
 		attempted(false);
-		skipped(new Set([...skipped(), name]));
+		// The answer given is dropped, as shadcn's: a skipped item posts nothing.
+		edit(name, () => EMPTY_ENTRY);
+		skipped(new Set([...untrack(() => skipped()), name]));
+		sync();
 		if (untrack(isLast)) finish();
-		else goNext();
+		else advance(name);
 	}
 
 	const canSkip = (): boolean => {
@@ -625,8 +999,16 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 	}
 
 	provide<RootInternals>(QuestionnaireContext, {
-		answerOf: (name) => answers()[name],
-		record,
+		isChecked,
+		textOf,
+		pick,
+		write,
+		seed,
+		control,
+		sync,
+		errorOf: (name) => (fieldUsed(name) ? entryOf(name).invalid : ""),
+		conditional: (name) => conditional(ordered(), name),
+		choicesOf: (name) => manifest?.get(name)?.choices,
 		register(def) {
 			defs([...untrack(() => defs()), def]);
 			return () => defs(untrack(() => defs()).filter((entry) => entry !== def));
@@ -653,7 +1035,19 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 	});
 
 	onMount(() => {
+		const element = untrack(rootElement);
+		if (element !== null) takeOver(element);
 		enhanced(true);
+		// A `<section>` is reset by the form of the page it sits in.
+		const form = element?.closest("form");
+		const onReset = (event: Event): void => {
+			// After the browser's own reset, which comes once every listener ran.
+			setTimeout(() => {
+				if (!event.defaultPrevented) reset();
+			});
+		};
+		form?.addEventListener("reset", onReset);
+		return () => form?.removeEventListener("reset", onReset);
 	});
 
 	/**
@@ -702,6 +1096,7 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 
 	return props.form === false
 		? html`<section
+				ref=${rootElement}
 				data-slot="questionnaire"
 				data-shortcuts="${props.shortcuts}"
 				aria-describedby="${describedBy}"
@@ -709,6 +1104,7 @@ export const Questionnaire = component<QuestionnaireProps>((props) => {
 				@keydown="${onKeyDown}"
 			>${body}${answerFields}</section>`
 		: html`<form
+				ref=${rootElement}
 				data-slot="questionnaire"
 				data-shortcuts="${props.shortcuts}"
 				id="${props.id}"
@@ -826,6 +1222,7 @@ export const QuestionnaireItem = component<QuestionnaireItemProps>((props) => {
 	const descriptionId = uid("questionnaire-description");
 	const controlName = uid("questionnaire-control");
 	const hasDescription = signal(false);
+	const mixed = signal((root.choicesOf(props.name)?.length ?? 0) > 0);
 	let claimed = 0;
 
 	const required = (): boolean => read(props.required) === true;
@@ -858,6 +1255,10 @@ export const QuestionnaireItem = component<QuestionnaireItemProps>((props) => {
 		blocked,
 		hasDescription: (value) => hasDescription(value),
 		claimChoice: () => claimed++,
+		mixed,
+		hasChoice: () => {
+			if (!untrack(() => mixed())) mixed(true);
+		},
 	});
 
 	let last: QuestionnaireItemStatus | undefined;
@@ -895,6 +1296,7 @@ export const QuestionnaireItem = component<QuestionnaireItemProps>((props) => {
 		?hidden="${() => !shown()}"
 		?inert="${() => !shown()}"
 		?disabled="${disabled}"
+		tabindex="-1"
 		class="${() =>
 			cn(
 				"flex min-w-0 flex-col gap-4 border-0 p-0 outline-none",
@@ -974,7 +1376,7 @@ export const QuestionnaireError = component<QuestionnaireErrorProps>(
 		>${() =>
 			item.blocked()
 				? props.children === undefined
-					? root.requiredLabel
+					? root.errorOf(item.name) || root.requiredLabel
 					: slot(props.children)()
 				: ""}</p>`;
 	},
@@ -1000,7 +1402,12 @@ export const QuestionnaireChoices = component<QuestionnairePartProps>(
 
 export interface QuestionnaireChoiceProps extends QuestionnairePartProps {
 	value: string;
+	/** Held by the app: the choice is checked when this says so. */
+	checked?: Reactive<boolean>;
+	/** Checked at the start, and again after a reset. */
+	defaultChecked?: boolean;
 	disabled?: Reactive<boolean>;
+	/** The input's `change`. `preventDefault()` leaves the answer as it was. */
 	onChange?: (event: Event) => void;
 }
 
@@ -1015,17 +1422,32 @@ export const QuestionnaireChoice = component<QuestionnaireChoiceProps>(
 		const root = useRoot();
 		const item = useItem();
 		const type = item.multiple ? "checkbox" : "radio";
-		const shortcut = shortcutFor(root.shortcuts, item.claimChoice());
+		item.hasChoice();
+		const claimed = item.claimChoice();
+		// Numbered from `items` when it names the choices, else as they come.
+		const listed = root
+			.choicesOf(item.name)
+			?.filter((choice) => !choice.disabled)
+			.map((choice) => choice.value);
+		const shortcut = shortcutFor(
+			root.shortcuts,
+			listed === undefined ? claimed : listed.indexOf(props.value),
+		);
+		if (props.checked !== undefined) {
+			root.control(item.name, {
+				choice: props.value,
+				on: () => read(props.checked) === true,
+			});
+		} else if (props.defaultChecked === true) {
+			root.seed(item.name, { choice: props.value });
+		}
 		const hasDescription = signal(false);
 		const descriptionId = uid("questionnaire-choice-description");
 		provide<ChoiceInternals | null>(ChoiceContext, {
 			descriptionId,
 			hasDescription: (value) => hasDescription(value),
 		});
-		const checked = (): boolean =>
-			type === "radio"
-				? asValue(root.answerOf(item.name)) === props.value
-				: asSet(root.answerOf(item.name)).includes(props.value);
+		const checked = (): boolean => root.isChecked(item.name, props.value);
 		const off = (): boolean => item.disabled() || read(props.disabled) === true;
 		const describedBy = (): string | undefined =>
 			[
@@ -1035,18 +1457,12 @@ export const QuestionnaireChoice = component<QuestionnaireChoiceProps>(
 				.filter((id) => id !== undefined)
 				.join(" ") || undefined;
 		const onChange = (event: Event): void => {
+			const input = event.target;
+			if (!(input instanceof HTMLInputElement)) return;
+			const on = input.checked;
 			props.onChange?.(event);
-			if (event.defaultPrevented) return;
-			if (type === "radio") root.record(item.name, props.value);
-			else {
-				const chosen = asSet(root.answerOf(item.name));
-				root.record(
-					item.name,
-					chosen.includes(props.value)
-						? chosen.filter((entry) => entry !== props.value)
-						: [...chosen, props.value],
-				);
-			}
+			if (!event.defaultPrevented) root.pick(item.name, props.value, on);
+			if (event.defaultPrevented || props.checked !== undefined) root.sync();
 		};
 
 		return html`<label
@@ -1067,11 +1483,18 @@ export const QuestionnaireChoice = component<QuestionnaireChoiceProps>(
 			<input
 				data-slot="questionnaire-choice-input"
 				data-shortcut="${shortcut ?? undefined}"
+				data-item="${item.name}"
 				type="${type}"
 				name="${() => (root.enhanced() ? item.controlName : item.name)}"
+				form="${() => (root.enhanced() ? "" : undefined)}"
 				value="${props.value}"
-				?required="${() => !root.enhanced() && item.required() && !item.multiple}"
+				?required="${() =>
+					!root.enhanced() &&
+					item.required() &&
+					!item.multiple &&
+					!root.conditional(item.name)}"
 				?disabled="${off}"
+				?checked="${untrack(checked)}"
 				.checked="${checked}"
 				aria-invalid="${() => (item.blocked() ? "true" : undefined)}"
 				aria-describedby="${describedBy}"
@@ -1130,6 +1553,13 @@ export interface QuestionnaireInputProps {
 	max?: number | string;
 	step?: number | string;
 	autocomplete?: string;
+	/** Held by the app: the field shows this text. */
+	value?: Reactive<string>;
+	/** The text at the start, and again after a reset. */
+	defaultValue?: string;
+	/** Told of every keystroke, on the native `input` event. */
+	onChange?: (event: Event) => void;
+	"aria-label"?: string;
 	disabled?: Reactive<boolean>;
 	/**
 	 * NAMED DEVIATION: shadcn has no textarea part. `multiline` draws the
@@ -1148,55 +1578,91 @@ export const QuestionnaireInput = component<QuestionnaireInputProps>(
 	(props) => {
 		const root = useRoot();
 		const item = useItem();
-		const value = (): string => asValue(root.answerOf(item.name));
-		const onInput = (text: string): void => root.record(item.name, text);
+		if (props.value !== undefined) {
+			root.control(item.name, { text: () => read(props.value) ?? "" });
+		} else if (props.defaultValue !== undefined) {
+			root.seed(item.name, { text: props.defaultValue });
+		}
+		const value = (): string => root.textOf(item.name);
+		const onInput = (event: Event): void => {
+			const field = event.target;
+			if (!isField(field)) return;
+			props.onChange?.(event);
+			root.write(
+				item.name,
+				field.value,
+				field.validity.valid ? "" : field.validationMessage,
+			);
+			if (props.value !== undefined) root.sync();
+		};
 		// Always pointed at the error paragraph: it is empty until a blocked
 		// attempt, and the field then needs no new attribute to be described.
 		const describedBy = (): string => item.errorId;
 		const off = (): boolean => item.disabled() || read(props.disabled) === true;
 		// Posted under the question name until script takes over: then the
 		// answer travels as a hidden field and the visible control has no name.
+		// Next to choices, the plain form so posts an empty text beside the one
+		// checked: without the name, a text typed there would be lost.
 		const name = (): string | undefined =>
 			root.enhanced() ? undefined : item.name;
-		const required = (): boolean => !root.enhanced() && item.required();
+		const required = (): boolean =>
+			!root.enhanced() &&
+			item.required() &&
+			!item.mixed() &&
+			!root.conditional(item.name);
+		const wrapper = ref<HTMLElement>();
+		let control: Child;
 
 		if (props.multiline === true) {
-			return html`${Textarea({
-				name: item.name,
+			// The atom's `name` is fixed, so it is taken off by hand.
+			onMount(() =>
+				effect(() => {
+					if (root.enhanced()) {
+						untrack(wrapper)
+							?.querySelector("textarea")
+							?.removeAttribute("name");
+					}
+				}),
+			);
+			control = Textarea({
+				name: untrack(name),
 				placeholder: props.placeholder,
 				rows: props.rows ?? 4,
+				label: props["aria-label"],
 				value,
 				invalid: item.blocked,
 				describedBy,
 				disabled: off,
 				required,
 				class: props.class,
-				onInput,
-			})}`;
+				onInput: (_text, event) => onInput(event),
+			});
+		} else {
+			control = html`<input
+				data-slot="questionnaire-input"
+				type="${props.type ?? "text"}"
+				name="${name}"
+				placeholder="${props.placeholder}"
+				min="${props.min}"
+				max="${props.max}"
+				step="${props.step}"
+				autocomplete="${props.autocomplete}"
+				aria-label="${props["aria-label"]}"
+				?required="${required}"
+				?disabled="${off}"
+				.value="${value}"
+				aria-invalid="${() => (item.blocked() ? "true" : undefined)}"
+				aria-describedby="${describedBy}"
+				class="${() => cn(INPUT_CLASSES, read(props.class))}"
+				@input="${onInput}"
+			/>`;
 		}
 		return html`<div
+			ref=${wrapper}
 			data-slot="questionnaire-input-wrapper"
+			data-item="${item.name}"
 			class="group/questionnaire-input relative w-full min-w-0"
-		><input
-			data-slot="questionnaire-input"
-			type="${props.type ?? "text"}"
-			name="${name}"
-			placeholder="${props.placeholder}"
-			min="${props.min}"
-			max="${props.max}"
-			step="${props.step}"
-			autocomplete="${props.autocomplete}"
-			?required="${required}"
-			?disabled="${off}"
-			.value="${value}"
-			aria-invalid="${() => (item.blocked() ? "true" : undefined)}"
-			aria-describedby="${describedBy}"
-			class="${() => cn(INPUT_CLASSES, read(props.class))}"
-			@input="${(event: Event) => {
-				const target = event.target;
-				if (target instanceof HTMLInputElement) onInput(target.value);
-			}}"
-		/></div>`;
+		>${control}</div>`;
 	},
 );
 
