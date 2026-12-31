@@ -615,6 +615,27 @@ export {
 	type MessageBranchSelectorProps,
 } from "./MessageBranch.js";
 export {
+	MessageQueue,
+	MessageQueueFooter,
+	MessageQueueHeader,
+	MessageQueueItem,
+	MessageQueueItemAction,
+	type MessageQueueItemActionProps,
+	MessageQueueItemActions,
+	MessageQueueItemAttachments,
+	type MessageQueueItemButtonProps,
+	MessageQueueItemContent,
+	MessageQueueItemDescription,
+	type MessageQueueItemDescriptionProps,
+	MessageQueueItemEdit,
+	type MessageQueueItemProps,
+	MessageQueueItemRemove,
+	MessageQueueItemSend,
+	MessageQueueList,
+	type MessageQueuePartProps,
+	type MessageQueueProps,
+} from "./MessageQueue.js";
+export {
 	MessageScroller,
 	MessageScrollerButton,
 	type MessageScrollerButtonDirection,

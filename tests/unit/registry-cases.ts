@@ -574,6 +574,11 @@ export const cases: readonly Case[] = [
 			}),
 	},
 	{
+		name: "message-queue",
+		slot: "message-queue",
+		build: () => organisms.MessageQueue({}),
+	},
+	{
 		name: "sortable",
 		slot: "sortable",
 		build: () =>
