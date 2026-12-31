@@ -87,6 +87,8 @@ interface ScrollAreaApi {
 	enhanced: () => boolean;
 	hasBar: (orientation: ScrollBarOrientation) => boolean;
 	overflows: (orientation: ScrollBarOrientation) => boolean;
+	/** Count a bar the app placed; returns what uncounts it. */
+	register: (orientation: ScrollBarOrientation) => Disposer;
 	shown: (orientation: ScrollBarOrientation) => boolean;
 	setDragging: (dragging: boolean) => void;
 	setBarHover: (hovering: boolean) => void;
@@ -94,6 +96,13 @@ interface ScrollAreaApi {
 }
 
 const ScrollAreaContext = createContext<ScrollAreaApi>("ScrollArea");
+
+/**
+ * The areas by root element. A `ScrollBar` among the children is built before
+ * its area, so it has no context to read: it looks its area up from where it
+ * stands once mounted, whenever that is.
+ */
+const areas = new WeakMap<Element, ScrollAreaApi>();
 
 export interface ScrollAreaProps {
 	children?: Slot;
@@ -209,6 +218,13 @@ export const ScrollArea = component<ScrollAreaProps>((props) => {
 		enhanced: () => enhanced(),
 		hasBar,
 		overflows,
+		register(which) {
+			const add = (by: number): void => {
+				registered((bars) => ({ ...bars, [which]: bars[which] + by }));
+			};
+			add(1);
+			return () => add(-1);
+		},
 		shown,
 		rtl: () => rtl(),
 		setDragging: (value) => dragging(value),
@@ -232,31 +248,7 @@ export const ScrollArea = component<ScrollAreaProps>((props) => {
 		if (el === null) return;
 		rtl(getComputedStyle(el).direction === "rtl");
 		measure();
-		// The bars among the children, but not those of a nested area. They are
-		// searched for: the app places them, and a `ScrollBar` is built before
-		// this area, so it cannot register itself.
-		const root = el.parentElement;
-		const own = Array.from(
-			el.querySelectorAll<HTMLElement>("[data-slot=scroll-area-scrollbar]"),
-		).filter((bar) => bar.closest("[data-slot=scroll-area]") === root);
-		registered({
-			vertical: own.filter((b) => b.dataset.orientation === "vertical").length,
-			horizontal: own.filter((b) => b.dataset.orientation === "horizontal")
-				.length,
-		});
 		enhanced(true);
-		for (const bar of own) {
-			const thumb = bar.querySelector<HTMLElement>(
-				"[data-slot=scroll-area-thumb]",
-			);
-			if (thumb === null) continue;
-			wireBar(
-				bar,
-				thumb,
-				bar.dataset.orientation === "horizontal" ? "horizontal" : "vertical",
-				api,
-			);
-		}
 
 		let observer: ResizeObserver | undefined;
 		let mutations: MutationObserver | undefined;
@@ -285,7 +277,10 @@ export const ScrollArea = component<ScrollAreaProps>((props) => {
 
 		// A scrolling area is a tab stop, so the keyboard can reach it.
 		effect(() => {
-			const scrolls = overflows("vertical") || overflows("horizontal");
+			// An axis without a bar is clipped: it overflows but does not scroll.
+			const scrolls =
+				(hasBar("vertical") && overflows("vertical")) ||
+				(hasBar("horizontal") && overflows("horizontal"));
 			if (scrolls) {
 				if (!el.hasAttribute("tabindex")) {
 					el.setAttribute("tabindex", "0");
@@ -316,6 +311,9 @@ export const ScrollArea = component<ScrollAreaProps>((props) => {
 			: null;
 
 	return html`<div
+		ref=${(root: HTMLDivElement) => {
+			areas.set(root, api);
+		}}
 		data-slot="scroll-area"
 		class="${() => cn("group/scroll-area relative", read(props.class))}"
 		@pointerenter="${(event: PointerEvent) => {
@@ -528,12 +526,24 @@ function scrollBarMarkup(
 /**
  * shadcn's `ScrollBar`: a drawn scrollbar for the enclosing `ScrollArea`.
  * Place it among the area's children, in any template; `orientation` picks
- * the axis. It renders only its markup: the area finds it once mounted and
- * wires it.
+ * the axis. It may come and go with the content.
  */
-export const ScrollBar = component<ScrollBarProps>((props) =>
-	scrollBarMarkup(props),
-);
+export const ScrollBar = component<ScrollBarProps>((props) => {
+	const which: ScrollBarOrientation = props.orientation ?? "vertical";
+	const bar = ref<HTMLDivElement>();
+	const thumb = ref<HTMLDivElement>();
+	onMount(() => {
+		const track = bar();
+		const handle = thumb();
+		const root = track?.closest("[data-slot=scroll-area]");
+		const area = root ? areas.get(root) : undefined;
+		if (track === null || handle === null || area === undefined) return;
+		const unregister = area.register(which);
+		wireBar(track, handle, which, area);
+		return unregister;
+	});
+	return scrollBarMarkup(props, bar, thumb);
+});
 
 const AutoScrollBar = component<ScrollBarProps>((props) => {
 	const area = inject(ScrollAreaContext);
