@@ -4,7 +4,7 @@
   "homepage": "https://github.com/C9up/nebula",
   "layout": "mirror",
   "peerDependencies": {
-    "@c9up/aurora": "^0.1.49"
+    "@c9up/aurora": "^0.1.60"
   },
   "items": [
     {
