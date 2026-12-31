@@ -8,6 +8,7 @@
 import "../../nebula.css";
 import { html, render } from "@c9up/aurora";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { page } from "vitest/browser";
 import {
 	Drawer,
 	DrawerContent,
@@ -129,6 +130,18 @@ describe("snap points in Chromium", () => {
 		);
 		await wait(800);
 		expect(Math.abs(top() - (height - 200))).toBeLessThan(2);
+	});
+
+	it("reads a height in pixels against the window's current size", async () => {
+		const { innerWidth, innerHeight } = window;
+		cleanups.push(() => void page.viewport(innerWidth, innerHeight));
+		await page.viewport(400, 400);
+		mountDrawer({ snapPoints: ["200px", 1] });
+		await wait(700);
+		expect(handle().getAttribute("aria-valuetext")).toBe("50%");
+		await page.viewport(400, 800);
+		await wait(100);
+		expect(handle().getAttribute("aria-valuetext")).toBe("25%");
 	});
 
 	it("shows the backdrop only from the fade index", async () => {

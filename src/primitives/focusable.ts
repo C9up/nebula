@@ -40,6 +40,18 @@ export const FOCUSABLE_SELECTOR = [
 ].join(",");
 
 /**
+ * Is this element a field, or inside one? A key or a press there edits or
+ * selects its text, so it is not a gesture on what the field sits in.
+ */
+export function isField(element: Element): boolean {
+	return (
+		element.closest(
+			"input, textarea, select, [contenteditable]:not([contenteditable='false'])",
+		) !== null
+	);
+}
+
+/**
  * Does a collapsed `<details>` hide this element?
  *
  * Nothing else in this file can answer it. A browser refuses to render the

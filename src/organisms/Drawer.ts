@@ -50,6 +50,7 @@ import {
 	provide,
 	type Ref,
 	ref,
+	signal,
 	type TemplateResult,
 	untrack,
 } from "@c9up/aurora";
@@ -68,7 +69,7 @@ import { uid } from "../lib/id.js";
 import { drawerSlide, drawerTiming } from "../lib/motion.js";
 import { type Reactive, read } from "../lib/props.js";
 import { controllable } from "../primitives/controllable.js";
-import { focusableWithin } from "../primitives/focusable.js";
+import { focusableWithin, isField } from "../primitives/focusable.js";
 import { modalSurface } from "../primitives/modalSurface.js";
 import { dialogBackdropClasses } from "./Dialog.js";
 
@@ -100,14 +101,6 @@ const PANEL_CLASSES: Record<DrawerDirection, string> = {
 /** vaul's damping for a drag away from the edge. */
 function dampen(distance: number): number {
 	return 8 * (Math.log(distance + 1) - 2);
-}
-
-function isField(element: Element): boolean {
-	return (
-		element.closest(
-			"input, textarea, select, [contenteditable]:not([contenteditable='false'])",
-		) !== null
-	);
 }
 
 /** What a snapping drawer tells its handle: the point it is at, in words. */
@@ -256,6 +249,8 @@ function buildDrawer(
 	});
 
 	const points = (): readonly SnapPoint[] => read(props.snapPoints) ?? [];
+	/** Counts the window's resizes, for what is read out from its size. */
+	const resizes = signal(0);
 	const dimension = (): number =>
 		vertical ? window.innerHeight : window.innerWidth;
 	const geometry = (): SnapGeometry => snapGeometry(points(), dimension());
@@ -543,6 +538,7 @@ function buildDrawer(
 
 	/** What the handle reads out: the point and the height it stands for. */
 	function describe(): SnapPointInfo {
+		resizes();
 		const geo = geometry();
 		const index = activeIndex();
 		const size = geo.sizes[index] ?? 0;
@@ -617,6 +613,7 @@ function buildDrawer(
 				// Ends with this run: closed, or unmounted, nothing listens.
 				if (snapping) {
 					on("window", "resize", () => {
+						resizes((count) => count + 1);
 						const current = panelElement();
 						if (current !== null) layout(current);
 					});
