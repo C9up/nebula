@@ -371,5 +371,5 @@ export const CodeEditor = component<CodeEditorProps>((props) => {
 				"flex max-h-96 min-h-32 w-full min-w-0 overflow-hidden rounded-lg border border-input transition-colors has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-3 has-[textarea:focus-visible]:ring-ring/50 has-[textarea[aria-invalid=true]]:border-destructive has-[textarea[aria-invalid=true]]:ring-3 has-[textarea[aria-invalid=true]]:ring-destructive/20 data-disabled:bg-input/50 data-disabled:opacity-50 dark:bg-input/30",
 				read(props.class),
 			)}"
-	>${gutter}${textarea}<span id="${hintId}" class="sr-only">${escapeHint}</span></div>`;
+	>${gutter}${textarea}<span id="${hintId}" hidden>${escapeHint}</span></div>`;
 });

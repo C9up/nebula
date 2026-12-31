@@ -353,6 +353,18 @@ describe("PromptInputCommands", () => {
 			await touch("touchMove", { x: start.x, y: start.y - step * 12 });
 		await touch("touchEnd");
 		await wait(300);
+		// A tap on a list that still glides stops it, and chooses nothing.
+		let last = -1;
+		await expect
+			.poll(
+				() => {
+					const still = panel.scrollTop === last;
+					last = panel.scrollTop;
+					return still;
+				},
+				{ interval: 100 },
+			)
+			.toBe(true);
 		expect(panel.scrollTop).toBeGreaterThan(0);
 		expect(field().value).toBe("/");
 		expect(document.activeElement).toBe(field());
@@ -364,8 +376,7 @@ describe("PromptInputCommands", () => {
 		const name = target.querySelector(".font-medium")?.textContent;
 		await touch("touchStart", center(target));
 		await touch("touchEnd");
-		await wait(300);
-		expect(field().value).toBe(`${name} `);
+		await expect.poll(() => field().value).toBe(`${name} `);
 		expect(document.activeElement).toBe(field());
 		expect(sent).toEqual([]);
 	});

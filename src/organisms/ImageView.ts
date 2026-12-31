@@ -412,7 +412,7 @@ export const ImageView = component<ImageViewProps>((props) => {
 		@load="${measure}"
 	/></div>${() =>
 		mounted()
-			? html`<p id="${hintId}" class="sr-only">${labels.hint}</p><span
+			? html`<p id="${hintId}" hidden>${labels.hint}</p><span
 					data-slot="image-view-status"
 					role="status"
 					class="sr-only"

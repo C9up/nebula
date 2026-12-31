@@ -7,7 +7,7 @@
 
 import "../../nebula.css";
 import { render, signal } from "@c9up/aurora";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, page } from "vitest/browser";
 import { containBox } from "../../src/lib/zoom.js";
 import {
@@ -247,8 +247,12 @@ describe("ImageView", () => {
 		await swipe(at(200, 200), -150);
 		expect(window.scrollY).toBeGreaterThan(60);
 		expect(scales).toEqual([]);
-		window.scrollTo(0, 0);
-		await wait(100);
+		// The page may still glide from the swipe.
+		await vi.waitFor(async () => {
+			window.scrollTo(0, 0);
+			await wait(100);
+			expect(window.scrollY).toBe(0);
+		});
 
 		key("+");
 		key("+");
@@ -314,8 +318,8 @@ describe("ImageView", () => {
 			]) {
 				host.style.width = `${w}px`;
 				host.style.height = `${h}px`;
-				await wait(80);
-				expectInside();
+				// The frame is measured again a frame later.
+				await vi.waitFor(expectInside);
 			}
 			key("0");
 			expect(scale()).toBeCloseTo(1);
@@ -373,35 +377,28 @@ describe("ImageView", () => {
 	it("goes between 1 and 2.5 on a double click and on a double tap", async () => {
 		await show();
 		const point = at(200, 100);
-		const click = async () => {
-			await mouse("mousePressed", point);
-			await mouse("mouseReleased", point);
-		};
-		await click();
-		expect(scale()).toBeCloseTo(1);
-		await click();
-		expect(scale()).toBeCloseTo(2.5);
-		await click();
-		await click();
-		expect(scale()).toBeCloseTo(1);
-		await wait(400);
-
-		const tap = async () => {
-			await touch("touchStart", point);
-			await touch("touchEnd");
-		};
-		await tap();
-		await tap();
-		await wait(400);
-		expect(scale()).toBeCloseTo(2.5);
-		await tap();
-		await tap();
-		await wait(400);
-		expect(scale()).toBeCloseTo(1);
+		const click = () =>
+			Promise.all([
+				mouse("mousePressed", point),
+				mouse("mouseReleased", point),
+			]);
+		const tap = () =>
+			Promise.all([touch("touchStart", point), touch("touchEnd")]);
+		// Sent together: on a busy machine, waiting for the first to be answered
+		// would make them two taps.
+		for (const press of [click, tap]) {
+			await Promise.all([press(), press()]);
+			await expect.poll(scale).toBeCloseTo(2.5);
+			await wait(400);
+			await Promise.all([press(), press()]);
+			await expect.poll(scale).toBeCloseTo(1);
+			await wait(400);
+		}
 		// Two taps apart in time are two taps.
 		await tap();
 		await wait(400);
 		await tap();
+		await wait(100);
 		expect(scales).toEqual([2.5, 1, 2.5, 1]);
 	});
 
