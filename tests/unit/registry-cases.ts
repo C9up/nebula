@@ -528,6 +528,19 @@ export const cases: readonly Case[] = [
 			}),
 	},
 	{
+		name: "tab-bar",
+		slot: "tab-bar",
+		build: () =>
+			organisms.TabBar({
+				children: organisms.TabBarItem({
+					href: "/",
+					icon: "⌂",
+					label: "Home",
+					count: 2,
+				}),
+			}),
+	},
+	{
 		name: "sortable",
 		slot: "sortable",
 		build: () =>

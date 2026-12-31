@@ -1041,6 +1041,12 @@ export {
 	type SuggestionsProps,
 } from "./Suggestion.js";
 export {
+	TabBar,
+	TabBarItem,
+	type TabBarItemProps,
+	type TabBarProps,
+} from "./TabBar.js";
+export {
 	TagsInput,
 	type TagsInputLabels,
 	type TagsInputProps,
