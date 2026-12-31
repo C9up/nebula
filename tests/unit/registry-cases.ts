@@ -518,6 +518,16 @@ export const cases: readonly Case[] = [
 		build: () => organisms.ImageView({ src: "/plan.png", alt: "Plan" }),
 	},
 	{
+		name: "map-view",
+		slot: "map-view",
+		build: () =>
+			organisms.MapView({
+				label: "Places",
+				places: [{ id: "a", name: "Home", lat: 46.2, lng: 6.1 }],
+				tiles: { url: "/tiles/{z}/{x}/{y}.png", attribution: "Survey" },
+			}),
+	},
+	{
 		name: "pdf-view",
 		slot: "pdf-view",
 		build: () =>

@@ -560,6 +560,14 @@ export {
 	type LogViewProps,
 } from "./LogView.js";
 export {
+	MapView,
+	type MapViewLabels,
+	type MapViewPlace,
+	type MapViewPosition,
+	type MapViewProps,
+	type MapViewTiles,
+} from "./MapView.js";
+export {
 	Menubar,
 	MenubarCheckboxItem,
 	type MenubarCheckboxItemProps,
