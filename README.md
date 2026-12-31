@@ -209,17 +209,17 @@ resources/pages/
 The rule is composition, not complexity. Slider is an atom though it is interactive, because it is one input. Card is a molecule though it is trivial, because it assembles parts.
 
 <details>
-<summary><strong>All 130 components</strong></summary>
+<summary><strong>All 140 components</strong></summary>
 
 **atoms (25)** — AccessibleIcon, AspectRatio, Avatar, Badge, Button, Checkbox, Direction, Image, Input, Kbd, Label, Marker, NativeSelect, PasswordStrength, Progress, RefBadge, ScrollArea, Separator, Skeleton, Slider, Spinner, Switch, Textarea, Toggle, VisuallyHidden
 
-**molecules (35)** — Accordion, Alert, Attachment, Bento, Breadcrumb, Bubble, ButtonGroup, Card, CodeBlock, Collapsible, CommitGraphCell, Empty, Field, InputGroup, InputOTP, Item, Markdown, Message, NumberField, Pagination, PasswordInput, Picture, PieceMap, RadioGroup, Rating, Resizable, Stepper, Table, Tabs, TimeField, Timeline, ToggleGroup, Toolbar, Trace, Typography
+**molecules (37)** — Accordion, Alert, Attachment, Bento, Breadcrumb, Bubble, ButtonGroup, Card, CodeBlock, CodeEditor, Collapsible, CommitGraphCell, Empty, Field, InputGroup, InputOTP, Item, Markdown, Message, NumberField, Pagination, PasswordInput, Picture, PieceMap, QrCode, RadioGroup, Rating, Resizable, Stepper, Table, Tabs, TimeField, Timeline, ToggleGroup, Toolbar, Trace, Typography
 
-**organisms (38)** — Agenda, AlertDialog, Calendar, Carousel, Chart, ColorPicker, Combobox, Command, CommandDialog, CommitGraph, ContextMenu, DataTable, DatePicker, DateRangePicker, DateTimePicker, Dialog, DiffView, Drawer, DropdownMenu, FileDropzone, Form, HoverCard, Kanban, LogView, Menubar, MessageScroller, NavigationMenu, Popover, Questionnaire, Select, Sheet, Sidebar, Sonner, TagsInput, Toast, Tooltip, Tree, VirtualGrid
+**organisms (43)** — Agenda, AlertDialog, Calendar, Carousel, Chart, ColorPicker, Combobox, Command, CommandDialog, CommitGraph, ContextMenu, DataTable, DatePicker, DateRangePicker, DateTimePicker, Dialog, DiffView, Drawer, DropdownMenu, FileDropzone, Form, HoverCard, ImageView, Kanban, LogView, Menubar, MessageScroller, NavigationMenu, PdfView, Popover, Questionnaire, QuoteSelection, Select, Sheet, Sidebar, Sonner, Sortable, TabBar, TagsInput, Toast, Tooltip, Tree, VirtualGrid
 
 **templates (3)** — AppShell, AuthLayout, SettingsLayout
 
-**AI Elements (30)** — Artifact, Canvas, ChainOfThought, Chat (template), Checkpoint, Confirmation, Context, Conversation, FileTree, GeneratedImage, InlineCitation, MessageActions, MessageBranch, ModelSelector, Node, OpenInChat, Plan, PromptInput, Queue, Reasoning, Shimmer (atom), Sources, StackTrace, Subagent, Suggestion, Task, Terminal, TestResults, Tool, WebPreview
+**AI Elements (32)** — Artifact, Canvas, ChainOfThought, Chat (template), Checkpoint, Confirmation, Context, Conversation, FileTree, GeneratedImage, InlineCitation, MessageActions, MessageBranch, MessageQueue, ModelSelector, Node, OpenInChat, Plan, PromptInput, PromptInputCommands, Queue, Reasoning, Shimmer (atom), Sources, StackTrace, Subagent, Suggestion, Task, Terminal, TestResults, Tool, WebPreview
 
 </details>
 
@@ -265,7 +265,7 @@ Dialog({ children: () => html`
 ` })
 ```
 
-A few components take data instead of parts: `NativeSelect` (`options`), `Chart`, `DataTable`, `CommitGraph`, `Tree`, `VirtualGrid`, `DiffView`, `LogView`, `Agenda`, `Kanban`, `Questionnaire`, `PieceMap`, and `Combobox` when given `options` and no children, `TagsInput` (`suggestions`), and `Canvas` (`nodes`, `edges`).
+A few components take data instead of parts: `NativeSelect` (`options`), `Chart`, `DataTable`, `CommitGraph`, `Tree`, `VirtualGrid`, `DiffView`, `LogView`, `Agenda`, `Kanban`, `Sortable`, `PdfView`, `MessageQueue`, `Questionnaire`, `PieceMap`, and `Combobox` when given `options` and no children, `TagsInput` (`suggestions`), and `Canvas` (`nodes`, `edges`).
 
 There is no `asChild`. React's Slot clones an element and merges props into it; Aurora templates are compiled markup with nothing to clone. Where shadcn writes `<Button asChild><a/></Button>`, nebula exports the variants:
 
@@ -306,6 +306,13 @@ The headless layer is most of this package, and it is where shadcn's behaviour a
 - **File drops** — `FileDropzone` is a real, named `<input type="file">` laid over its zone once hydrated, so Tab, Space and Enter open the dialog as on any file input, and before the script the native input posts the files; each file's remove, cancel and retry buttons are named after it, a polite `status` region tells additions, removals and finished or failed uploads, and a refused file is announced by the `Field`'s `role="alert"` error.
 - **Color pickers** — ARIA has no two-dimensional slider: `ColorPicker`'s saturation/brightness square is one `role="slider"` whose `aria-valuetext` says both values ("saturation 80%, brightness 60%"), so a change on either axis is announced; the hue and opacity bars say "hue 210°" and "opacity 50%", and before the script a native `<input type="color">` carries the same `id` and `name`.
 - **Boards** — `Kanban` has one tab stop; the arrows walk the cards, Space picks one up, the arrows move it (mirrored in a right-to-left page), and every step is announced ("Write: Doing, 2 of 3"). The focus follows a card to its new column, even when a server decides first; each card also has a menu of columns, for those who cannot drag, and a finger that scrolls never picks one up by accident.
+- **Sortable lists** — each handle of a `Sortable` is a button named after its item: the arrows move it by one, Home and End to an end, with no mode to enter; the new rank is announced once the list shows it, so a refused move says nothing, and the focus stays on the handle.
+- **Zoomed images** — `ImageView`'s frame is a Tab stop named by the image: `+`, `-` and `0` zoom, the arrows move a zoomed image and scroll the page otherwise, and the scale is said once it rests; one finger still scrolls the page at scale 1.
+- **Code fields** — Tab indents in `CodeEditor`, so Escape then Tab leaves it, as its description says; that first Escape does not close a dialog around it. It is a real `<textarea>`: it posts before the script, and its line numbers are hidden from readers.
+- **Quotes** — `QuoteSelection` announces its button once per selection; Tab goes from the selection to it, and Escape closes it and keeps the selection.
+- **Status tones** — the mark a `Badge` takes with `dot` changes shape with its tone, not only colour, and is hidden from readers: the state is in the text.
+- **Prompt commands** — while `PromptInputCommands` is open the focus stays in the message, which names the active option by `aria-activedescendant`; the number of results is announced, Enter and Tab choose, and Escape closes the list before any dialog around it.
+- **Waiting messages** — when a button of `MessageQueue` goes with its message, the focus goes to the same button of the next one, else of the previous one, else to `returnFocus()`; a busy message's buttons are `aria-disabled`, so they keep the focus.
 - **Ratings** — `Rating` is native radios in a `radiogroup`, each named ("3 stars out of 5"), so the arrow keys work and the score posts before the script; read-only it is one `role="img"` named by its score.
 - **Steppers** — the current step carries `aria-current="step"`, a completed or failing step says so in words and in its glyph, not by colour alone, moving to a step focuses its title and announces it, and before the script every step is shown in order so the form still submits.
 - **Charts** — the same data is emitted as a visually hidden `<table>`. No ARIA makes an SVG readable.

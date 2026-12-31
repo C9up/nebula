@@ -458,6 +458,18 @@
       ]
     },
     {
+      "name": "code-editor",
+      "title": "CodeEditor",
+      "layer": "molecules",
+      "files": [
+        "lib/cn.ts",
+        "lib/props.ts",
+        "molecules/CodeEditor.ts",
+        "primitives/dismissable.ts"
+      ],
+      "dependencies": []
+    },
+    {
       "name": "collapsible",
       "title": "Collapsible",
       "layer": "molecules",
@@ -1059,6 +1071,15 @@
       ]
     },
     {
+      "name": "held-drag",
+      "title": "heldDrag",
+      "layer": "primitives",
+      "files": [
+        "primitives/heldDrag.ts"
+      ],
+      "dependencies": []
+    },
+    {
       "name": "hover-card",
       "title": "HoverCard",
       "layer": "organisms",
@@ -1092,6 +1113,23 @@
         "lib/props.ts"
       ],
       "dependencies": []
+    },
+    {
+      "name": "image-view",
+      "title": "ImageView",
+      "layer": "organisms",
+      "files": [
+        "lib/canvasGeometry.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "lib/zoom.ts",
+        "organisms/ImageView.ts"
+      ],
+      "dependencies": [
+        "button"
+      ]
     },
     {
       "name": "inline-citation",
@@ -1174,11 +1212,13 @@
       "files": [
         "lib/children.ts",
         "lib/cn.ts",
+        "lib/fill.ts",
         "lib/icons.ts",
         "lib/id.ts",
         "lib/props.ts",
         "organisms/Kanban.ts",
-        "primitives/direction.ts"
+        "primitives/direction.ts",
+        "primitives/heldDrag.ts"
       ],
       "dependencies": [
         "dropdown-menu"
@@ -1379,6 +1419,21 @@
       ]
     },
     {
+      "name": "message-queue",
+      "title": "MessageQueue",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/icons.ts",
+        "lib/props.ts",
+        "organisms/MessageQueue.ts"
+      ],
+      "dependencies": [
+        "button"
+      ]
+    },
+    {
       "name": "message-scroller",
       "title": "MessageScroller",
       "layer": "organisms",
@@ -1561,6 +1616,21 @@
       "dependencies": []
     },
     {
+      "name": "pdf-view",
+      "title": "PdfView",
+      "layer": "organisms",
+      "files": [
+        "lib/cn.ts",
+        "lib/fill.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/PdfView.ts"
+      ],
+      "dependencies": [
+        "button"
+      ]
+    },
+    {
       "name": "picture",
       "title": "Picture",
       "layer": "molecules",
@@ -1677,6 +1747,36 @@
       ]
     },
     {
+      "name": "prompt-input-commands",
+      "title": "PromptInputCommands",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/commandScore.ts",
+        "lib/fill.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/PromptInputCommands.ts",
+        "primitives/dismissable.ts"
+      ],
+      "dependencies": [
+        "prompt-input"
+      ]
+    },
+    {
+      "name": "qr-code",
+      "title": "QrCode",
+      "layer": "molecules",
+      "files": [
+        "lib/cn.ts",
+        "lib/props.ts",
+        "lib/qr.ts",
+        "molecules/QrCode.ts"
+      ],
+      "dependencies": []
+    },
+    {
       "name": "questionnaire",
       "title": "Questionnaire",
       "layer": "organisms",
@@ -1710,6 +1810,27 @@
       "dependencies": [
         "button",
         "trace"
+      ]
+    },
+    {
+      "name": "quote-selection",
+      "title": "QuoteSelection",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/fill.ts",
+        "lib/props.ts",
+        "organisms/QuoteSelection.ts",
+        "primitives/direction.ts",
+        "primitives/dismissable.ts",
+        "primitives/floating.ts",
+        "primitives/focusTrap.ts",
+        "primitives/focusable.ts",
+        "primitives/portal.ts"
+      ],
+      "dependencies": [
+        "button"
       ]
     },
     {
@@ -1970,6 +2091,22 @@
       "dependencies": []
     },
     {
+      "name": "sortable",
+      "title": "Sortable",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/fill.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/props.ts",
+        "organisms/Sortable.ts",
+        "primitives/heldDrag.ts"
+      ],
+      "dependencies": []
+    },
+    {
       "name": "sources",
       "title": "Sources",
       "layer": "organisms",
@@ -2071,6 +2208,18 @@
         "atoms/Switch.ts",
         "lib/cn.ts",
         "lib/props.ts"
+      ],
+      "dependencies": []
+    },
+    {
+      "name": "tab-bar",
+      "title": "TabBar",
+      "layer": "organisms",
+      "files": [
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/props.ts",
+        "organisms/TabBar.ts"
       ],
       "dependencies": []
     },
