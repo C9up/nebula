@@ -46,6 +46,7 @@ import {
 	ref,
 	signal,
 	type TemplateResult,
+	untrack,
 } from "@c9up/aurora";
 import { Badge } from "../atoms/Badge.js";
 import { Button, buttonVariants } from "../atoms/Button.js";
@@ -149,8 +150,9 @@ export interface DataTableFacet<Row> {
 	options?: readonly DataTableFacetOption[];
 	/**
 	 * The row count per value, for a table whose rows are only a page of the
-	 * whole (`manualFiltering`): the server knows, the table cannot. Default:
-	 * counted in the rows, over the other filters.
+	 * whole (`manualFiltering`, `manualPagination`): the server knows, the
+	 * table cannot, and shows no count without this. Default: counted in the
+	 * rows, over the other filters.
 	 */
 	counts?: Reactive<Readonly<Record<string, number>>>;
 }
@@ -651,6 +653,63 @@ function body<Row>(
 		return chosen === keys.length ? "all" : "some";
 	});
 
+	/**
+	 * Without a text to show at first, the box has no value binding: hydration
+	 * would empty what the person typed before the script ran. The text is then
+	 * written on the changes that follow.
+	 */
+	const boundQuery =
+		props.filters !== undefined || (props.defaultFilters?.query ?? "") !== "";
+	const rootBox = ref<HTMLElement>();
+	/** The column whose menu takes the focus back once the header is rebuilt. */
+	let refocus: string | undefined;
+
+	/** Keep the box on the filters' text, leaving the caret of who types it. */
+	function followQuery(): void {
+		const input = rootBox()?.querySelector<HTMLInputElement>(
+			":scope > [data-slot=data-table-toolbar] > input",
+		);
+		if (input === null || input === undefined) return;
+		let last = untrack(() => filters().query);
+		const stop = effect(() => {
+			const query = filters().query;
+			if (query === last) return;
+			last = query;
+			if (input.value !== query) input.value = query;
+		});
+		onCleanup(stop);
+	}
+
+	/**
+	 * A pin moves the column, which rebuilds its header: the button the menu
+	 * gives the focus back to is gone. Only a focus left nowhere is moved, not
+	 * one the person has put elsewhere since.
+	 */
+	function focusPinMenu(): void {
+		const key = refocus;
+		if (key === undefined) return;
+		const active = document.activeElement;
+		// Once only: a column changed later must not take the focus back here.
+		refocus = undefined;
+		if (
+			active !== null &&
+			active !== document.body &&
+			active.isConnected &&
+			active.closest("[data-slot=dropdown-menu-content]") === null
+		)
+			return;
+		const head = [
+			...(tableElement()?.querySelectorAll<HTMLElement>(
+				":scope > thead th[data-column]",
+			) ?? []),
+		].find((cell) => cell.dataset.column === key);
+		const triggers = head?.querySelectorAll<HTMLElement>(
+			"[data-slot=dropdown-menu-trigger]",
+		);
+		// The last one: a header of the app's may hold a menu of its own.
+		triggers?.[triggers.length - 1]?.focus();
+	}
+
 	/** The box around the table: `Table` takes no ref of its own. */
 	const frameBox = ref<HTMLElement>();
 	/** The table, under the box: not one a cell of the app holds. */
@@ -720,6 +779,7 @@ function body<Row>(
 	}
 
 	onMount(() => {
+		if (hasFilterBox && !boundQuery) followQuery();
 		const table = tableElement();
 		if (list !== undefined) {
 			tableBody = table?.querySelector(":scope > tbody") ?? null;
@@ -739,6 +799,8 @@ function body<Row>(
 			selectionSticky();
 			shownColumns();
 			schedule();
+			// After the header is rebuilt and the menu has closed.
+			queueMicrotask(focusPinMenu);
 		});
 		const observer =
 			typeof ResizeObserver === "undefined"
@@ -822,6 +884,7 @@ function body<Row>(
 		};
 		if (side === "left") next.left = [...next.left, key];
 		if (side === "right") next.right = [...next.right, key];
+		refocus = key;
 		pinState(next);
 		props.onColumnPinningChange?.(next);
 	}
@@ -884,8 +947,12 @@ function body<Row>(
 	const columnCount = (): number =>
 		shownColumns().length + (props.selectable === true ? 1 : 0);
 
-	/** The rows the filter keeps, selected or not, for the summary. */
+	/**
+	 * The selected rows the filter keeps, for the summary. A server's pages
+	 * hold only some of them, so every chosen key counts.
+	 */
 	function selectedAmongFiltered(): number {
+		if (manualPagination) return selected().length;
 		const keys = new Set(selected());
 		return filtered().filter((row) => keys.has(props.rowKey(row))).length;
 	}
@@ -935,22 +1002,25 @@ function body<Row>(
 				index++;
 			} else if (path.length > level) {
 				const prefix = path.slice(0, level + 1);
+				const side = pinInfo().get(column.key)?.side;
 				let end = index + 1;
 				while (end < columns.length) {
 					const next = columns[end];
 					const nextPath = next === undefined ? [] : pathOf(next);
 					if (
 						nextPath.length <= level ||
+						// A cell is sticky whole or not at all: cut at the pinned edge.
+						pinInfo().get(next?.key ?? "")?.side !== side ||
 						prefix.some((name, depth) => nextPath[depth] !== name)
 					)
 						break;
 					end++;
 				}
-				const spanned = columns.slice(index, end);
-				const sides = new Set(
-					spanned.map((entry) => pinInfo().get(entry.key)?.side),
-				);
-				const side = sides.size === 1 ? [...sides][0] : undefined;
+				const spanned = columns
+					.slice(index, end)
+					.flatMap((entry) => pinInfo().get(entry.key) ?? []);
+				// A left cell sticks where its first column does, a right one where
+				// its last does; either has the border if it reaches the edge.
 				const anchor = side === "right" ? spanned.at(-1) : spanned[0];
 				cells.push(
 					TableHead({
@@ -958,9 +1028,12 @@ function body<Row>(
 						colspan: end - index,
 						class: cn(
 							"border-b text-center",
-							side === undefined || anchor === undefined
+							anchor === undefined
 								? undefined
-								: pinClass(pinInfo().get(anchor.key), true),
+								: pinClass(
+										{ ...anchor, edge: spanned.some((info) => info.edge) },
+										true,
+									),
 						),
 						children: path[level],
 					}),
@@ -1005,13 +1078,18 @@ function body<Row>(
 				for (const value of chosen)
 					if (!base.some((option) => option.value === value))
 						base.push({ value });
+				// Rows that are only a page of the whole say nothing of the counts.
+				const known =
+					given === undefined && (manualFiltering || manualPagination)
+						? undefined
+						: (value: string): number =>
+								given === undefined
+									? (counted().get(value) ?? 0)
+									: (given[value] ?? 0);
 				return base.map((option) => ({
 					value: option.value,
 					label: option.label ?? option.value,
-					count:
-						given === undefined
-							? (counted().get(option.value) ?? 0)
-							: (given[option.value] ?? 0),
+					count: known?.(option.value),
 				}));
 			});
 			return [column.key, options] as const;
@@ -1104,8 +1182,11 @@ function body<Row>(
 									onCheckedChange: () => toggle(option().value),
 								})}
 								<span class="flex-1 truncate">${() => option().label}</span>
-								<span class="sr-only">, </span>
-								<span class="ml-auto text-xs text-muted-foreground tabular-nums">${() => option().count}</span>
+								${() =>
+									option().count === undefined
+										? null
+										: html`<span class="sr-only">, </span>
+											<span class="ml-auto text-xs text-muted-foreground tabular-nums">${() => option().count}</span>`}
 							</label>`,
 						)}
 					</div>
@@ -1134,10 +1215,7 @@ function body<Row>(
 								label:
 									props.filterLabel ?? props.filterPlaceholder ?? "Filter…",
 								class: "max-w-sm",
-								value:
-									props.filters === undefined
-										? undefined
-										: () => filters().query,
+								value: boundQuery ? () => filters().query : undefined,
 								onInput: (value) =>
 									change({
 										filters: { ...filters(), query: value },
@@ -1159,7 +1237,7 @@ function body<Row>(
 									: null
 				}${hideable.length === 0 ? null : renderColumnsMenu()}</div>`;
 
-	return html`<div data-slot="data-table" class="${cn("flex flex-col gap-4", props.class)}">
+	return html`<div ref=${rootBox} data-slot="data-table" class="${cn("flex flex-col gap-4", props.class)}">
 		${toolbar}
 		<div ref=${frameBox} class="overflow-hidden rounded-lg border">${Table({
 			class: "transition-opacity aria-busy:opacity-60",
