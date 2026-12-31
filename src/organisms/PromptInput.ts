@@ -57,6 +57,7 @@ import {
 	provide,
 	type ReadSignal,
 	ref,
+	type Signal,
 	signal,
 	untrack,
 } from "@c9up/aurora";
@@ -149,7 +150,22 @@ export interface PromptInputController {
 	readonly attachments: PromptInputAttachmentsApi;
 }
 
+/**
+ * What a menu of the field adds to it, for `PromptInputCommands`.
+ *
+ * @internal Not part of the package's surface.
+ */
+export interface PromptInputFieldMenu {
+	/** Sees a key before the field does, and answers whether it was its own. */
+	onKeyDown(event: KeyboardEvent): boolean;
+	/** The field's ARIA attributes while the menu is open. */
+	autocomplete(): "list" | undefined;
+	controls(): string | undefined;
+	activeDescendant(): string | undefined;
+}
+
 interface PromptInputApi extends PromptInputController {
+	readonly menu: Signal<PromptInputFieldMenu | undefined>;
 	readonly disabled: () => boolean;
 	/** Whether the send button says a reply is generating. */
 	readonly generating: () => boolean;
@@ -182,6 +198,20 @@ export function usePromptInputController(): PromptInputController {
 /** The files of the enclosing `PromptInput`. */
 export function usePromptInputAttachments(): PromptInputAttachmentsApi {
 	return useApi("usePromptInputAttachments").attachments;
+}
+
+/**
+ * The way in for a menu of the field.
+ *
+ * @internal Not part of the package's surface.
+ */
+export function usePromptInputFieldMenu(part: string): {
+	readonly textInput: PromptInputTextInput;
+	readonly disabled: () => boolean;
+	readonly menu: Signal<PromptInputFieldMenu | undefined>;
+} {
+	const { textInput, disabled, menu } = useApi(part);
+	return { textInput, disabled, menu };
 }
 
 export interface PromptInputProps {
@@ -299,6 +329,7 @@ export const PromptInput = component<PromptInputProps>((props) => {
 	// Not a signal: read only when Enter is pressed, never bound.
 	let generating: (() => boolean) | undefined;
 	const api: PromptInputApi = {
+		menu: signal<PromptInputFieldMenu | undefined>(undefined),
 		disabled: () => read(props.disabled) === true,
 		generating: () => generating?.() === true,
 		setGenerating: (next) => {
@@ -442,6 +473,8 @@ export const PromptInputTextarea = component<PromptInputTextareaProps>(
 			if (event.defaultPrevented) return;
 			const field = event.currentTarget;
 			if (!(field instanceof HTMLTextAreaElement)) return;
+			// Before Enter's own rules: a menu takes Enter on a touch keyboard too.
+			if (!composing && api.menu()?.onKeyDown(event) === true) return;
 			if (event.key === "Enter") {
 				if (composing || event.isComposing || event.shiftKey) return;
 				// A touch keyboard has no Shift+Enter: its return key starts a line
@@ -488,6 +521,9 @@ export const PromptInputTextarea = component<PromptInputTextareaProps>(
 			placeholder: () =>
 				read(props.placeholder) ?? "What would you like to know?",
 			label: props.label,
+			ariaAutocomplete: () => api.menu()?.autocomplete(),
+			controls: () => api.menu()?.controls(),
+			activeDescendant: () => api.menu()?.activeDescendant(),
 			disabled: () => read(props.disabled) === true || api.disabled(),
 			value: api.textInput.value,
 			class: () => cn("max-h-48 p-3", read(props.class)),

@@ -26,6 +26,12 @@ export interface TextareaProps {
 	required?: Reactive<boolean>;
 	invalid?: Reactive<boolean>;
 	describedBy?: Reactive<string | undefined>;
+	/** `aria-autocomplete`, for a field that opens a list of completions. */
+	ariaAutocomplete?: Reactive<"list" | undefined>;
+	/** `aria-controls`: the id of that list. */
+	controls?: Reactive<string | undefined>;
+	/** `aria-activedescendant`: the id of the list's active option. */
+	activeDescendant?: Reactive<string | undefined>;
 	/**
 	 * The field's accessible name (`aria-label`), for a field no `<label>`
 	 * names. A placeholder is not one: it disappears as soon as the user types.
@@ -57,6 +63,9 @@ export const Textarea = component<TextareaProps>((props) => {
 	const invalid = () => (read(props.invalid) === true ? "true" : undefined);
 	const describedBy = accessor(props.describedBy, undefined);
 	const label = accessor(props.label, undefined);
+	const autocomplete = accessor(props.ariaAutocomplete, undefined);
+	const controls = accessor(props.controls, undefined);
+	const activeDescendant = accessor(props.activeDescendant, undefined);
 	const disabled = accessor(props.disabled, false);
 	const readonly = accessor(props.readonly, false);
 	const required = accessor(props.required, false);
@@ -93,6 +102,9 @@ export const Textarea = component<TextareaProps>((props) => {
 			aria-invalid="${invalid}"
 			aria-describedby="${describedBy}"
 			aria-label="${label}"
+			aria-autocomplete="${autocomplete}"
+			aria-controls="${controls}"
+			aria-activedescendant="${activeDescendant}"
 			?disabled="${disabled}"
 			?readonly="${readonly}"
 			?required="${required}"
@@ -116,6 +128,9 @@ export const Textarea = component<TextareaProps>((props) => {
 		aria-invalid="${invalid}"
 		aria-describedby="${describedBy}"
 		aria-label="${label}"
+		aria-autocomplete="${autocomplete}"
+		aria-controls="${controls}"
+		aria-activedescendant="${activeDescendant}"
 		?disabled="${disabled}"
 		?readonly="${readonly}"
 		?required="${required}"

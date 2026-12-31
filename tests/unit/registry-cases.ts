@@ -565,6 +565,15 @@ export const cases: readonly Case[] = [
 			}),
 	},
 	{
+		name: "prompt-input-commands",
+		slot: "prompt-input",
+		build: () =>
+			organisms.PromptInput({
+				onSubmit: () => {},
+				children: () => organisms.PromptInputCommands({ commands: [] }),
+			}),
+	},
+	{
 		name: "sortable",
 		slot: "sortable",
 		build: () =>

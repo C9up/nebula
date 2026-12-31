@@ -785,6 +785,12 @@ export {
 	usePromptInputController,
 } from "./PromptInput.js";
 export {
+	type PromptInputCommand,
+	PromptInputCommands,
+	type PromptInputCommandsLabels,
+	type PromptInputCommandsProps,
+} from "./PromptInputCommands.js";
+export {
 	type Answer,
 	type Answers,
 	type DateQuestion,
