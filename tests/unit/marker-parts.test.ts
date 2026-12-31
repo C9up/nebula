@@ -1,8 +1,13 @@
 /** shadcn's Marker examples, written with MarkerIcon and MarkerContent. */
 
 import { html } from "@c9up/aurora";
-import { describe, expect, it } from "vitest";
-import { Marker, MarkerContent, MarkerIcon } from "../../src/atoms/Marker.js";
+import { describe, expect, it, vi } from "vitest";
+import {
+	Marker,
+	MarkerContent,
+	MarkerIcon,
+	markerVariants,
+} from "../../src/atoms/Marker.js";
 import { mount } from "./helpers.js";
 
 describe("nebula > Marker parts", () => {
@@ -64,6 +69,31 @@ describe("nebula > Marker parts", () => {
 		expect(
 			view.host.querySelector("[data-slot='marker-content']")?.textContent,
 		).toBe("Saved");
+		view.dispose();
+	});
+});
+
+describe("nebula > Marker as a link or a button", () => {
+	it("dresses the caller's own element with markerVariants, parts inside", () => {
+		const press = vi.fn();
+		const parts = () =>
+			html`${MarkerIcon({ children: html`<svg></svg>` })}${MarkerContent({ children: "Revert" })}`;
+		const view = mount(
+			html`<a href="#pr" data-slot="marker" class="${markerVariants()}">${parts()}</a><button
+					type="button"
+					data-slot="marker"
+					class="${markerVariants({ class: "transition-colors hover:text-foreground" })}"
+					@click="${press}"
+				>${parts()}</button>`,
+		);
+		view.host.querySelector("button")?.click();
+		expect(press).toHaveBeenCalledTimes(1);
+		for (const element of view.host.querySelectorAll("a, button")) {
+			expect(element.classList.contains("group/marker")).toBe(true);
+			expect(
+				element.querySelector("[data-slot='marker-content']"),
+			).not.toBeNull();
+		}
 		view.dispose();
 	});
 });

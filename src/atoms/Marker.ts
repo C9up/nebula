@@ -76,6 +76,11 @@ export interface MarkerProps {
 	 */
 	rules?: boolean;
 	class?: Reactive<string>;
+	/**
+	 * Default `"status"` with text, `"separator"` without. `"none"` when what
+	 * holds the marker already says what it is, such as a heading.
+	 */
+	role?: "status" | "separator" | "none";
 	/** On the `MarkerContent` that holds `label`. */
 	contentClass?: Reactive<string>;
 	/** `data-slot`, `marker` by default. A component built on it renames it. */
@@ -145,7 +150,7 @@ export const Marker = component<MarkerProps>((props) => {
 	return html`<div
 		data-slot="${props.dataSlot ?? "marker"}"
 		data-variant="${variant}"
-		role="${hasLabel ? "status" : "separator"}"
+		role="${props.role ?? (hasLabel ? "status" : "separator")}"
 		class="${() =>
 			markerVariants({
 				variant: read(props.variant),
