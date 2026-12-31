@@ -1270,6 +1270,27 @@
       ]
     },
     {
+      "name": "map-view",
+      "title": "MapView",
+      "layer": "organisms",
+      "files": [
+        "lib/canvasGeometry.ts",
+        "lib/children.ts",
+        "lib/cn.ts",
+        "lib/fill.ts",
+        "lib/icons.ts",
+        "lib/id.ts",
+        "lib/mercator.ts",
+        "lib/props.ts",
+        "organisms/MapView.ts",
+        "primitives/controllable.ts",
+        "primitives/direction.ts"
+      ],
+      "dependencies": [
+        "button"
+      ]
+    },
+    {
       "name": "markdown",
       "title": "Markdown",
       "layer": "molecules",

@@ -209,13 +209,13 @@ resources/pages/
 The rule is composition, not complexity. Slider is an atom though it is interactive, because it is one input. Card is a molecule though it is trivial, because it assembles parts.
 
 <details>
-<summary><strong>All 140 components</strong></summary>
+<summary><strong>All 141 components</strong></summary>
 
 **atoms (25)** — AccessibleIcon, AspectRatio, Avatar, Badge, Button, Checkbox, Direction, Image, Input, Kbd, Label, Marker, NativeSelect, PasswordStrength, Progress, RefBadge, ScrollArea, Separator, Skeleton, Slider, Spinner, Switch, Textarea, Toggle, VisuallyHidden
 
 **molecules (37)** — Accordion, Alert, Attachment, Bento, Breadcrumb, Bubble, ButtonGroup, Card, CodeBlock, CodeEditor, Collapsible, CommitGraphCell, Empty, Field, InputGroup, InputOTP, Item, Markdown, Message, NumberField, Pagination, PasswordInput, Picture, PieceMap, QrCode, RadioGroup, Rating, Resizable, Stepper, Table, Tabs, TimeField, Timeline, ToggleGroup, Toolbar, Trace, Typography
 
-**organisms (43)** — Agenda, AlertDialog, Calendar, Carousel, Chart, ColorPicker, Combobox, Command, CommandDialog, CommitGraph, ContextMenu, DataTable, DatePicker, DateRangePicker, DateTimePicker, Dialog, DiffView, Drawer, DropdownMenu, FileDropzone, Form, HoverCard, ImageView, Kanban, LogView, Menubar, MessageScroller, NavigationMenu, PdfView, Popover, Questionnaire, QuoteSelection, Select, Sheet, Sidebar, Sonner, Sortable, TabBar, TagsInput, Toast, Tooltip, Tree, VirtualGrid
+**organisms (44)** — Agenda, AlertDialog, Calendar, Carousel, Chart, ColorPicker, Combobox, Command, CommandDialog, CommitGraph, ContextMenu, DataTable, DatePicker, DateRangePicker, DateTimePicker, Dialog, DiffView, Drawer, DropdownMenu, FileDropzone, Form, HoverCard, ImageView, Kanban, LogView, MapView, Menubar, MessageScroller, NavigationMenu, PdfView, Popover, Questionnaire, QuoteSelection, Select, Sheet, Sidebar, Sonner, Sortable, TabBar, TagsInput, Toast, Tooltip, Tree, VirtualGrid
 
 **templates (3)** — AppShell, AuthLayout, SettingsLayout
 
@@ -265,7 +265,7 @@ Dialog({ children: () => html`
 ` })
 ```
 
-A few components take data instead of parts: `NativeSelect` (`options`), `Chart`, `DataTable`, `CommitGraph`, `Tree`, `VirtualGrid`, `DiffView`, `LogView`, `Agenda`, `Kanban`, `Sortable`, `PdfView`, `MessageQueue`, `Questionnaire`, `PieceMap`, and `Combobox` when given `options` and no children, `TagsInput` (`suggestions`), and `Canvas` (`nodes`, `edges`).
+A few components take data instead of parts: `NativeSelect` (`options`), `Chart`, `DataTable`, `CommitGraph`, `Tree`, `VirtualGrid`, `DiffView`, `LogView`, `Agenda`, `Kanban`, `Sortable`, `PdfView`, `MapView`, `MessageQueue`, `Questionnaire`, `PieceMap`, and `Combobox` when given `options` and no children, `TagsInput` (`suggestions`), and `Canvas` (`nodes`, `edges`).
 
 There is no `asChild`. React's Slot clones an element and merges props into it; Aurora templates are compiled markup with nothing to clone. Where shadcn writes `<Button asChild><a/></Button>`, nebula exports the variants:
 
@@ -308,6 +308,7 @@ The headless layer is most of this package, and it is where shadcn's behaviour a
 - **Boards** — `Kanban` has one tab stop; the arrows walk the cards, Space picks one up, the arrows move it (mirrored in a right-to-left page), and every step is announced ("Write: Doing, 2 of 3"). The focus follows a card to its new column, even when a server decides first; each card also has a menu of columns, for those who cannot drag, and a finger that scrolls never picks one up by accident.
 - **Sortable lists** — each handle of a `Sortable` is a button named after its item: the arrows move it by one, Home and End to an end, with no mode to enter; the new rank is announced once the list shows it, so a refused move says nothing, and the focus stays on the handle.
 - **Zoomed images** — `ImageView`'s frame is a Tab stop named by the image: `+`, `-` and `0` zoom, the arrows move a zoomed image and scroll the page otherwise, and the scale is said once it rests; one finger still scrolls the page at scale 1.
+- **Maps** — `MapView` has two Tab stops: on the map the arrows move it; on its places they go from one to the next, and a place out of view is brought into it. `+`, `-` and `0` work on both, the zoom is said once it rests, and before the script the places are a plain list.
 - **Code fields** — Tab indents in `CodeEditor`, so Escape then Tab leaves it, as its description says; that first Escape does not close a dialog around it. It is a real `<textarea>`: it posts before the script, and its line numbers are hidden from readers.
 - **Quotes** — `QuoteSelection` announces its button once per selection; Tab goes from the selection to it, and Escape closes it and keeps the selection.
 - **Status tones** — the mark a `Badge` takes with `dot` changes shape with its tone, not only colour, and is hidden from readers: the state is in the text.
