@@ -72,12 +72,7 @@ import {
  * its own states onto these.
  */
 export type KanbanTone =
-	| "default"
-	| "primary"
-	| "success"
-	| "warning"
-	| "danger"
-	| "muted";
+	"default" | "primary" | "success" | "warning" | "danger" | "muted";
 
 export interface KanbanColumn {
 	key: string;

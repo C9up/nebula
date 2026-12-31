@@ -122,8 +122,7 @@ interface Unit {
 }
 
 type Entry =
-	| { readonly item: RegisteredItem }
-	| { readonly source: CommandSource };
+	{ readonly item: RegisteredItem } | { readonly source: CommandSource };
 
 /** One mounted item's registration. */
 interface Registration {
