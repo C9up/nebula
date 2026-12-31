@@ -14,6 +14,7 @@ import {
 	CommandItems,
 	CommandList,
 	type CommandProps,
+	CommandSeparator,
 } from "../../src/organisms/Command.js";
 import { mount, press, tick } from "./helpers.js";
 
@@ -62,9 +63,10 @@ describe("commandScore", () => {
 	});
 
 	it("penalises each letter skipped", () => {
-		expect(commandScore("abcdef", "af")).toBeGreaterThan(0);
-		expect(commandScore("abcdef", "ae")).toBeGreaterThan(
-			commandScore("abcdef", "af") * 0,
+		// A jump inside a word, and a little less for each letter gone by.
+		expect(commandScore("abcdef", "af")).toBeCloseTo(0.17 * 0.999 ** 4, 6);
+		expect(commandScore("abcf", "af")).toBeGreaterThan(
+			commandScore("abcdef", "af"),
 		);
 		expect(commandScore("a1234f", "af")).toBeGreaterThan(
 			commandScore("a123456789f", "af"),
@@ -395,5 +397,59 @@ describe("Command > CommandItems sorted", () => {
 			[...(option?.querySelectorAll("[data-slot='command-match']") ?? [])]
 				.length,
 		).toBeGreaterThan(0);
+	});
+});
+
+describe("Command > separator", () => {
+	const separators = (): HTMLElement[] => [
+		...document.querySelectorAll<HTMLElement>(
+			"[data-slot='command-separator']",
+		),
+	];
+
+	function separated(props: Partial<CommandProps> = {}) {
+		return mount(
+			Command({
+				...props,
+				children: () =>
+					html`${CommandInput({})}${CommandList({
+						children: () =>
+							html`${CommandItem({ value: "open", children: "Open" })}${CommandSeparator(
+								{},
+							)}${CommandItem({ value: "new", children: "New" })}${CommandSeparator(
+								{ alwaysRender: true },
+							)}`,
+					})}`,
+			}),
+		);
+	}
+
+	it("hides during a search unless alwaysRender, and comes back", async () => {
+		separated();
+		await tick();
+		expect(separators().map((element) => element.hidden)).toEqual([
+			false,
+			false,
+		]);
+		search("n");
+		await tick();
+		expect(separators().map((element) => element.hidden)).toEqual([
+			true,
+			false,
+		]);
+		search("");
+		await tick();
+		expect(separators().map((element) => element.hidden)).toEqual([
+			false,
+			false,
+		]);
+	});
+
+	it("hides during a search the palette does not filter, as cmdk", async () => {
+		separated({ shouldFilter: false });
+		await tick();
+		search("n");
+		await tick();
+		expect(separators()[0]?.hidden).toBe(true);
 	});
 });

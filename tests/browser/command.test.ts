@@ -361,4 +361,57 @@ describe("CommandItems in a browser", () => {
 		expect(values).toEqual(["c20"]);
 		expect(errors).toEqual([]);
 	});
+
+	it("never names an option the wheel scrolled out, and the arrows go on from it", async () => {
+		cleanups.push(render(Command({ children: parts() }), host));
+		await settle();
+		input().focus();
+		input().value = "cou";
+		input().dispatchEvent(new Event("input", { bubbles: true }));
+		await settle();
+		const named = (): HTMLElement | null =>
+			document.getElementById(
+				input().getAttribute("aria-activedescendant") ?? "",
+			);
+		await key("ArrowDown", 5);
+		const active = named()?.textContent;
+		await key("ArrowDown");
+		const following = named()?.textContent ?? "";
+		await key("ArrowUp");
+		expect(named()?.textContent).toBe(active);
+
+		list().scrollTop = 80_000;
+		await settle(4);
+		expect(input().hasAttribute("aria-activedescendant")).toBe(false);
+		// Scrolled back by hand: the option is built, and named again.
+		list().scrollTop = 0;
+		await settle(4);
+		expect(named()?.textContent).toBe(active);
+
+		list().scrollTop = 80_000;
+		await settle(4);
+		await key("ArrowDown");
+		expectHighlightShown(following);
+		expect(errors).toEqual([]);
+	});
+
+	it("runs the active option with Enter while it is scrolled out", async () => {
+		const values: string[] = [];
+		cleanups.push(
+			render(
+				Command({
+					onSelect: (value) => values.push(value),
+					children: parts(),
+				}),
+				host,
+			),
+		);
+		await settle();
+		input().focus();
+		await key("ArrowDown", 2);
+		list().scrollTop = 80_000;
+		await settle(4);
+		await key("Enter");
+		expect(values).toEqual(["c2"]);
+	});
 });

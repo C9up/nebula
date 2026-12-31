@@ -103,6 +103,8 @@ interface RegisteredItem extends CommandCandidate {
 interface CommandSource {
 	/** Its options the query keeps, in order. */
 	matches(): readonly RegisteredItem[];
+	/** Is this option in the document? Only those around the view are. */
+	builds(value: string): boolean;
 	/** Scroll so the option is built and in view. */
 	reveal(value: string): void;
 	/** The id of the element that holds its options. */
@@ -120,7 +122,8 @@ interface Unit {
 }
 
 type Entry =
-	{ readonly item: RegisteredItem } | { readonly source: CommandSource };
+	| { readonly item: RegisteredItem }
+	| { readonly source: CommandSource };
 
 /** One mounted item's registration. */
 interface Registration {
@@ -138,6 +141,8 @@ interface CommandApi {
 	readonly listId: string;
 	readonly query: () => string;
 	readonly active: () => string | undefined;
+	/** The id of the highlighted option, while it is in the document. */
+	activeId(): string | undefined;
 	/** Is this value the highlighted one? Follows that answer alone. */
 	isActive(value: string): boolean;
 	setActive(value: string | undefined): void;
@@ -185,10 +190,13 @@ const CommandGroupContext = createContext<CommandGroupApi | undefined>(
 
 export interface CommandProps {
 	/**
-	 * Replace the built-in filter. It returns a score, as cmdk's `filter`: 0
-	 * hides the item and the higher the better, the items being sorted by it.
-	 * A boolean keeps or hides the item and leaves the order alone.
-	 * `commandScore` is the built-in scorer.
+	 * Replace the built-in filter. It is given the candidate and not, as cmdk's,
+	 * `(value, search, keywords)`: there `value` is what gets matched, while
+	 * here `value` identifies the item and `textValue` is matched.
+	 *
+	 * It returns a score, as cmdk's `filter`: 0 hides the item and the higher
+	 * the better, the items being sorted by it. A boolean keeps or hides the
+	 * item and leaves the order alone. `commandScore` is the built-in scorer.
 	 */
 	filter?: (candidate: CommandCandidate, query: string) => boolean | number;
 	/**
@@ -427,6 +435,23 @@ export const Command = component<CommandProps>((props) => {
 	});
 	const isActive = selector(active);
 
+	/**
+	 * What `aria-activedescendant` names. An option of a long list scrolled out
+	 * by hand is no longer built, and the attribute must not name it: it stays
+	 * the highlighted one, for Enter and the arrows, which bring it back.
+	 */
+	function activeId(): string | undefined {
+		revision();
+		const current = active();
+		if (current === undefined) return undefined;
+		const built =
+			items.some((item) => item.value === current) ||
+			entries.some(
+				(entry) => "source" in entry && entry.source.builds(current),
+			);
+		return built ? itemId(current) : undefined;
+	}
+
 	// The sorted order is shown by the CSS `order` of the elements, so the DOM
 	// the highlight and the scroll position live in is never moved.
 	onMount(() =>
@@ -563,6 +588,7 @@ export const Command = component<CommandProps>((props) => {
 		listId,
 		query: () => query(),
 		active,
+		activeId,
 		isActive,
 		setActive: (value) => explicitActive(value),
 		bind,
@@ -689,10 +715,7 @@ export const CommandInput = component<CommandInputProps>((props) => {
 			aria-expanded="true"
 			aria-controls="${command.listId}"
 			aria-labelledby="${command.labelId}"
-			aria-activedescendant="${() => {
-				const current = command.active();
-				return current === undefined ? undefined : command.itemId(current);
-			}}"
+			aria-activedescendant="${() => command.activeId()}"
 			placeholder="${props.placeholder ?? "Type a command or search…"}"
 			class="${() =>
 				cn(
@@ -898,16 +921,24 @@ function checkMark(): TemplateResult {
 }
 
 export interface CommandSeparatorProps {
+	/**
+	 * Stay during a search, as cmdk's `alwaysRender`. A separator has no rank:
+	 * while the items are sorted it stands above them.
+	 */
+	alwaysRender?: boolean;
 	class?: Reactive<string>;
 }
 
-export const CommandSeparator = component<CommandSeparatorProps>(
-	(props) => html`<div
+/** Hidden while there is a query: what it separated is filtered and sorted. */
+export const CommandSeparator = component<CommandSeparatorProps>((props) => {
+	const command = inject(CommandContext);
+	return html`<div
 		data-slot="command-separator"
 		role="separator"
+		?hidden="${() => props.alwaysRender !== true && command.query() !== ""}"
 		class="${() => cn("-mx-1 h-px bg-border", read(props.class))}"
-	></div>`,
-);
+	></div>`;
+});
 
 export interface CommandShortcutProps {
 	children?: Slot;
@@ -1009,6 +1040,10 @@ function commandItems<T>(props: CommandItemsProps<T>): TemplateResult {
 	const source: CommandSource = {
 		elementId: containerId,
 		matches: () => keptItems(),
+		builds: (value) =>
+			built().some(
+				({ row }) => row.kind === "option" && row.item.value === value,
+			),
 		reveal(value) {
 			const index = rows().findIndex(
 				(row) => row.kind === "option" && row.item.value === value,

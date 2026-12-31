@@ -184,11 +184,10 @@ describe("CommandItems", () => {
 		input()?.dispatchEvent(press("ArrowUp"));
 		input()?.dispatchEvent(press("ArrowUp"));
 		expect(highlighted()).toBe("Home");
-		// End reaches the last option, which is not built: the input names it,
-		// and the list scrolls to build it (in a browser).
+		// End reaches the last option. A browser scrolls the list and builds it;
+		// jsdom cannot, so the input names nothing, and Enter still runs it.
 		input()?.dispatchEvent(press("End"));
-		const id = input()?.getAttribute("aria-activedescendant") ?? "";
-		expect(id).toMatch(/command-item/);
+		expect(input()?.hasAttribute("aria-activedescendant")).toBe(false);
 		input()?.dispatchEvent(press("Enter"));
 		expect(values).toEqual(["c4999"]);
 	});
